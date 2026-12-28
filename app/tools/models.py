@@ -46,6 +46,7 @@ class ToolContext:
     env_id: str = "ENV-000001"
     user_id: str = ""
     run_id: str = ""
+    session_id: str = ""
     trace_id: str = ""
     scope_warehouses: tuple[str, ...] = ()
     scope_customers: tuple[str, ...] = ()

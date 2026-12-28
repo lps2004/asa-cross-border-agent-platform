@@ -101,3 +101,24 @@ def m3_control(topology):
         yield db
     finally:
         clean_control_m3(db)
+
+
+@pytest.fixture()
+def m4_env(topology, tmp_path):
+    """Isolated M4 test env: pristine supply/trade test DBs + clean control DB + tmp CRM store."""
+    from tests.m4_support import clean_control_m4, reset_supply_trade_test
+
+    control_db = topology["control"]["test_name"]
+    reset_supply_trade_test(topology)
+    clean_control_m4(control_db)
+    try:
+        yield {
+            "control_db": control_db,
+            "supply_db": topology["supply"]["test_name"],
+            "trade_db": topology["trade"]["test_name"],
+            "crm_path": tmp_path / "crm_sandbox.sqlite3",
+            "topology": topology,
+        }
+    finally:
+        clean_control_m4(control_db)
+        reset_supply_trade_test(topology)
