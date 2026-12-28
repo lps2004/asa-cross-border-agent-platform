@@ -1,0 +1,8 @@
+# Keep repo files LF so frozen JSONL/manifest sha256 stay reproducible across Windows checkouts.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
