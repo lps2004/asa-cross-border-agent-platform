@@ -1,0 +1,83 @@
+{
+  "version": "v0.3-m0",
+  "frozen_at": "2026-12-28",
+  "source": "UAT-11 / UAT-15 / UAT-16 与 02 §4 规则基线；M2 起由规则引擎直接消费，M0 用单元测试校验公式样例",
+  "samples": [
+    {
+      "id": "RG-01",
+      "uat_ref": "UAT-11",
+      "rule": "replenishment_suggested_qty",
+      "inputs": {
+        "available_qty": 55,
+        "demand": 70,
+        "safety_stock": 20,
+        "inbound_in_window": 20,
+        "moq": 10,
+        "pack_size": 10
+      },
+      "expected": {
+        "gap": 15,
+        "rounded_gap": 20,
+        "moq_qty": 10,
+        "suggested_qty": 20
+      }
+    },
+    {
+      "id": "RG-02",
+      "uat_ref": "UAT-11",
+      "rule": "replenishment_cumulative_diff_rounding",
+      "inputs": {
+        "daily_demand": 10.1,
+        "days": 7,
+        "safety_stock": 20,
+        "available_qty": 55,
+        "inbound_in_window": 20,
+        "suggested_qty": 20
+      },
+      "expected": {
+        "demand_7d": 71,
+        "target_qty": 91,
+        "balance_after_plan": 24
+      }
+    },
+    {
+      "id": "RG-03",
+      "uat_ref": "UAT-15",
+      "rule": "contribution_net",
+      "inputs": {
+        "revenue_usd": "43.80",
+        "refund_usd": "6.57",
+        "cost_usd": "8.00",
+        "ad_spend_usd": "10.00"
+      },
+      "expected": {
+        "contribution_usd": "19.23"
+      }
+    },
+    {
+      "id": "RG-04",
+      "uat_ref": "UAT-16",
+      "rule": "contribution_after_refund_and_cost_reversal",
+      "inputs": {
+        "refund_usd": "19.90",
+        "cost_reversal_usd": "5.00"
+      },
+      "expected": {
+        "contribution_after_refund_usd": "-0.67",
+        "contribution_after_cost_reversal_usd": "4.33"
+      }
+    },
+    {
+      "id": "RG-05",
+      "uat_ref": "02 §4.2",
+      "rule": "half_up_int",
+      "inputs": {
+        "a": 165,
+        "b": 10
+      },
+      "expected": {
+        "result": 17
+      }
+    }
+  ]
+}

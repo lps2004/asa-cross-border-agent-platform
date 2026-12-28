@@ -1,0 +1,135 @@
+# -*- coding: utf-8 -*-
+"""v0.3 documentation/dataset/mapping consistency gate (M0).
+
+Run: python scripts/check_docs_consistency.py
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from evals import gold_schema as GS  # noqa: E402
+
+REQUIRED_DOCS = [
+    "README.md",
+    "docs/01_立项说明书.md",
+    "docs/02_需求规格说明书.md",
+    "docs/03_架构设计说明书.md",
+    "docs/04_数据库设计说明书.md",
+    "docs/05_评测方案.md",
+    "docs/06_实施计划与里程碑.md",
+    "docs/07_决策记录与评审清单.md",
+    "docs/08_学习包功能对标与吸收清单.md",
+    "docs/09_大厂架构调研与对标.md",
+    "docs/10_v0.3_全功能平台重构蓝图.md",
+]
+
+
+def _read(rel: str) -> str:
+    path = ROOT / rel
+    if not path.is_file():
+        raise SystemExit(f"MISSING: {rel}")
+    return path.read_text(encoding="utf-8")
+
+
+def check_docs_exist_and_key_facts() -> None:
+    for rel in REQUIRED_DOCS:
+        _read(rel)
+    readme = _read("README.md")
+    for token in ("v0.3", "400 条", "87 表 / 1 视图 / 29 触发器", "TNT-000001", "TNT-000002", "M0"):
+        assert token in readme, f"README missing {token!r}"
+    docs05 = _read("docs/05_评测方案.md")
+    for token in ("v2.0", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44"):
+        assert token in docs05, f"docs/05 missing {token!r}"
+    docs07 = _read("docs/07_决策记录与评审清单.md")
+    ck20 = [line for line in docs07.splitlines() if line.startswith("| CK-20 |")]
+    assert ck20 and "✅" in ck20[0], "CK-20 not marked complete"
+    assert "58 passed" in ck20[0], "CK-20 test count missing"
+    docs04 = _read("docs/04_数据库设计说明书.md")
+    for token in ("asa_control", "asa_supply", "asa_trade", "asa_intel"):
+        assert token in docs04, f"docs/04 missing {token!r}"
+
+
+def check_dataset_manifest() -> None:
+    manifest_path = ROOT / "evals" / "datasets" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["dataset_version"] == "v2.0" and manifest["status"] == "frozen"
+    assert manifest["total_cases"] == 400 and manifest["frozen_at"] == "2026-12-28"
+    assert manifest["suite_counts"] == {"supply": 90, "aftersales": 180, "multiagent": 30, "analysis": 100}
+    assert manifest["split_counts"] == {"synthetic": 300, "adversarial": 100}
+    assert len(manifest["files"]) == 12
+    total = 0
+    for entry in manifest["files"]:
+        p = ROOT / "evals" / "datasets" / entry["file"]
+        data = p.read_bytes()
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"], entry["file"]
+        lines = data.decode("utf-8").splitlines()
+        assert len(lines) == entry["count"], entry["file"]
+        total += len(lines)
+    assert total == 400
+    stats = GS.validate_dataset_dir(ROOT / "evals" / "datasets")
+    assert stats["total"] == 400
+    assert stats["by_suite"] == manifest["suite_counts"]
+    assert stats["by_split"] == manifest["split_counts"]
+    schema_bytes = (ROOT / "evals" / "gold_schema.json").read_bytes()
+    assert hashlib.sha256(schema_bytes).hexdigest() == manifest["gold_schema_sha256"]
+    schema = json.loads(schema_bytes.decode("utf-8"))
+    assert schema["dataset_version"] == "v2.0"
+    assert schema["case_schema"]["properties"]["dataset_version"]["const"] == "v2.0"
+
+
+def check_uat_mapping() -> None:
+    mapping = json.loads((ROOT / "acceptance" / "uat_mapping.json").read_text(encoding="utf-8"))
+    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m0-frozen"
+    uats = mapping["uats"]
+    assert [u["uat_id"] for u in uats] == [f"UAT-{i:02d}" for i in range(1, 37)]
+    allowed_categories = set(mapping["categories"])
+    for u in uats:
+        assert u["category"] in allowed_categories, u["uat_id"]
+        assert u["status"] == "PLANNED", u["uat_id"]
+        assert u["planned_test_path"].startswith("tests/"), u["uat_id"]
+        assert u["evidence_path"] == f"acceptance/evidence/{u['uat_id']}.json"
+        assert not (ROOT / u["evidence_path"]).exists(), f"fabricated evidence for {u['uat_id']}"
+    evidence_files = [p.name for p in (ROOT / "acceptance" / "evidence").iterdir()]
+    assert evidence_files == [".gitkeep"], evidence_files
+
+
+def check_rule_goldens_and_secret_hygiene() -> None:
+    goldens = json.loads((ROOT / "evals" / "rule_golden_samples.json").read_text(encoding="utf-8"))
+    assert goldens["version"] == "v0.3-m0"
+    assert [s["id"] for s in goldens["samples"]] == ["RG-01", "RG-02", "RG-03", "RG-04", "RG-05"]
+    allowed_ext = {".py", ".md", ".json", ".jsonl", ".sql", ".toml", ".txt", ".example", ".ps1", ".gitignore"}
+    skip_dirs = {".git", ".pytest_cache", "__pycache__", ".venv", "venv"}
+    for path in ROOT.rglob("*"):
+        if not path.is_file():
+            continue
+        if any(part in skip_dirs for part in path.parts):
+            continue
+        if path.name == ".env":
+            raise AssertionError(f"real .env must not be committed/present: {path}")
+        if path.suffix not in allowed_ext and path.name != ".gitignore":
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        api_key_prefix = "nvapi" + "-"
+        raw_key_assignment = "NVIDIA_API_KEY" + "="
+        assert api_key_prefix not in text, f"possible API key in {path}"
+        assert raw_key_assignment not in text, f"possible raw key assignment in {path}"
+
+
+def main() -> int:
+    check_docs_exist_and_key_facts()
+    check_dataset_manifest()
+    check_uat_mapping()
+    check_rule_goldens_and_secret_hygiene()
+    print("DOCS CONSISTENCY OK: docs=11 dataset=400/12files uat=36 goldens=5")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

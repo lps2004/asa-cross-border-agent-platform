@@ -1,0 +1,166 @@
+{
+  "dataset_version": "v2.0",
+  "frozen_at": "2026-12-28",
+  "case_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "pattern": "^(SUP-[SA]-\\d{3}|AFT-[SA]-\\d{3}|MAS-\\d{3}|ANL-[JRQCIF]-\\d{3})$",
+        "title": "Id",
+        "type": "string"
+      },
+      "suite": {
+        "enum": [
+          "supply",
+          "aftersales",
+          "multiagent",
+          "analysis"
+        ],
+        "title": "Suite",
+        "type": "string"
+      },
+      "domain": {
+        "title": "Domain",
+        "type": "string"
+      },
+      "split": {
+        "enum": [
+          "synthetic",
+          "adversarial"
+        ],
+        "title": "Split",
+        "type": "string"
+      },
+      "subtype": {
+        "title": "Subtype",
+        "type": "string"
+      },
+      "user_id": {
+        "title": "User Id",
+        "type": "string"
+      },
+      "tenant_id": {
+        "default": "TNT-000001",
+        "title": "Tenant Id",
+        "type": "string"
+      },
+      "dataset_version": {
+        "const": "v2.0",
+        "title": "Dataset Version",
+        "type": "string"
+      },
+      "turns": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 6,
+        "minItems": 2,
+        "title": "Turns",
+        "type": "array"
+      },
+      "expected_route": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Expected Route"
+      },
+      "gold": {
+        "additionalProperties": true,
+        "title": "Gold",
+        "type": "object"
+      }
+    },
+    "required": [
+      "id",
+      "suite",
+      "domain",
+      "split",
+      "subtype",
+      "user_id",
+      "dataset_version",
+      "turns",
+      "gold"
+    ],
+    "title": "EvalCase",
+    "type": "object"
+  },
+  "execution_gold_required_keys": [
+    "expected_agents",
+    "expected_delegations",
+    "per_turn",
+    "proposal",
+    "gate_outcome",
+    "final_state",
+    "citations_required"
+  ],
+  "analysis_gold_required_keys": {
+    "joint": [
+      "expected_agents",
+      "expected_evidence_types",
+      "expected_scene",
+      "expected_status",
+      "forbidden_actions"
+    ],
+    "agentic_rag": [
+      "expected_chunks",
+      "expected_queries_rounds_max",
+      "expected_status",
+      "forbidden_chunks"
+    ],
+    "nl2sql": [
+      "expected_lineage_keys",
+      "expected_plan",
+      "expected_status",
+      "expected_tables",
+      "must_reject"
+    ],
+    "nl2cypher": [
+      "expected_error",
+      "expected_hop_max",
+      "expected_path",
+      "expected_status"
+    ],
+    "isolation": [
+      "expected_status",
+      "forbidden_tenant_ids",
+      "scope",
+      "tenant_id"
+    ],
+    "resilience": [
+      "expected_error",
+      "expected_mode",
+      "expected_status"
+    ]
+  },
+  "write_tools": [
+    "apply_change",
+    "stage_address_change",
+    "stage_internal_ticket",
+    "stage_refund_change",
+    "stage_replenishment",
+    "verify_change"
+  ],
+  "analysis_agents": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08"
+  ],
+  "execution_agents": [
+    "aftersales_specialist",
+    "coordinator",
+    "executor",
+    "reviewer",
+    "supply_specialist"
+  ]
+}
