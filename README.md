@@ -6,8 +6,8 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 版本 / 状态 | **v0.3（全功能平台版）· M0–M1 已完成**（2026-12-28） |
-| 文档阶段 | 01–10 全套 v0.3；**M0-T1（四库迁移/账号）、M0-T2（两租户 identity/scope）、M0-T3（400 条数据集 v2.0 + UAT-01–36 映射 + 合成数据 seed + 规则金标 + CI 门禁）、M1（数据层最小切片：连接器 ports + sandbox `:8050` + 权威域/增量游标 + 映射/标准投影 + 质量门禁 + 快照/指标语义层）已落地**，下一步进入 **M2 业务规则与工具基座** |
+| 版本 / 状态 | **v0.3（全功能平台版）· M0–M1 已完成；M2 核心已完成（规则/工具/知识/NL2SQL/ModelGateway 基座），数据集规则基线待 M3/M4 控制面**（2026-12-28） |
+| 文档阶段 | 01–10 全套 v0.3；**M0（四库迁移/账号、两租户 identity/scope、400 条数据集 v2.0 + UAT-01–36 映射、合成数据 seed、规则金标、CI 门禁）、M1（数据层最小切片：连接器 ports + sandbox `:8050` + 权威域/增量游标 + 映射/标准投影 + 质量门禁 + 快照/指标语义层）已落地**；**M2 核心能力已落地并通过 133 条测试**（补货/售后纯规则、Supply/Trade 域服务、知识检索 + NL2SQL、Tool Registry/Gateway、ModelGateway、`seed_m2.py`、`evals/run.py` 规则内核报告）；下一步 **M3 多 Agent 分析链（最小）**，随后补齐 M2 退出的 300/90 条 rule 基线与 UAT-11 evals 层 |
 | 定位 | 跨境电商 B 端经营分析与受控执行平台（不是消费者商城 / 支付 / 对客客服） |
 | 存储 | MySQL 8.0（容器 `asa-mysql`，`127.0.0.1:33306`）· **4 schema**：`asa_control`（19 表）/ `asa_supply`（17 表）/ `asa_trade`（12 表 + 1 视图）/ `asa_intel`（39 表）；合计 **87 表 / 1 视图 / 29 触发器**（已实跑校验）· Neo4j 快照图投影（`17687` / `17474`）· 全文 / 可选向量检索 · 本地 SQLite 检查点 |
 | 服务与端口 | Runtime `:8030`；SupplyService `:8041`；TradeService `:8040`；Sandbox（六类连接器模拟）`:8050`；Web 工作台 `:5173` |
@@ -77,7 +77,9 @@
 - ✅ **已完成（M0-T2）**：`app/domain`（9 平台角色 / 10 Agent 角色 / 5 写动作 / ID 校验 / 稳定错误码）与 `app/identity`（跨租户隔离、精确角色授权、shop / warehouse / customer 范围、ADMIN 不默认获得审批/执行权）；`scripts/seed_fixtures.py` 幂等写入两租户 4 环境 19 用户 9 角色。
 - ✅ **已完成（M0-T3）**：① **400 条评测数据集 v2.0 冻结**（`evals/datasets/` 12 个 JSONL：supply 90 + aftersales 180 + multiagent 30 + analysis 100；synthetic 300 + adversarial 100）及 `manifest.json`（每文件 sha256 + `gold_schema_sha256`）、`evals/gold_schema.py` / `gold_schema.json`；② `acceptance/uat_mapping.json` 冻结 UAT-01–36（36 条，类别 / 里程碑 / 评测引用 / 计划测试与证据路径，状态 `PLANNED`）；③ `scripts/seed_supply.py` / `seed_trade.py` 幂等写入 dev+test 两套库，自检快照哈希、`paid = goods − discount + freight`、`Σ discount_share = discount` 与补货分类 4/4/3/3/2（建议 11 行、总成本 260000 ≤ 预算 300000）；④ `evals/rule_golden_samples.json`（5 条规则金标样例）、`scripts/check_docs_consistency.py`、`scripts/verify_m0.ps1` 门禁；`pytest tests/unit tests/integration` = **58 passed**。
 - ✅ **已完成（M1 数据层最小切片）**：① `app/connectors` 六类统一 `ConnectorPort` + HTTP 适配器 + 注册表；`services/sandbox/` 在 `:8050` 实现 ERP/OMS/WMS/CRM 四类适配端口，FINANCE/CHANNEL 为显式占位（返回 `CONNECTOR_UNSUPPORTED`），`SANDBOX_ENABLED=0` 返回 `SANDBOX_DISABLED`；② `ConnectorService` 将连接器与 `connector_authority` 落库 `asa_intel`，同租户+环境+数据域仅允许一个 active 权威（服务层 + `uq_authority_one` 双约束）；③ `IngestionService` 仅允许当前权威连接器拉取，按版本写 `raw_records`（payload hash 幂等跳过），游标仅在记录落库后随事务提交；④ `ProjectionService` 写 `entity_maps` / `standard_projections`（映射冲突 `MAPPING_CONFLICT`、跨租户独立不合并），`QualityService` 对缺失映射 / 缺字段 / 冲突 / 未知状态 / 事实时间陈旧（>48 h）生成 `quality_issues` 并隔离，未解决 `OPEN/ISOLATED` 问题阻断快照（`QUALITY_BLOCKED`）；⑤ `SnapshotService` 写不可变 `analysis_snapshots` + `snapshot_sources`（RAW_RECORD / PROJECTION）+ `metric_definitions` + `metric_values`（`sku_on_hand_qty` / `sku_available_qty` / `inventory_available_total`，Decimal(24,6) 确定性计算 + 血缘），快照哈希可由来源与指标复算验证；⑥ 新增 `tests/contract` + M1 单测/集成测试，`pytest tests/unit tests/integration tests/contract` = **83 passed**；sandbox 实启冒烟 `health=ok kind=WMS records=2 next_cursor=2`；新增 `scripts/verify_m1.ps1` 门禁。
-- **下一步**：进入 **M2 业务规则与工具基座**（按 `docs/06` 里程碑退出标准推进：补货预测/计划/分类、售后资格/金额/风险分级、Tool Registry / ToolGateway / ModelGateway rule|scripted|live、最小知识检索 + NL2SQL 样例、规则基线 300 条）。
+- 🟡 **M2 核心已完成（业务规则与工具基座）**：① `app/rules` 纯规则（无 I/O / 无 LLM）：补货预测 / 分类 / 计划 / RG-01/02/05 金标 / UAT-12 到货延迟断货；售后资格 / 金额分摊 / 风险分级 / 改址校验；新增 31 个稳定错误码；② `services/supply/service.py` 与 `services/trade/service.py` 域服务（快照哈希复算、期间过滤、引用键、预算校验、售后资格与金额）；③ `app/knowledge` 版本化知识文档 + BM25 / FULLTEXT 检索 + 租户 / 环境 / scope / as_of 过滤 + Agentic 两轮检索；`app/query/nl2sql.py` QueryPlan 白名单编译、参数化只读执行与血缘；④ `app/tools` 24 个严格 schema 工具（14 读 / 4 编排 / 6 写）注册表 + 白名单 / 预算 / 超时 / 结果上限 / 只追加审计 + 9 个已实现读 handler；⑤ `app/intelligence/model_gateway.py` rule / scripted / live 三模式、NVIDIA NIM 兼容、JSON Schema 校验、重试与降级；⑥ `app/infrastructure/budget.py` 运行预算；`scripts/seed_m2.py` 幂等灌入 dev/test 24 工具 + 3 份知识文档；`evals/run.py` 校验 400 条 manifest 并产出规则内核金标报告（数据集 90/300/400 条用例明确标记 `NOT_EXECUTED`，不伪造数字）。
+- 🟡 **M2 门禁未完全关闭（诚实记录）**：`pytest tests/unit tests/integration tests/contract` = **133 passed**（M1 83 + M2 50）；`scripts/verify_m2.ps1` 校验测试、manifest、规则内核与种子；但 `docs/06` 的「300 条 rule 基线通过」与 `docs/05` §5/§8「补货 90 条 M2、售后 180 待 M5、300 条汇总待 M5」口径冲突，且规则基线要求的是同一 5 角色控制面 / 门禁 / 执行账本（M3/M4 才实现）。冻结数据集还存在 U-2001 仅授权 `WH-US-01` 却请求 `WH-DE-01`、两仓计划 260000 分低于 300000 预算却期望 `PLAN_EXCEEDS_BUDGET`、`SUP-S-014` 期望 `DATA_INCOMPLETE` 但 seed 448 行完整、售后订单已超窗却期望 eligible 等不一致；因此 M2 不将 300/90 条基线记为通过，UAT-07/11/12 保持 `PLANNED`（UAT-11 的 `evals` 层未执行）。详见 `docs/07` M2 实施记录。
+- **下一步**：进入 **M3 多 Agent 分析链（最小）**（A01/A02/A03/A07/A08 + E01/X01 确定性 DAG、`analysis_tasks / plans / task_nodes / agent_messages / agent_artifacts`、3 模式）；M3/M4 控制面落地后再统一运行并修复冻结数据集冲突（必要时按纪律升级 v2.1），回填 M2 规则基线与 UAT 证据。
 
 ---
 
@@ -90,32 +92,37 @@
 ├── pyproject.toml / requirements.txt
 ├── docs/                            # ✅ 01–09 v0.3 文档 + 10 蓝图
 ├── app/                             # Agent Runtime（:8030）代码
-│   ├── domain/                      # ✅ 枚举 / ID 校验 / 错误码（M0-T2，M1 增补连接器错误码）
+│   ├── domain/                      # ✅ 枚举 / ID 校验 / 错误码（M0-T2，M1/M2 增补）
 │   ├── fixtures/                    # ✅ 合成数据规格 synthetic.py（与 seed / 评测 / sandbox 共用）
 │   ├── identity/                    # ✅ 两租户 / 9 角色 / scope 最小实现（M0-T2）
-│   ├── infrastructure/              # ✅ asa_intel 连接（最小权限账号）+ 哈希/ID/时间工具（M1）
+│   ├── infrastructure/              # ✅ asa_intel 连接 + 业务库最小权限连接 / 哈希与时间工具（M1）+ budget（M2）
 │   ├── connectors/                  # ✅ 六类 ports / HTTP adapter / registry / 连接器与权威域服务（M1）
 │   ├── ingestion/                   # ✅ 增量拉取 / raw_records 版本化 / 游标提交（M1）
 │   ├── projections/                 # ✅ entity_maps / standard_projections / 映射冲突（M1）
 │   ├── quality/                     # ✅ 质量规则（缺失/冲突/未知/陈旧）与 quality_issues（M1）
-│   └── metrics/                     # ✅ 指标定义 / Decimal 指标值 / 不可变快照与哈希复算（M1）
+│   ├── metrics/                     # ✅ 指标定义 / Decimal 指标值 / 不可变快照与哈希复算（M1）
+│   ├── rules/                       # ✅ 纯规则引擎：补货预测/分类/计划、售后资格/退款/改址（M2）
+│   ├── knowledge/                   # ✅ 版本化知识文档 + BM25/FULLTEXT + Agentic 两轮检索（M2）
+│   ├── query/                       # ✅ NL2SQL QueryPlan 白名单编译 / 只读执行 / 血缘（M2）
+│   ├── intelligence/                # ✅ ModelGateway rule/scripted/live + JSON Schema + 降级（M2）
+│   └── tools/                       # ✅ 24 工具定义 / ToolRegistry / ToolGateway 白名单·预算·审计 / 9 读 handler（M2）
 ├── migrations/                      # ✅ v0.3 迁移（control 0001+0002 / supply / trade / intel）
 ├── acceptance/                      # ✅ UAT-01–36 映射（uat_mapping.json）+ evidence/（待各里程碑回填）
 ├── evals/                           # ✅ gold_schema.py / gold_schema.json / rule_golden_samples.json
+│   ├── run.py                       # ✅ M2 规则内核基线 + manifest 校验 + 未执行明示报告
 │   ├── datasets/                    # ✅ 400 条 v2.0（12 JSONL + manifest.json + README/CHANGELOG）
-│   └── reports/                     # 后续运行报告（.gitkeep）
+│   └── reports/                     # 运行报告（.gitignore；.gitkeep）
 ├── scripts/                         # ✅ bootstrap_db.py / seed_fixtures.py / seed_supply.py / seed_trade.py
-│                                    #    build_dataset_v2.py / build_uat_mapping.py / check_docs_consistency.py
-│                                    #    verify_m0.ps1 / verify_m1.ps1
+│                                    #    seed_m2.py / build_dataset_v2.py / build_uat_mapping.py / check_docs_consistency.py
+│                                    #    verify_m0.ps1 / verify_m1.ps1 / verify_m2.ps1
 ├── services/
-│   └── sandbox/                     # ✅ 六类连接器本地 sandbox（:8050；四类实现 + 两类占位，M1）
-├── tests/                           # ✅ unit + integration + contract（83 passed）；后续 security / e2e
+│   ├── sandbox/                     # ✅ 六类连接器本地 sandbox（:8050；四类实现 + 两类占位，M1）
+│   ├── supply/                      # ✅ SupplyService 域服务（快照/预测/计划/预算，M2）
+│   └── trade/                       # ✅ TradeService 域服务（订单/售后资格/金额/改址，M2）
+├── tests/                           # ✅ unit + integration + contract（133 passed）；后续 security / e2e
 └── （计划后续里程碑创建）
-    ├── services/
-    │   ├── supply/                  # SupplyService（:8041）
-    │   ├── trade/                   # TradeService（:8040）
-    │   └── crm/                     # CRM 内部工单（可选独立端口，M4）
-    ├── evals/                       # 运行器 runner.py / metrics.py（数据集已冻结于 evals/，报告写入 evals/reports/）
+    ├── app/agents/                  # M3 多 Agent 编排（执行域 5 角色 + 分析面 A01–A08）
+    ├── services/crm/                # CRM 内部工单（M4）
     ├── web/                         # 统一运营工作台（Vite + React 18 + TS + AntD 5 + TanStack Query，:5173）
     └── data/                        # checkpoints.sqlite3 · logs/
 ```
@@ -148,3 +155,4 @@
 | v0.3 M0 | 2026-12-28 | M0-T1 四库迁移/账号 + M0-T2 两租户 identity/scope 落地；`scripts/bootstrap_db.py` 实库幂等；29 项测试通过；文档同步 4 schema / 4 账号口径 |
 | v0.3 M0-T3 | 2026-12-28 | 400 条数据集 v2.0 冻结（12 JSONL + manifest sha256 + gold_schema）；UAT-01–36 映射冻结（36 条 PLANNED）；补货/售后合成种子实跑 dev+test（快照哈希可复算、分类 4/4/3/3/2、120 订单 / 360 行）；规则金标 5 条；`check_docs_consistency.py` / `verify_m0.ps1` 门禁；`pytest tests/unit tests/integration` = 58 passed；CK-20 关闭 |
 | **v0.3 M1** | **2026-12-28** | **数据层最小切片**：`app/connectors`（六类 ports / HTTP adapter / registry / ConnectorService 单权威域）、`services/sandbox`（`:8050`：ERP/OMS/WMS/CRM 实现 + FINANCE/CHANNEL 占位 + `SANDBOX_ENABLED` 开关）、`app/ingestion`（当前权威拉取、raw 版本化/hash 幂等、游标随事务提交）、`app/projections`（映射冲突/跨租户隔离/标准投影）、`app/quality`（缺失/冲突/未知/陈旧隔离与阻断）、`app/metrics`（指标定义/Decimal 指标值/不可变快照 + 哈希复算）；新增 `verify_m1.ps1`；`pytest tests/unit tests/integration tests/contract` = **83 passed**；sandbox 实启冒烟通过；M1 退出标准（连接器契约 / 快照可复算 / 坏数据阻断 / 同域唯一权威）全部满足 |
+| **v0.3 M2（核心）** | **2026-12-28** | **业务规则与工具基座**：`app/rules` 纯规则（补货预测/分类/计划/RG-01·02·05/UAT-12 到货延迟；售后资格/金额/风险分级/改址）；`services/supply`、`services/trade` 域服务；`app/knowledge`（版本化 + BM25/FULLTEXT + Agentic 两轮）、`app/query/nl2sql.py`（QueryPlan 白名单 + 只读 + 血缘）；`app/tools`（24 严格 schema 工具 + ToolRegistry + ToolGateway 白名单/预算/超时/结果上限/只追加审计 + 9 读 handler）；`app/intelligence/model_gateway.py`（rule/scripted/live + JSON Schema + 重试降级）；`app/infrastructure/budget.py`；`scripts/seed_m2.py`；`evals/run.py` 规则内核报告（manifest 校验 + 未执行明示）；`verify_m2.ps1`；`pytest` = **133 passed**；M2 退出的 300/90 条 rule 基线因依赖 M3/M4 控制面且冻结数据存在冲突，诚实保留 `NOT_EXECUTED` / 未关闭 |

@@ -1,0 +1,310 @@
+# -*- coding: utf-8 -*-
+"""Unified ModelGateway for ASA v0.3 M2 (rule / scripted / live NVIDIA NIM)."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+import httpx
+import jsonschema
+
+from app.domain.errors import AppError, ErrorCode
+from app.infrastructure.budget import RunBudget
+
+DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+Handler = Callable[[str, list[dict[str, str]]], Any]
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    mode: str = "rule"
+    base_url: str = DEFAULT_BASE_URL
+    model: str = DEFAULT_MODEL
+    fallback_models: tuple[str, ...] = ()
+    api_key: str | None = field(default=None, repr=False)
+    timeout_s: float = 20.0
+    max_retries: int = 1
+    max_tokens: int = 1024
+    temperature: float = 0.0
+
+    @classmethod
+    def from_env(cls) -> "ModelConfig":
+        mode = (os.environ.get("ASA_MODEL_MODE") or "rule").strip().lower()
+        fallback = tuple(
+            m.strip() for m in (os.environ.get("ASA_LLM_FALLBACK_MODELS") or "").split(",") if m.strip()
+        )
+        timeout_raw = os.environ.get("ASA_LLM_TIMEOUT_S", "20")
+        retries_raw = os.environ.get("ASA_LLM_MAX_RETRIES", "1")
+        return cls(
+            mode=mode,
+            base_url=os.environ.get("ASA_LLM_BASE_URL") or DEFAULT_BASE_URL,
+            model=os.environ.get("ASA_LLM_MODEL") or DEFAULT_MODEL,
+            fallback_models=fallback,
+            api_key=(os.environ.get("ASA_LLM_API_KEY") or "").strip() or None,
+            timeout_s=float(timeout_raw),
+            max_retries=max(0, int(retries_raw)),
+        )
+
+
+@dataclass(frozen=True)
+class ModelResponse:
+    mode: str
+    model: str
+    model_version: str
+    content: str
+    structured: Any | None
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    latency_ms: int
+    attempts: int
+    degraded: bool = False
+    degraded_reason: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "model": self.model,
+            "model_version": self.model_version,
+            "content": self.content,
+            "structured": self.structured,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+            "latency_ms": self.latency_ms,
+            "attempts": self.attempts,
+            "degraded": self.degraded,
+            "degraded_reason": self.degraded_reason,
+        }
+
+
+def _validate_messages(messages: Any) -> None:
+    if not isinstance(messages, list) or not messages:
+        raise AppError(ErrorCode.INVALID_ARGUMENT, "messages must be a non-empty list")
+    for msg in messages:
+        if not isinstance(msg, dict) or not isinstance(msg.get("role"), str) or not isinstance(msg.get("content"), str):
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "each message needs string role/content")
+
+
+def _parse_structured(content: str, schema: dict[str, Any] | None) -> Any | None:
+    if schema is None:
+        return None
+    try:
+        parsed = json.loads(content.strip())
+    except (ValueError, TypeError) as exc:
+        raise AppError(ErrorCode.MODEL_OUTPUT_INVALID, "model output is not valid JSON") from exc
+    try:
+        jsonschema.Draft202012Validator(schema).validate(parsed)
+    except jsonschema.ValidationError as exc:
+        raise AppError(ErrorCode.MODEL_OUTPUT_INVALID, "model output failed JSON schema validation") from exc
+    return parsed
+
+
+class ModelGateway:
+    def __init__(
+        self,
+        config: ModelConfig | None = None,
+        *,
+        client: httpx.Client | None = None,
+        rule_handler: Handler | None = None,
+        scripted_handler: Handler | None = None,
+    ):
+        self.config = config or ModelConfig.from_env()
+        if self.config.mode not in {"rule", "scripted", "live"}:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, f"unsupported ASA_MODEL_MODE: {self.config.mode}")
+        self._client = client
+        self._rule_handler = rule_handler
+        self._scripted_handler = scripted_handler
+
+    def _local_response(
+        self,
+        *,
+        mode: str,
+        handler: Handler | None,
+        purpose: str,
+        messages: list[dict[str, str]],
+        response_schema: dict[str, Any] | None,
+        budget: RunBudget | None,
+        started: float,
+        degraded: bool = False,
+        degraded_reason: str | None = None,
+    ) -> ModelResponse:
+        if budget is not None:
+            budget.reserve_model_call()
+        if handler is None:
+            raise AppError(ErrorCode.MODEL_UNAVAILABLE, f"no {mode} model handler configured")
+        try:
+            raw = handler(purpose, messages)
+        except AppError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise AppError(ErrorCode.MODEL_UNAVAILABLE, f"{mode} model handler failed") from exc
+        if isinstance(raw, (dict, list)):
+            content = json.dumps(raw, ensure_ascii=False, sort_keys=True)
+            structured = _parse_structured(content, response_schema) if response_schema is not None else raw
+        elif isinstance(raw, str):
+            content = raw
+            structured = _parse_structured(content, response_schema)
+        else:
+            raise AppError(ErrorCode.MODEL_OUTPUT_INVALID, "model handler returned unsupported type")
+        latency_ms = int((time.monotonic() - started) * 1000)
+        return ModelResponse(
+            mode=mode,
+            model=f"{mode}-baseline",
+            model_version=f"{mode}-v1",
+            content=content,
+            structured=structured,
+            prompt_tokens=0,
+            completion_tokens=0,
+            total_tokens=0,
+            latency_ms=latency_ms,
+            attempts=1,
+            degraded=degraded,
+            degraded_reason=degraded_reason,
+        )
+
+    def call(
+        self,
+        purpose: str,
+        messages: list[dict[str, str]],
+        *,
+        response_schema: dict[str, Any] | None = None,
+        budget: RunBudget | None = None,
+        timeout_s: float | None = None,
+        max_retries: int | None = None,
+    ) -> ModelResponse:
+        if not isinstance(purpose, str) or not purpose.strip():
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "purpose is required")
+        _validate_messages(messages)
+        started = time.monotonic()
+        mode = self.config.mode
+        if mode == "rule":
+            return self._local_response(
+                mode="rule", handler=self._rule_handler, purpose=purpose, messages=messages,
+                response_schema=response_schema, budget=budget, started=started,
+            )
+        if mode == "scripted":
+            return self._local_response(
+                mode="scripted", handler=self._scripted_handler, purpose=purpose, messages=messages,
+                response_schema=response_schema, budget=budget, started=started,
+            )
+        return self._call_live(
+            purpose=purpose, messages=messages, response_schema=response_schema,
+            budget=budget, started=started,
+            timeout_s=timeout_s if timeout_s is not None else self.config.timeout_s,
+            max_retries=self.config.max_retries if max_retries is None else max(0, int(max_retries)),
+        )
+
+    def _call_live(
+        self,
+        *,
+        purpose: str,
+        messages: list[dict[str, str]],
+        response_schema: dict[str, Any] | None,
+        budget: RunBudget | None,
+        started: float,
+        timeout_s: float,
+        max_retries: int,
+    ) -> ModelResponse:
+        if not self.config.api_key:
+            raise AppError(ErrorCode.MODEL_UNAVAILABLE, "ASA_LLM_API_KEY is not configured")
+        url = self.config.base_url.rstrip("/") + "/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.config.api_key}",
+            "Content-Type": "application/json",
+        }
+        models = [self.config.model]
+        for fallback in self.config.fallback_models:
+            if fallback and fallback not in models:
+                models.append(fallback)
+        total_attempts = 0
+        last_error: AppError | None = None
+        own_client = self._client is None
+        client = self._client or httpx.Client(timeout=timeout_s)
+        try:
+            for model_name in models:
+                payload = {
+                    "model": model_name,
+                    "messages": messages,
+                    "max_tokens": self.config.max_tokens,
+                    "temperature": self.config.temperature,
+                }
+                for _attempt in range(max_retries + 1):
+                    if budget is not None:
+                        budget.reserve_model_call()
+                    total_attempts += 1
+                    try:
+                        resp = client.post(url, json=payload, headers=headers, timeout=timeout_s)
+                    except httpx.TimeoutException:
+                        last_error = AppError(ErrorCode.MODEL_TIMEOUT, "model request timed out")
+                        continue
+                    except httpx.RequestError:
+                        last_error = AppError(ErrorCode.MODEL_UNAVAILABLE, "model request failed")
+                        continue
+                    if resp.status_code == 429 or resp.status_code >= 500:
+                        last_error = AppError(ErrorCode.MODEL_UNAVAILABLE, f"NVIDIA NIM returned HTTP {resp.status_code}")
+                        continue
+                    if resp.status_code != 200:
+                        last_error = AppError(ErrorCode.MODEL_UNAVAILABLE, f"NVIDIA NIM returned HTTP {resp.status_code}")
+                        break  # do not retry auth/4xx on the same model
+                    try:
+                        data = resp.json()
+                        content = data["choices"][0]["message"]["content"]
+                        if not isinstance(content, str) or not content.strip():
+                            raise ValueError("empty content")
+                    except (ValueError, KeyError, IndexError, TypeError):
+                        last_error = AppError(ErrorCode.MODEL_OUTPUT_INVALID, "invalid model response payload")
+                        continue
+                    usage = data.get("usage") or {}
+                    try:
+                        structured = _parse_structured(content, response_schema)
+                    except AppError as exc:
+                        last_error = exc
+                        continue
+                    returned_model = str(data.get("model") or model_name)
+                    return ModelResponse(
+                        mode="live",
+                        model=returned_model,
+                        model_version=returned_model,
+                        content=content,
+                        structured=structured,
+                        prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                        completion_tokens=int(usage.get("completion_tokens") or 0),
+                        total_tokens=int(usage.get("total_tokens") or 0),
+                        latency_ms=int((time.monotonic() - started) * 1000),
+                        attempts=total_attempts,
+                    )
+        finally:
+            if own_client:
+                client.close()
+        raise last_error or AppError(ErrorCode.MODEL_UNAVAILABLE, "model unavailable")
+
+    def call_with_degradation(
+        self,
+        purpose: str,
+        messages: list[dict[str, str]],
+        *,
+        response_schema: dict[str, Any] | None = None,
+        budget: RunBudget | None = None,
+    ) -> ModelResponse:
+        """On live/scripted failure fall back to deterministic rule handler; mark degraded explicitly."""
+        try:
+            return self.call(
+                purpose, messages, response_schema=response_schema, budget=budget,
+            )
+        except AppError as exc:
+            if exc.code not in {
+                ErrorCode.MODEL_UNAVAILABLE, ErrorCode.MODEL_TIMEOUT, ErrorCode.MODEL_OUTPUT_INVALID,
+            }:
+                raise
+            if self._rule_handler is None:
+                raise
+            return self._local_response(
+                mode="rule", handler=self._rule_handler, purpose=purpose, messages=messages,
+                response_schema=response_schema, budget=budget, started=time.monotonic(),
+                degraded=True, degraded_reason=exc.code.value,
+            )

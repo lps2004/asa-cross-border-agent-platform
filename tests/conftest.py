@@ -60,3 +60,16 @@ def m1_db(topology):
         yield db
     finally:
         clean_intel_m1(db)
+
+
+@pytest.fixture()
+def m2_db(topology):
+    """Clean asa_intel_test M1 + M2 tables before/after each M2 integration test."""
+    from tests.m2_support import clean_intel_m2
+
+    db = topology["intel"]["test_name"]
+    clean_intel_m2(db)
+    try:
+        yield db
+    finally:
+        clean_intel_m2(db)
