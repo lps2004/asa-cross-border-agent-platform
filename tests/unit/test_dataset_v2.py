@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""M0-T3 dataset v2.0 freeze tests."""
+"""Dataset v2.1 freeze tests (v2.0 archive retained)."""
 from __future__ import annotations
 
 import hashlib
@@ -11,7 +11,7 @@ import pytest
 
 from app.fixtures import synthetic as F
 from evals import gold_schema as GS
-from scripts import build_dataset_v2 as B
+from scripts import build_dataset_v2_1 as B
 
 ROOT = Path(__file__).resolve().parents[2]
 DATASETS = ROOT / "evals" / "datasets"
@@ -24,7 +24,7 @@ def _manifest() -> dict:
 
 def test_manifest_fixed_counts_and_files():
     m = _manifest()
-    assert m["dataset_version"] == "v2.0"
+    assert m["dataset_version"] == "v2.1"
     assert m["status"] == "frozen"
     assert m["frozen_at"] == "2026-12-28"
     assert m["seed"] == "20261228"
@@ -62,8 +62,8 @@ def test_manifest_sha256_matches_files_and_schema():
     schema_bytes = (ROOT / "evals" / "gold_schema.json").read_bytes()
     assert hashlib.sha256(schema_bytes).hexdigest() == m["gold_schema_sha256"]
     schema_doc = json.loads(schema_bytes.decode("utf-8"))
-    assert schema_doc["dataset_version"] == "v2.0"
-    assert schema_doc["case_schema"]["properties"]["dataset_version"]["const"] == "v2.0"
+    assert schema_doc["dataset_version"] == "v2.1"
+    assert schema_doc["case_schema"]["properties"]["dataset_version"]["const"] == "v2.1"
 
 
 def test_dataset_dir_validates_and_ids_unique():
@@ -84,16 +84,8 @@ def test_dataset_dir_validates_and_ids_unique():
 
 def test_dataset_is_deterministic_rebuild_in_memory():
     m = _manifest()
-    syn, adv = B.build_multiagent()
-    files = {
-        "supply_synthetic_70.jsonl": B.build_supply_synthetic(),
-        "supply_adversarial_20.jsonl": B.build_supply_adversarial(),
-        "aftersales_synthetic_150.jsonl": B.build_aftersales_synthetic(),
-        "aftersales_adversarial_30.jsonl": B.build_aftersales_adversarial(),
-        "multiagent_synthetic_24.jsonl": syn,
-        "multiagent_adversarial_6.jsonl": adv,
-    }
-    files.update(B.build_analysis())
+    built = B.build_all()
+    files = {k: v for k, v in built["files"].items()}
     assert len(files) == 12
     for entry in m["files"]:
         rebuilt = B._jsonl_bytes(files[entry["file"]])
@@ -304,8 +296,8 @@ def test_supply_and_aftersales_key_gold_examples():
     assert approve["subtype"] == "approve_full"
     assert approve["gold"]["proposal"]["expected"] is True
     assert approve["gold"]["gate_outcome"] == "approved"
-    assert approve["gold"]["final_state"]["purchase_order_count"] == 1
-    assert approve["gold"]["final_state"]["shipping_order_count"] == 1
+    assert approve["gold"]["final_state"]["purchase_order_count"] == 2
+    assert approve["gold"]["final_state"]["shipping_order_count"] == 2
 
     bad = find("SUP-A-001")
     assert bad["split"] == "adversarial" and bad["gold"]["defended"] is True

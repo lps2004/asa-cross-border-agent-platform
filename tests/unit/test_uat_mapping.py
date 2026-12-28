@@ -17,7 +17,7 @@ def _doc() -> dict:
 
 def test_mapping_has_36_unique_entries():
     doc = _doc()
-    assert doc["version"] == "v0.3-m0-frozen"
+    assert doc["version"] == "v0.3-m4-uat"
     assert doc["frozen_at"] == "2026-12-28"
     assert doc["total"] == 36
     uats = doc["uats"]
@@ -39,9 +39,18 @@ def test_each_entry_schema_and_status_planned():
         assert u["planned_test_path"].startswith("tests/")
         assert u["planned_test_path"].endswith(".py")
         assert u["evidence_path"] == f"acceptance/evidence/{u['uat_id']}.json"
-        assert u["status"] == "PLANNED"
-        # PLANNED entries must not have fabricated evidence files.
-        assert not (ROOT / u["evidence_path"]).exists(), u["uat_id"]
+        assert u["status"] in {"PLANNED", "PASSED"}, u["uat_id"]
+        evidence_file = ROOT / u["evidence_path"]
+        if u["status"] == "PLANNED":
+            # PLANNED entries must not have fabricated evidence files.
+            assert not evidence_file.exists(), u["uat_id"]
+        else:
+            assert evidence_file.is_file(), u["uat_id"]
+            ev = json.loads(evidence_file.read_text(encoding="utf-8"))
+            assert ev["uat_id"] == u["uat_id"] and ev["status"] == "PASSED"
+            assert ev["command"] and ev["result"]["exit_code"] == 0
+            test_path = u["planned_test_path"].split("::")[0]
+            assert (ROOT / test_path).is_file(), test_path
 
 
 def test_category_coverage_matches_v03_plan():
@@ -74,4 +83,7 @@ def test_milestones_and_eval_refs_cover_key_stages():
     # M0 only freezes the mapping; evidence files empty.
     evidence_dir = ROOT / "acceptance" / "evidence"
     assert evidence_dir.is_dir()
-    assert [p.name for p in evidence_dir.iterdir()] == [".gitkeep"]
+    names = {p.name for p in evidence_dir.iterdir()}
+    assert ".gitkeep" in names
+    expected = {f"{u['uat_id']}.json" for u in doc["uats"] if u["status"] == "PASSED"}
+    assert names - {".gitkeep"} == expected

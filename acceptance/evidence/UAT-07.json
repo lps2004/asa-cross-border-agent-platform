@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-07",
+  "status": "PASSED",
+  "requirement": "HUB-009—010",
+  "scenario": "相同快照与公式版本得到完全相同的指标结果",
+  "command": "python -m pytest -q tests/unit/test_uat_07_deterministic_metrics.py",
+  "test_file": "tests/unit/test_uat_07_deterministic_metrics.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "2 passed"
+  },
+  "verified_at": "2026-12-28",
+  "note": "Executed locally against frozen canonical fixtures; evidence recorded from real pytest run."
+}

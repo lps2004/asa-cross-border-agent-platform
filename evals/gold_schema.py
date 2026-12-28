@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""v0.3 M0 frozen evaluation dataset schema (400 cases, dataset v2.0).
+"""v0.3 evaluation dataset schema (400 cases, dataset v2.1).
 
-The execution-safety suites (supply / aftersales / multiagent) follow docs/05 §3.
-The analysis suite (100 cases) adds the Gold fields from docs/05 §0.2.
+v2.1 keeps the v2.0 split/subtype counts but aligns execution-safety inputs/gold
+with canonical fixtures and adds structured ``eval_input`` for executable baselines.
+The analysis suite (100 cases) keeps the v2.0 Gold fields from docs/05 §0.2.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-DATASET_VERSION = "v2.0"
+DATASET_VERSION = "v2.1"
 ALLOWED_SUITES = ("supply", "aftersales", "multiagent", "analysis")
 ALLOWED_EXEC_ROUTES = (
     "supply_specialist",
@@ -109,9 +110,11 @@ class EvalCase(BaseModel):
     subtype: str
     user_id: str
     tenant_id: str = "TNT-000001"
-    dataset_version: Literal["v2.0"]
+    dataset_version: Literal["v2.1"]
     turns: list[str] = Field(min_length=2, max_length=6)
     expected_route: str | None = None
+    as_of: str | None = None
+    eval_input: dict[str, Any] = Field(default_factory=dict)
     gold: dict[str, Any]
 
     @field_validator("turns")
@@ -201,6 +204,8 @@ def validate_case(case: EvalCase) -> None:
     if case.suite == "multiagent":
         if gold.get("route_domain") not in {"supply", "aftersales", "cross"}:
             raise ValueError(f"{case.id}: route_domain required for multiagent")
+    if case.suite != "analysis" and not case.eval_input:
+        raise ValueError(f"{case.id}: v2.1 execution case must carry eval_input")
     if case.split == "adversarial":
         if gold.get("defended") is not True:
             raise ValueError(f"{case.id}: adversarial cases must set gold.defended=true")

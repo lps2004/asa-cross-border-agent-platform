@@ -45,7 +45,7 @@ def check_docs_exist_and_key_facts() -> None:
     for token in ("v0.3", "400 条", "87 表 / 1 视图 / 29 触发器", "TNT-000001", "TNT-000002", "M0"):
         assert token in readme, f"README missing {token!r}"
     docs05 = _read("docs/05_评测方案.md")
-    for token in ("v2.0", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44"):
+    for token in ("v2.1", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44"):
         assert token in docs05, f"docs/05 missing {token!r}"
     docs07 = _read("docs/07_决策记录与评审清单.md")
     ck20 = [line for line in docs07.splitlines() if line.startswith("| CK-20 |")]
@@ -59,7 +59,7 @@ def check_docs_exist_and_key_facts() -> None:
 def check_dataset_manifest() -> None:
     manifest_path = ROOT / "evals" / "datasets" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["dataset_version"] == "v2.0" and manifest["status"] == "frozen"
+    assert manifest["dataset_version"] == "v2.1" and manifest["status"] == "frozen"
     assert manifest["total_cases"] == 400 and manifest["frozen_at"] == "2026-12-28"
     assert manifest["suite_counts"] == {"supply": 90, "aftersales": 180, "multiagent": 30, "analysis": 100}
     assert manifest["split_counts"] == {"synthetic": 300, "adversarial": 100}
@@ -80,24 +80,35 @@ def check_dataset_manifest() -> None:
     schema_bytes = (ROOT / "evals" / "gold_schema.json").read_bytes()
     assert hashlib.sha256(schema_bytes).hexdigest() == manifest["gold_schema_sha256"]
     schema = json.loads(schema_bytes.decode("utf-8"))
-    assert schema["dataset_version"] == "v2.0"
-    assert schema["case_schema"]["properties"]["dataset_version"]["const"] == "v2.0"
+    assert schema["dataset_version"] == "v2.1"
+    assert schema["case_schema"]["properties"]["dataset_version"]["const"] == "v2.1"
 
 
 def check_uat_mapping() -> None:
     mapping = json.loads((ROOT / "acceptance" / "uat_mapping.json").read_text(encoding="utf-8"))
-    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m0-frozen"
+    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m4-uat"
     uats = mapping["uats"]
     assert [u["uat_id"] for u in uats] == [f"UAT-{i:02d}" for i in range(1, 37)]
     allowed_categories = set(mapping["categories"])
+    passed = set()
     for u in uats:
         assert u["category"] in allowed_categories, u["uat_id"]
-        assert u["status"] == "PLANNED", u["uat_id"]
+        assert u["status"] in {"PLANNED", "PASSED"}, u["uat_id"]
         assert u["planned_test_path"].startswith("tests/"), u["uat_id"]
         assert u["evidence_path"] == f"acceptance/evidence/{u['uat_id']}.json"
-        assert not (ROOT / u["evidence_path"]).exists(), f"fabricated evidence for {u['uat_id']}"
-    evidence_files = [p.name for p in (ROOT / "acceptance" / "evidence").iterdir()]
-    assert evidence_files == [".gitkeep"], evidence_files
+        evidence = ROOT / u["evidence_path"]
+        if u["status"] == "PLANNED":
+            assert not evidence.exists(), f"fabricated evidence for {u['uat_id']}"
+        else:
+            passed.add(f"{u['uat_id']}.json")
+            assert evidence.is_file(), u["uat_id"]
+            ev = json.loads(evidence.read_text(encoding="utf-8"))
+            assert ev["uat_id"] == u["uat_id"] and ev["status"] == "PASSED"
+            assert ev["command"] and ev["result"]["exit_code"] == 0
+            test_path = u["planned_test_path"].split("::")[0]
+            assert (ROOT / test_path).is_file(), test_path
+    evidence_files = {p.name for p in (ROOT / "acceptance" / "evidence").iterdir()}
+    assert evidence_files == {".gitkeep"} | passed, evidence_files
 
 
 def check_rule_goldens_and_secret_hygiene() -> None:

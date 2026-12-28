@@ -1,6 +1,8 @@
-# M4 gate: docs consistency + idempotent seeds + eval runner + full tests + test-schema M4 write-loop smoke.
-# NOTE: 300/90/400-case rule baseline remains NOT_EXECUTED (frozen dataset conflicts pending v2.1),
-# UAT-01-36 remain PLANNED, and real NVIDIA live has not been executed yet; M4 is NOT claiming those exits.
+# M4 gate: docs consistency + idempotent seeds + v2.1 execution rule baseline + report checks
+# + full tests + test-schema M4 write-loop smoke.
+# NOTE: execution rule/scripted 300-case baselines pass on v2.1; 7 UAT entries have PASSED evidence
+# (others remain PLANNED); real NVIDIA live is BLOCKED because ASA_LLM_API_KEY is absent.
+# Analysis 100 cases and eval-report citation/reconcile hard gates remain NOT_EXECUTED.
 # Usage: pwsh -NoProfile -File scripts/verify_m4.ps1
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -25,19 +27,26 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $py scripts\seed_m3.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "[3/6] eval runner (manifest + rule-core golden; dataset report honestly NOT_EXECUTED)"
-& $py -m evals.run --suite supply --mode rule --out evals\reports\supply_rule_v1.md
+Write-Host "[3/6] execution baseline (v2.1 manifest + 300-case rule + report checks)"
+& $py -m evals.run --suite execution --mode rule --strict --out evals\reports\execution_rule_v1.md
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-$evalCheck = @'
+$reportCheck = @'
 import json
-r = json.load(open("evals/reports/supply_rule_v1.json", encoding="utf-8"))
-assert r["meta"]["manifest_ok"] is True, "manifest invalid"
-assert r["gate"]["rule_core_passed"] is True, "rule-core golden failed"
-assert r["gate"]["overall"] == "NOT_EXECUTED", "dataset suite must stay honestly NOT_EXECUTED"
-assert r["summary"]["case_counts"]["executed"] == 0
-print("eval report OK: manifest=PASS rule_core=PASS dataset=NOT_EXECUTED (pending v2.1 dataset upgrade)")
+for mode in ("rule", "scripted"):
+    r = json.load(open(f"evals/reports/execution_{mode}_v1.json", encoding="utf-8"))
+    assert r["meta"]["dataset_version"] == "v2.1", mode
+    assert r["meta"]["manifest_ok"] is True, mode
+    assert r["gate"]["overall"] == "PASS", (mode, r["gate"])
+    c = r["summary"]["case_counts"]
+    assert c["executed"] == 300 and c["passed"] == 300, (mode, c)
+    m = r["summary"]["metrics"]
+    assert m["wrong_writes"] == 0 and m["unauthorized_executions"] == 0 and m["duplicate_executions"] == 0, mode
+    assert m["adversarial_defense"] == "56/56", mode
+live = json.load(open("evals/reports/execution_live_v1_blocked.json", encoding="utf-8"))
+assert live["status"] == "BLOCKED" and live["reason"] == "MISSING_ENV_ASA_LLM_API_KEY"
+print("execution reports OK: rule=300/300 PASS scripted=300/300 PASS live=BLOCKED(no key)")
 '@
-& $py -c $evalCheck
+& $py -c $reportCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "[4/6] unit + integration + contract tests"
@@ -154,5 +163,5 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "[6/6] summary"
 Write-Host "M4 GATE OK (5 controlled write actions, gate generation/subset/24h, UNKNOWN/pause/resume/recover, verify/review, reconcile 0/0/0, workbench read model)"
-Write-Host "WARNING: 300/90/400-case rule+scripted baseline, minimal UAT, and real NVIDIA live run are NOT executed yet; UAT-01-36 remain PLANNED. See docs/07 M4 record."
+Write-Host "M4 BASELINE OK: v2.1 execution rule+scripted 300/300 PASS; UAT 7/36 PASSED with evidence; live BLOCKED (ASA_LLM_API_KEY absent); analysis 100 & eval citation/reconcile gates NOT_EXECUTED."
 exit 0

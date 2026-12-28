@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-11",
+  "status": "PASSED",
+  "requirement": "HUB-016",
+  "scenario": "BOX-A available 55、7 天需求 70、安全 20、窗口到货 20、MOQ/pack 10 → 建议 20；d=10.1 累计差分取整",
+  "command": "python -m pytest -q tests/unit/test_uat_11_replenishment_golden.py",
+  "test_file": "tests/unit/test_uat_11_replenishment_golden.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "8 passed"
+  },
+  "verified_at": "2026-12-28",
+  "note": "Executed locally against frozen canonical fixtures; evidence recorded from real pytest run."
+}

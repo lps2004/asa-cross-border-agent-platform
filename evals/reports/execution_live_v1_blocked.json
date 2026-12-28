@@ -1,0 +1,13 @@
+{
+  "suite": "execution",
+  "mode": "live",
+  "status": "BLOCKED",
+  "reason": "MISSING_ENV_ASA_LLM_API_KEY",
+  "checked_env": ["ASA_LLM_API_KEY", "NVIDIA_API_KEY", "NVAPI_KEY"],
+  "attempted": false,
+  "network_calls": 0,
+  "recorded_at": "2026-12-28",
+  "required_env": "ASA_LLM_API_KEY",
+  "unblock_command": "python -m evals.run --suite execution --mode live --strict --out evals/reports/execution_live_v1.md",
+  "note": "No API key was present in process/user/machine environment or .env; live execution was not fabricated. rule and scripted baselines are reported separately."
+}

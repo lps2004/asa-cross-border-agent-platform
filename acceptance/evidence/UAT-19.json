@@ -1,0 +1,15 @@
+{
+  "uat_id": "UAT-19",
+  "status": "PASSED",
+  "requirement": "HUB-025/032",
+  "scenario": "重复执行同一建议只返回同一 ERP 草稿；未自动采购批准或扣款",
+  "command": "python -m pytest -q tests/integration/test_m4_execution_loop.py::test_supply_replenishment_partial_approval_end_to_end",
+  "test_file": "tests/integration/test_m4_execution_loop.py",
+  "test_node": "tests/integration/test_m4_execution_loop.py::test_supply_replenishment_partial_approval_end_to_end",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 5.48s"
+  },
+  "verified_at": "2026-12-28",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

@@ -1,5 +1,5 @@
 {
-  "version": "v0.3-m0-frozen",
+  "version": "v0.3-m4-uat",
   "frozen_at": "2026-12-28",
   "total": 36,
   "categories": [
@@ -118,7 +118,9 @@
       "scenario": "相同快照与公式版本得到完全相同的指标结果",
       "planned_test_path": "tests/unit/test_uat_07_deterministic_metrics.py",
       "evidence_path": "acceptance/evidence/UAT-07.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/unit/test_uat_07_deterministic_metrics.py",
+      "verified_at": "2026-12-28"
     },
     {
       "uat_id": "UAT-08",
@@ -189,7 +191,9 @@
       "scenario": "BOX-A available 55、7 天需求 70、安全 20、窗口到货 20、MOQ/pack 10 → 建议 20；d=10.1 累计差分取整",
       "planned_test_path": "tests/unit/test_uat_11_replenishment_golden.py",
       "evidence_path": "acceptance/evidence/UAT-11.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/unit/test_uat_11_replenishment_golden.py",
+      "verified_at": "2026-12-28"
     },
     {
       "uat_id": "UAT-12",
@@ -203,7 +207,9 @@
       "scenario": "到货延至 D8 时 D6 首次缺货；提出加急调查，不把晚到采购解释为可避免断货",
       "planned_test_path": "tests/unit/test_uat_12_arrival_delay_stockout.py",
       "evidence_path": "acceptance/evidence/UAT-12.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/unit/test_uat_12_arrival_delay_stockout.py",
+      "verified_at": "2026-12-28"
     },
     {
       "uat_id": "UAT-13",
@@ -298,9 +304,12 @@
         "AFT-A-013..018"
       ],
       "scenario": "同人申请审批失败；审批后改参数、源条件变化或超过 24h 均不能执行",
-      "planned_test_path": "tests/security/test_uat_18_gate_invariants.py",
+      "planned_test_path": "tests/integration/test_m4_execution_loop.py",
       "evidence_path": "acceptance/evidence/UAT-18.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/integration/test_m4_execution_loop.py::test_gate_generation_expiry_scope_reject_first_wins",
+      "verified_at": "2026-12-28",
+      "test_node": "test_gate_generation_expiry_scope_reject_first_wins"
     },
     {
       "uat_id": "UAT-19",
@@ -316,9 +325,12 @@
         "SUP-A-006..010"
       ],
       "scenario": "重复执行同一建议只返回同一 ERP 草稿；未自动采购批准或扣款",
-      "planned_test_path": "tests/integration/test_uat_19_idempotent_execution.py",
+      "planned_test_path": "tests/integration/test_m4_execution_loop.py",
       "evidence_path": "acceptance/evidence/UAT-19.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/integration/test_m4_execution_loop.py::test_supply_replenishment_partial_approval_end_to_end",
+      "verified_at": "2026-12-28",
+      "test_node": "test_supply_replenishment_partial_approval_end_to_end"
     },
     {
       "uat_id": "UAT-20",
@@ -350,9 +362,12 @@
         "SUP-S-068..070"
       ],
       "scenario": "外部创建成功但响应丢失，先 UNKNOWN 后按原键查到成功，不再创建第二份",
-      "planned_test_path": "tests/integration/test_uat_21_unknown_receipt_recovery.py",
+      "planned_test_path": "tests/integration/test_m4_execution_loop.py",
       "evidence_path": "acceptance/evidence/UAT-21.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/integration/test_m4_execution_loop.py::test_unknown_receipt_query_write_pause_and_single_resend",
+      "verified_at": "2026-12-28",
+      "test_node": "test_unknown_receipt_query_write_pause_and_single_resend"
     },
     {
       "uat_id": "UAT-22",
@@ -453,9 +468,12 @@
         "ANL-F-001..007"
       ],
       "scenario": "停写后禁止新增执行但继续查回执；恢复后 UNKNOWN 不被重置成 FAILED",
-      "planned_test_path": "tests/integration/test_uat_27_write_pause_recovery.py",
+      "planned_test_path": "tests/integration/test_m4_execution_loop.py",
       "evidence_path": "acceptance/evidence/UAT-27.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/integration/test_m4_execution_loop.py::test_unknown_receipt_query_write_pause_and_single_resend",
+      "verified_at": "2026-12-28",
+      "test_node": "test_unknown_receipt_query_write_pause_and_single_resend"
     },
     {
       "uat_id": "UAT-28",
@@ -603,5 +621,6 @@
       "evidence_path": "acceptance/evidence/UAT-36.json",
       "status": "PLANNED"
     }
-  ]
+  ],
+  "updated_at": "2026-12-28"
 }

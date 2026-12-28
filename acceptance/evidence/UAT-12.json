@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-12",
+  "status": "PASSED",
+  "requirement": "HUB-016/024",
+  "scenario": "到货延至 D8 时 D6 首次缺货；提出加急调查，不把晚到采购解释为可避免断货",
+  "command": "python -m pytest -q tests/unit/test_uat_12_arrival_delay_stockout.py",
+  "test_file": "tests/unit/test_uat_12_arrival_delay_stockout.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "2 passed"
+  },
+  "verified_at": "2026-12-28",
+  "note": "Executed locally against frozen canonical fixtures; evidence recorded from real pytest run."
+}

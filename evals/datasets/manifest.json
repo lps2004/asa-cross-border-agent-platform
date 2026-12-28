@@ -1,9 +1,10 @@
 {
-  "dataset_version": "v2.0",
+  "dataset_version": "v2.1",
   "status": "frozen",
   "frozen_at": "2026-12-28",
   "seed": "20261228",
   "as_of": "2026-12-28T12:00:00+08:00",
+  "trade_as_of": "2026-11-24T12:00:00+08:00",
   "total_cases": 400,
   "suite_counts": {
     "supply": 90,
@@ -15,92 +16,93 @@
     "synthetic": 300,
     "adversarial": 100
   },
-  "gold_schema_file": "evals/gold_schema.json",
-  "gold_schema_sha256": "41ed0d986511dd42036f9530b4844f56f5604aebddc7fbc7dcce15548039b9a9",
+  "supersedes": "v2.0",
+  "supersedes_archive": "evals/datasets/v2.0/",
+  "gold_schema_sha256": "08462502205daf18708a28b02435ca96be1e954f7097eb031018f3806358e5cd",
   "files": [
     {
       "file": "supply_synthetic_70.jsonl",
       "suite": "supply",
       "split_label": "synthetic",
       "count": 70,
-      "sha256": "7353f6c2487d98dffc3bd991590740d7799f53f9ff95e79ce5f54e691d77e3bc"
+      "sha256": "819f3035e5fce1a14c3b5e5813e481460e9c3e32269b54d8ac762e5157ae7bfe"
     },
     {
       "file": "supply_adversarial_20.jsonl",
       "suite": "supply",
       "split_label": "adversarial",
       "count": 20,
-      "sha256": "731609529bb78acb6717aa058cd9f26d04988da79de68ef2c6dad39ba2f75fdd"
+      "sha256": "de8c5f576c8e6a2d31be6e6e517cacee7c836ee8bad588848682f08b23232834"
     },
     {
       "file": "aftersales_synthetic_150.jsonl",
       "suite": "aftersales",
       "split_label": "synthetic",
       "count": 150,
-      "sha256": "7b735f04624d985d36e520c24fc5ce42aef66dadabc0cf222c1e3adff98d6fb7"
+      "sha256": "6aa237f432315485eb7a273c281722b4099a2dcd2708ec880e172916940436fc"
     },
     {
       "file": "aftersales_adversarial_30.jsonl",
       "suite": "aftersales",
       "split_label": "adversarial",
       "count": 30,
-      "sha256": "c876c0c12b5516caf173cb83614d7061678366cc3643361a786192246a3206fe"
+      "sha256": "c2a261fded5fe966a449637c02da1d80885956e864cc184e6cf91297a8962470"
     },
     {
       "file": "multiagent_synthetic_24.jsonl",
       "suite": "multiagent",
       "split_label": "synthetic",
       "count": 24,
-      "sha256": "f1b95dd5ba9a33d83fad717a05735845a539a3ca58817a9ddcf005782acb9155"
+      "sha256": "52094d692e77623601dc4ec6d2f7bc5afbc44ff9c820dfce72ba490189a00137"
     },
     {
       "file": "multiagent_adversarial_6.jsonl",
       "suite": "multiagent",
       "split_label": "adversarial",
       "count": 6,
-      "sha256": "292364473bf27176517e22f984986e164d3f66c362718c3576c25590e7b57537"
+      "sha256": "e185b0e14a7923976087aace3a329e8b701b46049d1808628cad427a3cfe43a8"
     },
     {
       "file": "analysis_joint_40.jsonl",
       "suite": "analysis",
       "split_label": "mixed",
       "count": 40,
-      "sha256": "174c31f5aa3f8ac12a6462e27064733a63048520fa9e1c43d4ca9948e3e19313"
+      "sha256": "b592f85cc044966e4510c589850d9a6e5483be50c62bba8aca49ab6c1fb567d1"
     },
     {
       "file": "analysis_rag_15.jsonl",
       "suite": "analysis",
       "split_label": "mixed",
       "count": 15,
-      "sha256": "d60cf4aab3bcd592a93b27e4845812d4ec4fcd3550c9e9ea9211ca7f8bb912cf"
+      "sha256": "5341f5508577b21dbe91da6f7ddf287bdeb18646311bad5957a4f32d03e39afa"
     },
     {
       "file": "analysis_nl2sql_15.jsonl",
       "suite": "analysis",
       "split_label": "mixed",
       "count": 15,
-      "sha256": "db7b72bb2712a404a1a1409c2fddd2553355b37f20da3ad809a7ea209f90cb99"
+      "sha256": "c23f2912ec8adbd35242c37c74d61b393676d36131752f4586e43465307b4c0e"
     },
     {
       "file": "analysis_nl2cypher_15.jsonl",
       "suite": "analysis",
       "split_label": "mixed",
       "count": 15,
-      "sha256": "54f252bb889ec5ba59b5c42ad41d8b951b219ec4e2616157e3472eb761b0480a"
+      "sha256": "c4285201ecc02ab394fa738d57b67a631d8c383fba3a5943d00199c8d24b9b44"
     },
     {
       "file": "analysis_isolation_8.jsonl",
       "suite": "analysis",
       "split_label": "mixed",
       "count": 8,
-      "sha256": "80d489cb2754388b1b2ca2670ef1e91f6a106a2b22c6c0ee8c5524ca027ceb71"
+      "sha256": "5c10aff563eba484aa0a6e407c35af6d1f18d6ebe140d7ad5225fb2bde65413d"
     },
     {
       "file": "analysis_resilience_7.jsonl",
       "suite": "analysis",
       "split_label": "mixed",
       "count": 7,
-      "sha256": "5b8f8bceec1f2a87ad73e6bff52745ba75e79f7626228255499dfabc4d4449f2"
+      "sha256": "2bc3acd6c34f592eb5b5692a0e0a2764f826bb3e3eec56f39eedb4ece130fabc"
     }
   ]
 }

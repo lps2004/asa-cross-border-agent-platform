@@ -1,0 +1,15 @@
+{
+  "uat_id": "UAT-18",
+  "status": "PASSED",
+  "requirement": "HUB-022—024",
+  "scenario": "同人申请审批失败；审批后改参数、源条件变化或超过 24h 均不能执行",
+  "command": "python -m pytest -q tests/integration/test_m4_execution_loop.py::test_gate_generation_expiry_scope_reject_first_wins",
+  "test_file": "tests/integration/test_m4_execution_loop.py",
+  "test_node": "tests/integration/test_m4_execution_loop.py::test_gate_generation_expiry_scope_reject_first_wins",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 6.77s"
+  },
+  "verified_at": "2026-12-28",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

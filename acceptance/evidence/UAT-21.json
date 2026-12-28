@@ -1,0 +1,15 @@
+{
+  "uat_id": "UAT-21",
+  "status": "PASSED",
+  "requirement": "HUB-027/032",
+  "scenario": "外部创建成功但响应丢失，先 UNKNOWN 后按原键查到成功，不再创建第二份",
+  "command": "python -m pytest -q tests/integration/test_m4_execution_loop.py::test_unknown_receipt_query_write_pause_and_single_resend",
+  "test_file": "tests/integration/test_m4_execution_loop.py",
+  "test_node": "tests/integration/test_m4_execution_loop.py::test_unknown_receipt_query_write_pause_and_single_resend",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 6.74s"
+  },
+  "verified_at": "2026-12-28",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

@@ -1,5 +1,5 @@
 {
-  "dataset_version": "v2.0",
+  "dataset_version": "v2.1",
   "frozen_at": "2026-12-28",
   "case_schema": {
     "additionalProperties": false,
@@ -45,7 +45,7 @@
         "type": "string"
       },
       "dataset_version": {
-        "const": "v2.0",
+        "const": "v2.1",
         "title": "Dataset Version",
         "type": "string"
       },
@@ -74,6 +74,23 @@
         "additionalProperties": true,
         "title": "Gold",
         "type": "object"
+      },
+      "as_of": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "As Of"
+      },
+      "eval_input": {
+        "type": "object",
+        "default": {},
+        "title": "Eval Input"
       }
     },
     "required": [

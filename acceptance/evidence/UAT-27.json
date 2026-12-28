@@ -1,0 +1,15 @@
+{
+  "uat_id": "UAT-27",
+  "status": "PASSED",
+  "requirement": "HUB-035—036",
+  "scenario": "停写后禁止新增执行但继续查回执；恢复后 UNKNOWN 不被重置成 FAILED",
+  "command": "python -m pytest -q tests/integration/test_m4_execution_loop.py::test_unknown_receipt_query_write_pause_and_single_resend",
+  "test_file": "tests/integration/test_m4_execution_loop.py",
+  "test_node": "tests/integration/test_m4_execution_loop.py::test_unknown_receipt_query_write_pause_and_single_resend",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 6.61s"
+  },
+  "verified_at": "2026-12-28",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}
