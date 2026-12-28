@@ -11,6 +11,23 @@ SKU_IDS = tuple(f"SKU-{n}" for n in range(1001, 1017))
 SUPPLY_POLICY_ID = "SP-2026-12-v1"
 SUPPLY_BUDGET_CENTS = 300000
 
+# Deterministic supply seed specs (shared by seed_supply.py and sandbox fixtures).
+SKU_UNIT_COST_CENTS: dict[str, int] = {
+    "SKU-1001": 1200, "SKU-1002": 1300, "SKU-1003": 1400, "SKU-1004": 1500,
+    "SKU-1005": 1100, "SKU-1006": 1200, "SKU-1007": 1300, "SKU-1008": 1400,
+    "SKU-1009": 1500, "SKU-1010": 1600, "SKU-1011": 1700,
+    "SKU-1012": 1800, "SKU-1013": 1900, "SKU-1014": 2000,
+    "SKU-1015": 2100, "SKU-1016": 2200,
+}
+# sku_id -> (on_hand_qty, in_transit_qty, reserved_qty)
+SKU_INVENTORY: dict[str, tuple[int, int, int]] = {
+    "SKU-1001": (12, 0, 0), "SKU-1002": (12, 0, 0), "SKU-1003": (12, 0, 0), "SKU-1004": (12, 0, 0),
+    "SKU-1005": (40, 0, 2), "SKU-1006": (40, 0, 2), "SKU-1007": (40, 0, 2), "SKU-1008": (40, 0, 2),
+    "SKU-1009": (35, 0, 5), "SKU-1010": (35, 0, 5), "SKU-1011": (35, 0, 5),
+    "SKU-1012": (50, 0, 0), "SKU-1013": (50, 0, 0), "SKU-1014": (50, 0, 0),
+    "SKU-1015": (20, 0, 0), "SKU-1016": (20, 0, 0),
+}
+
 # Target distribution: 4 / 4 / 3 / 3 / 2 = 16 SKUs (docs/05 §2.6).
 CLASSIFICATION_BY_SKU: dict[str, str] = {
     "SKU-1001": "STOCKOUT_RISK",

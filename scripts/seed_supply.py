@@ -39,21 +39,9 @@ MARKER_KEY = "supply_seed_version"
 D0 = date(2026, 12, 28)
 SALES_DAYS = 28
 
-UNIT_COST_CENTS = {
-    "SKU-1001": 1200, "SKU-1002": 1300, "SKU-1003": 1400, "SKU-1004": 1500,
-    "SKU-1005": 1100, "SKU-1006": 1200, "SKU-1007": 1300, "SKU-1008": 1400,
-    "SKU-1009": 1500, "SKU-1010": 1600, "SKU-1011": 1700,
-    "SKU-1012": 1800, "SKU-1013": 1900, "SKU-1014": 2000,
-    "SKU-1015": 2100, "SKU-1016": 2200,
-}
+UNIT_COST_CENTS = F.SKU_UNIT_COST_CENTS
 # (on_hand_qty, in_transit_qty, reserved_qty)
-INVENTORY_BY_SKU = {
-    "SKU-1001": (12, 0, 0), "SKU-1002": (12, 0, 0), "SKU-1003": (12, 0, 0), "SKU-1004": (12, 0, 0),
-    "SKU-1005": (40, 0, 2), "SKU-1006": (40, 0, 2), "SKU-1007": (40, 0, 2), "SKU-1008": (40, 0, 2),
-    "SKU-1009": (35, 0, 5), "SKU-1010": (35, 0, 5), "SKU-1011": (35, 0, 5),
-    "SKU-1012": (50, 0, 0), "SKU-1013": (50, 0, 0), "SKU-1014": (50, 0, 0),
-    "SKU-1015": (20, 0, 0), "SKU-1016": (20, 0, 0),
-}
+INVENTORY_BY_SKU = F.SKU_INVENTORY
 DAILY_QTY_BY_SKU = {
     **{f"SKU-{n}": 2 for n in range(1001, 1015)},
     "SKU-1015": 0, "SKU-1016": 0,

@@ -6,8 +6,8 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 版本 / 状态 | **v0.3（全功能平台版）· M0 已完成（T1–T3）**（2026-12-28） |
-| 文档阶段 | 01–10 全套 v0.3；**M0-T1（四库迁移/账号）、M0-T2（两租户 identity/scope）、M0-T3（400 条数据集 v2.0 + UAT-01–36 映射 + 合成数据 seed + 规则金标 + CI 门禁）已落地**，下一步进入 M1 控制面与 Harness 骨架 |
+| 版本 / 状态 | **v0.3（全功能平台版）· M0–M1 已完成**（2026-12-28） |
+| 文档阶段 | 01–10 全套 v0.3；**M0-T1（四库迁移/账号）、M0-T2（两租户 identity/scope）、M0-T3（400 条数据集 v2.0 + UAT-01–36 映射 + 合成数据 seed + 规则金标 + CI 门禁）、M1（数据层最小切片：连接器 ports + sandbox `:8050` + 权威域/增量游标 + 映射/标准投影 + 质量门禁 + 快照/指标语义层）已落地**，下一步进入 **M2 业务规则与工具基座** |
 | 定位 | 跨境电商 B 端经营分析与受控执行平台（不是消费者商城 / 支付 / 对客客服） |
 | 存储 | MySQL 8.0（容器 `asa-mysql`，`127.0.0.1:33306`）· **4 schema**：`asa_control`（19 表）/ `asa_supply`（17 表）/ `asa_trade`（12 表 + 1 视图）/ `asa_intel`（39 表）；合计 **87 表 / 1 视图 / 29 触发器**（已实跑校验）· Neo4j 快照图投影（`17687` / `17474`）· 全文 / 可选向量检索 · 本地 SQLite 检查点 |
 | 服务与端口 | Runtime `:8030`；SupplyService `:8041`；TradeService `:8040`；Sandbox（六类连接器模拟）`:8050`；Web 工作台 `:5173` |
@@ -76,7 +76,8 @@
 - ✅ **已完成（M0-T1）**：旧 `asa_control / asa_control_test / asa_trade / asa_trade_test` 先备份（scratch `asa_old_smoke_backup.sql`）后重置；落地 `migrations/{control,supply,trade,intel}`（control 0001 + 0002、supply 0001、trade 0001、intel 0001）与 `scripts/bootstrap_db.py`；8 个 schema（4 业务 + 4 测试）+ 4 个最小权限账号（`asa_app` / `asa_supply` / `asa_trade` / `asa_intel_app`）；实库校验 **87 表 / 1 视图 / 29 触发器**、账号隔离、v0.3 约束、intel 审计只追加、迁移幂等。
 - ✅ **已完成（M0-T2）**：`app/domain`（9 平台角色 / 10 Agent 角色 / 5 写动作 / ID 校验 / 稳定错误码）与 `app/identity`（跨租户隔离、精确角色授权、shop / warehouse / customer 范围、ADMIN 不默认获得审批/执行权）；`scripts/seed_fixtures.py` 幂等写入两租户 4 环境 19 用户 9 角色。
 - ✅ **已完成（M0-T3）**：① **400 条评测数据集 v2.0 冻结**（`evals/datasets/` 12 个 JSONL：supply 90 + aftersales 180 + multiagent 30 + analysis 100；synthetic 300 + adversarial 100）及 `manifest.json`（每文件 sha256 + `gold_schema_sha256`）、`evals/gold_schema.py` / `gold_schema.json`；② `acceptance/uat_mapping.json` 冻结 UAT-01–36（36 条，类别 / 里程碑 / 评测引用 / 计划测试与证据路径，状态 `PLANNED`）；③ `scripts/seed_supply.py` / `seed_trade.py` 幂等写入 dev+test 两套库，自检快照哈希、`paid = goods − discount + freight`、`Σ discount_share = discount` 与补货分类 4/4/3/3/2（建议 11 行、总成本 260000 ≤ 预算 300000）；④ `evals/rule_golden_samples.json`（5 条规则金标样例）、`scripts/check_docs_consistency.py`、`scripts/verify_m0.ps1` 门禁；`pytest tests/unit tests/integration` = **58 passed**。
-- **下一步**：进入 **M1 控制面与 Harness 骨架**（按 `docs/06` 里程碑退出标准推进）。
+- ✅ **已完成（M1 数据层最小切片）**：① `app/connectors` 六类统一 `ConnectorPort` + HTTP 适配器 + 注册表；`services/sandbox/` 在 `:8050` 实现 ERP/OMS/WMS/CRM 四类适配端口，FINANCE/CHANNEL 为显式占位（返回 `CONNECTOR_UNSUPPORTED`），`SANDBOX_ENABLED=0` 返回 `SANDBOX_DISABLED`；② `ConnectorService` 将连接器与 `connector_authority` 落库 `asa_intel`，同租户+环境+数据域仅允许一个 active 权威（服务层 + `uq_authority_one` 双约束）；③ `IngestionService` 仅允许当前权威连接器拉取，按版本写 `raw_records`（payload hash 幂等跳过），游标仅在记录落库后随事务提交；④ `ProjectionService` 写 `entity_maps` / `standard_projections`（映射冲突 `MAPPING_CONFLICT`、跨租户独立不合并），`QualityService` 对缺失映射 / 缺字段 / 冲突 / 未知状态 / 事实时间陈旧（>48 h）生成 `quality_issues` 并隔离，未解决 `OPEN/ISOLATED` 问题阻断快照（`QUALITY_BLOCKED`）；⑤ `SnapshotService` 写不可变 `analysis_snapshots` + `snapshot_sources`（RAW_RECORD / PROJECTION）+ `metric_definitions` + `metric_values`（`sku_on_hand_qty` / `sku_available_qty` / `inventory_available_total`，Decimal(24,6) 确定性计算 + 血缘），快照哈希可由来源与指标复算验证；⑥ 新增 `tests/contract` + M1 单测/集成测试，`pytest tests/unit tests/integration tests/contract` = **83 passed**；sandbox 实启冒烟 `health=ok kind=WMS records=2 next_cursor=2`；新增 `scripts/verify_m1.ps1` 门禁。
+- **下一步**：进入 **M2 业务规则与工具基座**（按 `docs/06` 里程碑退出标准推进：补货预测/计划/分类、售后资格/金额/风险分级、Tool Registry / ToolGateway / ModelGateway rule|scripted|live、最小知识检索 + NL2SQL 样例、规则基线 300 条）。
 
 ---
 
@@ -89,23 +90,31 @@
 ├── pyproject.toml / requirements.txt
 ├── docs/                            # ✅ 01–09 v0.3 文档 + 10 蓝图
 ├── app/                             # Agent Runtime（:8030）代码
-│   ├── domain/                      # ✅ 枚举 / ID 校验 / 错误码（M0-T2）
-│   ├── fixtures/                    # ✅ 合成数据规格 synthetic.py（与 seed / 评测共用）
-│   └── identity/                    # ✅ 两租户 / 9 角色 / scope 最小实现（M0-T2）
+│   ├── domain/                      # ✅ 枚举 / ID 校验 / 错误码（M0-T2，M1 增补连接器错误码）
+│   ├── fixtures/                    # ✅ 合成数据规格 synthetic.py（与 seed / 评测 / sandbox 共用）
+│   ├── identity/                    # ✅ 两租户 / 9 角色 / scope 最小实现（M0-T2）
+│   ├── infrastructure/              # ✅ asa_intel 连接（最小权限账号）+ 哈希/ID/时间工具（M1）
+│   ├── connectors/                  # ✅ 六类 ports / HTTP adapter / registry / 连接器与权威域服务（M1）
+│   ├── ingestion/                   # ✅ 增量拉取 / raw_records 版本化 / 游标提交（M1）
+│   ├── projections/                 # ✅ entity_maps / standard_projections / 映射冲突（M1）
+│   ├── quality/                     # ✅ 质量规则（缺失/冲突/未知/陈旧）与 quality_issues（M1）
+│   └── metrics/                     # ✅ 指标定义 / Decimal 指标值 / 不可变快照与哈希复算（M1）
 ├── migrations/                      # ✅ v0.3 迁移（control 0001+0002 / supply / trade / intel）
 ├── acceptance/                      # ✅ UAT-01–36 映射（uat_mapping.json）+ evidence/（待各里程碑回填）
 ├── evals/                           # ✅ gold_schema.py / gold_schema.json / rule_golden_samples.json
 │   ├── datasets/                    # ✅ 400 条 v2.0（12 JSONL + manifest.json + README/CHANGELOG）
 │   └── reports/                     # 后续运行报告（.gitkeep）
 ├── scripts/                         # ✅ bootstrap_db.py / seed_fixtures.py / seed_supply.py / seed_trade.py
-│                                    #    build_dataset_v2.py / build_uat_mapping.py / check_docs_consistency.py / verify_m0.ps1
-├── tests/                           # ✅ unit + integration（58 passed）；后续 contract / security / e2e
+│                                    #    build_dataset_v2.py / build_uat_mapping.py / check_docs_consistency.py
+│                                    #    verify_m0.ps1 / verify_m1.ps1
+├── services/
+│   └── sandbox/                     # ✅ 六类连接器本地 sandbox（:8050；四类实现 + 两类占位，M1）
+├── tests/                           # ✅ unit + integration + contract（83 passed）；后续 security / e2e
 └── （计划后续里程碑创建）
     ├── services/
     │   ├── supply/                  # SupplyService（:8041）
     │   ├── trade/                   # TradeService（:8040）
-    │   ├── crm/                     # CRM 内部工单（可选独立端口，M4）
-    │   └── sandbox/                 # 六类连接器独立 sandbox（:8050）
+    │   └── crm/                     # CRM 内部工单（可选独立端口，M4）
     ├── evals/                       # 运行器 runner.py / metrics.py（数据集已冻结于 evals/，报告写入 evals/reports/）
     ├── web/                         # 统一运营工作台（Vite + React 18 + TS + AntD 5 + TanStack Query，:5173）
     └── data/                        # checkpoints.sqlite3 · logs/
@@ -138,3 +147,4 @@
 | **v0.3** | **2026-12-28** | **全功能平台版**：功能全集回到三包 P0（六簇 + 工作台）；统一角色表 A01–A08 + E01 + X01；新增 `asa_intel` 39 表 + `asa_control` 4 条 ALTER（合计 **87 表 / 1 视图 / 29 触发器**，DDL 实跑通过）；Neo4j 图投影 + NL2Cypher；Agentic RAG / NL2SQL / MCP / Skills / Memory；两租户 + 9 角色；5 写动作；分析预算 32/16/120 s + 执行预算 20/12/90 s；评测 **400 条**；路线 P1（M0–M4）/ P2（M5–M7）/ P3（M8–M9）；01–09 与 README 全部重写 |
 | v0.3 M0 | 2026-12-28 | M0-T1 四库迁移/账号 + M0-T2 两租户 identity/scope 落地；`scripts/bootstrap_db.py` 实库幂等；29 项测试通过；文档同步 4 schema / 4 账号口径 |
 | v0.3 M0-T3 | 2026-12-28 | 400 条数据集 v2.0 冻结（12 JSONL + manifest sha256 + gold_schema）；UAT-01–36 映射冻结（36 条 PLANNED）；补货/售后合成种子实跑 dev+test（快照哈希可复算、分类 4/4/3/3/2、120 订单 / 360 行）；规则金标 5 条；`check_docs_consistency.py` / `verify_m0.ps1` 门禁；`pytest tests/unit tests/integration` = 58 passed；CK-20 关闭 |
+| **v0.3 M1** | **2026-12-28** | **数据层最小切片**：`app/connectors`（六类 ports / HTTP adapter / registry / ConnectorService 单权威域）、`services/sandbox`（`:8050`：ERP/OMS/WMS/CRM 实现 + FINANCE/CHANNEL 占位 + `SANDBOX_ENABLED` 开关）、`app/ingestion`（当前权威拉取、raw 版本化/hash 幂等、游标随事务提交）、`app/projections`（映射冲突/跨租户隔离/标准投影）、`app/quality`（缺失/冲突/未知/陈旧隔离与阻断）、`app/metrics`（指标定义/Decimal 指标值/不可变快照 + 哈希复算）；新增 `verify_m1.ps1`；`pytest tests/unit tests/integration tests/contract` = **83 passed**；sandbox 实启冒烟通过；M1 退出标准（连接器契约 / 快照可复算 / 坏数据阻断 / 同域唯一权威）全部满足 |

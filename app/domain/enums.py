@@ -68,3 +68,14 @@ class WriteAction(StrEnum):
     CREATE_INTERNAL_TICKET = "create_internal_ticket"
     REFUND = "refund"
     ADDRESS_CHANGE = "address_change"
+
+
+class ConnectorKind(StrEnum):
+    """Six connector families from docs/03 §3.1; FINANCE/CHANNEL are M1 placeholders."""
+
+    ERP = "ERP"
+    OMS = "OMS"
+    WMS = "WMS"
+    CRM = "CRM"
+    FINANCE = "FINANCE"
+    CHANNEL = "CHANNEL"

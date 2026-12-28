@@ -1,0 +1,178 @@
+# -*- coding: utf-8 -*-
+"""Connector metadata and single-authority registry backed by asa_intel."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any
+
+import pymysql
+from pymysql.err import IntegrityError
+
+from app.connectors.capabilities import CONNECTOR_CAPABILITIES, capabilities_for
+from app.domain.errors import AppError, ErrorCode
+from app.infrastructure.intel_db import intel_connect
+from app.infrastructure.util import canonical_json, make_id, now_db
+
+
+class ConnectorService:
+    def __init__(self, database: str | None = None) -> None:
+        self.database = database
+
+    def _connect(self):
+        return intel_connect(self.database, autocommit=False)
+
+    def register(
+        self,
+        connector_id: str,
+        tenant_id: str,
+        env_id: str,
+        kind: str,
+        name: str,
+        base_url: str,
+        secret_ref: str = "env:ASA_SANDBOX_TOKEN",
+        status: str = "ACTIVE",
+        capabilities: dict[str, Any] | None = None,
+        created_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        if not connector_id or len(connector_id) > 24:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "connector_id must be 1..24 chars")
+        kind = str(kind).upper()
+        if kind not in CONNECTOR_CAPABILITIES:
+            raise AppError(ErrorCode.CONNECTOR_NOT_FOUND, f"unknown connector kind: {kind}")
+        if status not in ("ACTIVE", "DISABLED", "ERROR"):
+            raise AppError(ErrorCode.INVALID_ARGUMENT, f"invalid connector status: {status}")
+        caps = capabilities if capabilities is not None else capabilities_for(kind)
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO connectors
+                      (connector_id, tenant_id, env_id, kind, name, base_url, secret_ref,
+                       status, capabilities_json, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        connector_id, tenant_id, env_id, kind, name, base_url, secret_ref,
+                        status, canonical_json(caps), created_at or now_db(),
+                    ),
+                )
+            conn.commit()
+        except IntegrityError as exc:
+            conn.rollback()
+            raise AppError(ErrorCode.INVALID_ARGUMENT, f"connector register failed (duplicate or bad env): {exc}") from exc
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return {
+            "connector_id": connector_id, "tenant_id": tenant_id, "env_id": env_id,
+            "kind": kind, "status": status, "capabilities": caps,
+        }
+
+    def get(self, connector_id: str, database: str | None = None) -> dict[str, Any] | None:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM connectors WHERE connector_id=%s", (connector_id,))
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            return None
+        result = dict(row)
+        if isinstance(result.get("capabilities_json"), str):
+            result["capabilities_json"] = json.loads(result["capabilities_json"])
+        return result
+
+    def set_authority(
+        self,
+        tenant_id: str,
+        env_id: str,
+        data_domain: str,
+        connector_id: str,
+        *,
+        authority_id: str | None = None,
+        active: bool = True,
+        created_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM connectors WHERE connector_id=%s", (connector_id,))
+                connector = cur.fetchone()
+                if connector is None:
+                    raise AppError(ErrorCode.CONNECTOR_NOT_FOUND, f"connector not found: {connector_id}")
+                if connector["tenant_id"] != tenant_id or connector["env_id"] != env_id:
+                    raise AppError(ErrorCode.FORBIDDEN, "connector does not belong to tenant/env")
+                if connector["status"] != "ACTIVE" and active:
+                    raise AppError(ErrorCode.CONNECTOR_DISABLED, "disabled connector cannot be authority")
+                caps = json.loads(connector["capabilities_json"]) if isinstance(connector["capabilities_json"], str) else connector["capabilities_json"]
+                if not caps.get("implemented") or data_domain not in caps.get("read_domains", []):
+                    raise AppError(
+                        ErrorCode.INVALID_ARGUMENT,
+                        f"{connector['kind']} cannot be authority for domain {data_domain}",
+                    )
+                auth_id = authority_id or make_id("AUT-", tenant_id, env_id, data_domain, connector_id)
+                cur.execute(
+                    """
+                    INSERT INTO connector_authority
+                      (authority_id, tenant_id, env_id, data_domain, connector_id, active, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (auth_id, tenant_id, env_id, data_domain, connector_id, 1 if active else 0, created_at or now_db()),
+                )
+            conn.commit()
+        except AppError:
+            conn.rollback()
+            raise
+        except IntegrityError as exc:
+            conn.rollback()
+            raise AppError(ErrorCode.AUTHORITY_CONFLICT, f"authority already active for {tenant_id}/{env_id}/{data_domain}") from exc
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return {
+            "authority_id": auth_id, "tenant_id": tenant_id, "env_id": env_id,
+            "data_domain": data_domain, "connector_id": connector_id, "active": bool(active),
+        }
+
+    def get_authority(self, tenant_id: str, env_id: str, data_domain: str) -> dict[str, Any] | None:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT * FROM connector_authority
+                    WHERE tenant_id=%s AND env_id=%s AND data_domain=%s AND active=1
+                    """,
+                    (tenant_id, env_id, data_domain),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return dict(row) if row else None
+
+    def deactivate_authority(self, authority_id: str, tenant_id: str, env_id: str) -> None:
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE connector_authority SET active=0 WHERE authority_id=%s AND tenant_id=%s AND env_id=%s",
+                    (authority_id, tenant_id, env_id),
+                )
+                if cur.rowcount != 1:
+                    raise AppError(ErrorCode.NOT_FOUND, f"authority not found: {authority_id}")
+            conn.commit()
+        except AppError:
+            conn.rollback()
+            raise
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
