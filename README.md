@@ -1,0 +1,133 @@
+# 跨境电商智慧 AI 平台 · ASA v0.3
+
+> **Agentic Store Actions（ASA）** —— 面向跨境电商卖家的 B 端智慧经营 AI 平台：
+> **看数据 → 多 Agent 联合分析（带证据）→ 预警 / 候选方案 → 受控执行（审批 / 回执 / 核对 / 对账）→ 效果观察**。
+> **v0.3（全功能平台版）**：功能全集对齐三个学习包的 P0 能力——统一运营工作台、六类连接器与数据治理、快照 + 指标语义层、Agentic RAG、NL2SQL、NL2Cypher、四类联合分析、预警 / 候选方案 / 效果观察、**A01–A08 + E01 + X01 多 Agent 协作**、多租户与 9 类平台角色、Skills / MCP / Memory、5 个受控写动作与 400 条评测；v0.2 的执行安全内核保留为「执行域子系统」。
+
+| 项 | 内容 |
+| --- | --- |
+| 版本 / 状态 | **v0.3（全功能平台版）· M0 实施中**（2026-12-28） |
+| 文档阶段 | 01–09 全量重写为 v0.3；**M0-T1（四库迁移/账号）与 M0-T2（两租户 identity/scope）已落地**，按 `06` 逐 Task TDD 推进 |
+| 定位 | 跨境电商 B 端经营分析与受控执行平台（不是消费者商城 / 支付 / 对客客服） |
+| 存储 | MySQL 8.0（容器 `asa-mysql`，`127.0.0.1:33306`）· **4 schema**：`asa_control`（19 表）/ `asa_supply`（17 表）/ `asa_trade`（12 表 + 1 视图）/ `asa_intel`（39 表）；合计 **87 表 / 1 视图 / 29 触发器**（已实跑校验）· Neo4j 快照图投影（`17687` / `17474`）· 全文 / 可选向量检索 · 本地 SQLite 检查点 |
+| 服务与端口 | Runtime `:8030`；SupplyService `:8041`；TradeService `:8040`；Sandbox（六类连接器模拟）`:8050`；Web 工作台 `:5173` |
+| 实施路线 | **P1（M0–M4）** 基座与执行闭环 → **P2（M5–M7）** 分析面与数据治理全量 → **P3（M8–M9）** 图查询、全量验收与交付 |
+| 参考 | 大厂架构（见 `09`）：Orca、WorkBuddy / Octop、飞书 aily、Qwen Code / Qwen-Agent、Anthropic commerce-agents + 多 Agent 研究、LangGraph Supervisor、OpenAI Agents SDK Handoffs、MCP、Neo4j GraphRAG、LiteLLM；业务功能：三个学习包（只参考功能与设计，不复制源码 / 数据 / 凭据） |
+| 重构依据 | [`docs/10_v0.3_全功能平台重构蓝图.md`](docs/10_v0.3_全功能平台重构蓝图.md)（用户 2026-12-28 已确认默认项「先按照这个进行，如果后续有问题再进行修改」） |
+
+---
+
+## 1. 文档索引（建议按顺序阅读）
+
+| # | 文档 | 编号 | 一句话内容 |
+| --- | --- | --- | --- |
+| 01 | [`docs/01_立项说明书.md`](docs/01_立项说明书.md) | AS-PROP-001 | 定位与六簇 + 工作台功能全景、三包边界与「不做」原文依据、统一角色表、大厂机制与差异化、示例链路、O1–O9、硬门槛、P1–P3、关键数字 |
+| 02 | [`docs/02_需求规格说明书.md`](docs/02_需求规格说明书.md) | AS-REQ-001 | 9 类平台角色 + 10 个 Agent 角色、FR 编号、**HUB-001–044 逐条映射**、补货 / 售后业务规则基线、5 写动作与门禁、分析 / 执行两套预算、API 摘要、AC 摘要、NFR-01…12 |
+| 03 | [`docs/03_架构设计说明书.md`](docs/03_架构设计说明书.md) | AS-ARCH-001 | 五层架构与原则、大厂机制落点、L1 六类连接器 / 权威域 / 快照 / 图投影、L2 Tools / Skills / MCP / Memory / Agentic RAG / NL2SQL / NL2Cypher / ModelGateway、L3 双面多 Agent 与类型化工件、L4 受控执行 12 条、身份安全、API / SSE、部署端口、目录结构 |
+| 04 | [`docs/04_数据库设计说明书.md`](docs/04_数据库设计说明书.md) | AS-DB-001 | v0.2 三 schema DDL（48 表 / 1 视图 / 26 触发器）+ **§13 `asa_intel` 39 表 / 3 触发器 + `asa_control` 4 条 ALTER**（87 表 / 1 视图 / 29 触发器，DDL 已临时库实跑）、T1–T16、DB-01…DB-36、DB-OQ-07…10 |
+| 05 | [`docs/05_评测方案.md`](docs/05_评测方案.md) | AS-EVAL-001 | **400 条**评测集：`supply` 90 + `aftersales` 180 + `multiagent` 30 + `analysis` 100（四类分析 40 / Agentic RAG 15 / NL2SQL 15 / NL2Cypher 15 / 隔离 8 / 预算降级故障 7）；硬门槛（含跨租户 0 泄漏、RAG 无来源断言 0、SQL / Cypher 越界 0）；三模式与双轨验收 |
+| 06 | [`docs/06_实施计划与里程碑.md`](docs/06_实施计划与里程碑.md) | AS-PLAN-001 | 实施原则、P1 M0–M4 / P2 M5–M7 / P3 M8–M9 里程碑与退出标准、测试分层、依赖与环境、工程约定、变更控制、风险 |
+| 07 | [`docs/07_决策记录与评审清单.md`](docs/07_决策记录与评审清单.md) | AS-DEC-001 | v0.3 ADR-32…56（统一角色表、全功能范围、四 schema + Neo4j、分析 / 执行预算分离、5 写动作等）、软目标校准表、已知缺口 KG-15…20、确认项 CK-13…20、自检口径 |
+| 08 | [`docs/08_学习包功能对标与吸收清单.md`](docs/08_学习包功能对标与吸收清单.md) | AS-BM-001 | 三包 P0 全部吸收（REF-01…15 + HUB 簇矩阵）；仅保留三包自身不做的边界 NO-01…08；差异化清单；三包源码使用纪律 |
+| 09 | [`docs/09_大厂架构调研与对标.md`](docs/09_大厂架构调研与对标.md) | AS-RES-001 | Orca / WorkBuddy·Octop / 飞书 aily / Qwen / Anthropic / LangGraph / OpenAI / MCP / Neo4j GraphRAG / LiteLLM 调研；架构模式对比；最新趋势落点；市面电商项目观察；完整来源 URL |
+| 10 | [`docs/10_v0.3_全功能平台重构蓝图.md`](docs/10_v0.3_全功能平台重构蓝图.md) | AS-BLUE-001 | v0.3 重构蓝图（确认依据，保留留档） |
+
+---
+
+## 2. 平台做什么（六簇 + 工作台）
+
+1. **数据接入与治理**：六类连接器（ERP / OMS / WMS / CRM / FINANCE / CHANNEL）+ 独立 sandbox `:8050`；游标增量、授权文件导入、Webhook 验签 / 去重 / 防重放、映射、标准投影、质量中心、覆盖率与新鲜度。
+2. **快照与指标语义层**：同域唯一权威、截止时间、来源与覆盖率；指标按「定义 + 时间 + 范围 + 快照」四元组；知识文档版本化。
+3. **通用 AI 能力**：ToolRegistry / ToolGateway、6 个版本化 Skills、MCP 两端点（`knowledge.search`、`graph.query`）、Memory、Agentic RAG（≤2 轮）、NL2SQL（QueryPlan → 白名单编译 → 只读 → 血缘）、NL2Cypher（≤3 跳同快照 → 来源路径）、ModelGateway（rule / scripted / live）。
+4. **双面多 Agent（A01–A08 + E01 + X01）**：
+   - 分析面：**A01** 总控协调 → **A02** 证据检索 / **A03** 补货 / **A04** 履约 / **A05** VOC / **A06** 贡献 → **A07** 综合（带证据报告）→ **A08** 只读审校（pass / REVISE ≤1 / escalate）；只读，不写。
+   - 执行域：**E01** 售后专员（分析）+ **A01** 协调 → **X01** 唯一执行者（仅经 5 个受控写工具），**A08** 兼只读复核；`coordinator / supply_specialist / aftersales_specialist / executor / reviewer` 沿用为执行域 `agent_role`。
+   - 分析预算 **32 工具 / 16 模型 / 120 s**（≤2 领域并行、≤1 重规划；A02 ≤2 轮；A08 REVISE ≤1）；执行预算 **20 / 12 / 90 s**（≤8 `agent_runs`、≤3 委派、深度 1、`rework ≤1`、单活跃 `agent_run`）。
+5. **预警 / 候选方案 / 效果观察**：证据化预警、认领 / 忽略 / 转提案、方案比较（成本 / 服务 / 风险 / 时效）、执行后效果对比。
+6. **受控执行（5 个写动作）**：`create_purchase_order_draft`、`create_shipping_order`、`create_internal_ticket`（仅内部工单）、`refund`、`address_change`；一律 stage → gate → apply → verify → review；双人审批、禁自审、支持部分批准子集、24 h 过期、first-wins、代际 `consumer_generation`、`UNKNOWN` 不重放、对账 0/0/0。
+7. **统一运营工作台**：会话 / 分析任务 / 协作轨迹 / 证据 / 预警 / 候选方案 / 审批队列 / 回执 / 核对 / 对账 / 数据健康 / 评测看板。
+
+**固定演示数据**：`seed=20261228`、`as_of=2026-12-28T12:00:00+08:00`；补货 2 仓 / 4 供应商 / 16 SKU / 28 天销量 448 行 / 6 促销 / 预算 300000 分 / 策略 `SP-2026-12-v1`；售后 ≥6 买家 / ≥120 订单 / ≥260 行 / 政策 `RP-2026-12-v1`；两租户 fixtures（`TNT-000001` / `TNT-000002`）。
+
+---
+
+## 3. 关键数字（一致性口径）
+
+| 项 | 数值 |
+| --- | --- |
+| MySQL schema / 表 / 视图 / 触发器 | **4 schema**：`asa_control` 19 表 + `asa_supply` 17 表 + `asa_trade` 12 表 + 1 视图 + `asa_intel` 39 表；合计 **87 表 / 1 视图 / 29 触发器**（v0.2 三库 48 表 / 1 视图 / 26 触发器 + `asa_intel` 39 表 / 3 触发器） |
+| 图与检索 | Neo4j 快照图投影（只读分析账号）；全文 / 可选向量检索（`embedding_json`、`ASA_RETRIEVAL_MODE` 预留）；SQLite 仅检查点 |
+| 连接器 | **6 类**（ERP / OMS / WMS / CRM / FINANCE / CHANNEL）；sandbox `:8050` |
+| Agent 角色 | **10 个逻辑角色**：A01–A08 分析面 + E01 售后 + X01 唯一执行者；平台业务角色 **9 类**（ADMIN / INTEGRATOR / ANALYST / BUYER / SUPPORT / FINANCE / MANAGER / EXECUTOR / AUDITOR） |
+| 写动作 | **5**：采购单草稿、头程单、CRM 内部工单（`internalOnly`）、退款、改址；任何 Agent 无审批工具 |
+| 分析预算 | 32 工具 / 16 模型 / 120 s；≤2 领域并行；≤1 重规划；A02 ≤2 轮；A08 REVISE ≤1；原子调用 ≤5 s / ≤20 KiB |
+| 执行预算 | 20 工具 / 12 模型 / 90 s；≤8 `agent_runs`；≤3 委派；深度 1；`rework ≤1`；单活跃 `agent_run` |
+| 通用能力 | 6 个核心版本化 Skills（补货 / 履约 / VOC / 贡献 / 方案综合 / 审校）+ 售后域扩展包；MCP 2 端点；工具全部白名单 + 服务端再鉴权 |
+| 评测集 | **400 条**：`supply` 90 + `aftersales` 180 + `multiagent` 30 + `analysis` 100；对抗 **56/56**；规则 / scripted / live 三模式 |
+| 硬门槛 | 错误写 0、越权 0、重复 0、引用精度 100%、对抗 56/56、对账 0/0/0、跨租户泄漏 0、RAG 无来源断言 0、NL2SQL 越权 0、NL2Cypher 越界 0、图未就绪阻断 100%、模型误报成功 0、硬校验失败被 A08 PASS 覆盖 0、检索超 2 轮 0、A01–A08 写工具调用 0、预算超限 0 |
+| 端口 / 环境 | MySQL `33306`；Neo4j `17687`（browser `17474`）；Runtime `8030`；TradeService `8040`；SupplyService `8041`；Sandbox `8050`；Web `5173` |
+| 模型（live 已实测选定） | **真实模型用 NVIDIA NIM**：`https://integrate.api.nvidia.com/v1`；**主模型 `nvidia/nemotron-3.5-super-vl-120b-a12b`**（实测 2.1–2.7 s、tool calling 3/3）；备选 `thinkingmachines/inkling-2-mini`、`nvidia/nemotron-3.5-lightning-30b-a3b`、`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`；`qwen/qwen4-35b-a3b` 可用但单次 38–41 s，仅作备用 / 对比；`ASA_MODEL_MODE=rule|scripted|live`；`ASA_LLM_API_KEY` 只走环境变量；模型失败 → `DEGRADED / RULES_ONLY` |
+
+---
+
+## 4. 当前状态与下一步
+
+- ✅ **已完成（v0.3 文档）**：01–09 全套文档重写 + `10` 蓝图；`04` §13 `asa_intel` DDL 与 `asa_control` ALTER 已在临时库实跑通过（`[asa_intel] tables=39 triggers=3`、`control alter checks OK`、临时库已清理）；`05` 评测增补至 400 条。
+- ✅ **已完成（M0-T1）**：旧 `asa_control / asa_control_test / asa_trade / asa_trade_test` 先备份（scratch `asa_old_smoke_backup.sql`）后重置；落地 `migrations/{control,supply,trade,intel}`（control 0001 + 0002、supply 0001、trade 0001、intel 0001）与 `scripts/bootstrap_db.py`；8 个 schema（4 业务 + 4 测试）+ 4 个最小权限账号（`asa_app` / `asa_supply` / `asa_trade` / `asa_intel_app`）；实库校验 **87 表 / 1 视图 / 29 触发器**、账号隔离、v0.3 约束、intel 审计只追加、迁移幂等。
+- ✅ **已完成（M0-T2）**：`app/domain`（9 平台角色 / 10 Agent 角色 / 5 写动作 / ID 校验 / 稳定错误码）与 `app/identity`（跨租户隔离、精确角色授权、shop / warehouse / customer 范围、ADMIN 不默认获得审批/执行权）；`scripts/seed_fixtures.py` 幂等写入两租户 4 环境 19 用户 9 角色；`pytest tests/unit tests/integration` = **29 passed**。
+- ⏳ **M0 剩余项**：400 条评测数据集 v2 + Gold schema 冻结、UAT-01–36 映射（CK-20）、补货/售后合成数据 seed、规则金标样例与 CI 门禁脚本。
+- **下一步**：继续 M0 剩余项（评测数据集 v2 与 UAT 映射 → 补货/售后合成数据 → 规则金标与 CI 门禁），然后进入 M1 控制面与 Harness 骨架。
+
+---
+
+## 5. 目录结构（现状 → 目标）
+
+```text
+跨境电商智慧 AI 平台（ASA v0.3）/
+├── README.md                        # 本文件（v0.3）
+├── .env.example                     # 环境变量模板（M0 冻结；真实 key 不入库）
+├── pyproject.toml / requirements.txt
+├── docs/                            # ✅ 01–09 v0.3 文档 + 10 蓝图
+├── app/                             # Agent Runtime（:8030）代码
+│   ├── domain/                      # ✅ 枚举 / ID 校验 / 错误码（M0-T2）
+│   └── identity/                    # ✅ 两租户 / 9 角色 / scope 最小实现（M0-T2）
+├── migrations/                      # ✅ v0.3 迁移（control 0001+0002 / supply / trade / intel）
+├── scripts/                         # ✅ bootstrap_db.py / seed_fixtures.py（后续 reset_db.py / seed_*.py / verify_all.ps1）
+├── tests/                           # ✅ unit / integration（后续 contract / security / e2e）
+└── （计划后续里程碑创建）
+    ├── services/
+    │   ├── supply/                  # SupplyService（:8041）
+    │   ├── trade/                   # TradeService（:8040）
+    │   ├── crm/                     # CRM 内部工单（可选独立端口，M4）
+    │   └── sandbox/                 # 六类连接器独立 sandbox（:8050）
+    ├── evals/                       # datasets/（400 条，supply/aftersales/multiagent/analysis）· runner.py · metrics.py · gold_schema.py · reports/
+    ├── web/                         # 统一运营工作台（Vite + React 18 + TS + AntD 5 + TanStack Query，:5173）
+    └── data/                        # checkpoints.sqlite3 · logs/
+```
+
+---
+
+## 6. 环境变量（`.env.example` 规划，M0 冻结）
+
+详见 `docs/03_架构设计说明书.md` 环境变量章节。关键项：`ASA_ENV`、`ASA_PORT=8030`、`ASA_SUPPLY_BASE_URL=http://127.0.0.1:8041`、`ASA_TRADE_BASE_URL=http://127.0.0.1:8040`、`ASA_SANDBOX_BASE_URL=http://127.0.0.1:8050`、`ASA_SUPPLY_SERVICE_TOKEN`、`ASA_TRADE_SERVICE_TOKEN`、`ASA_CRM_SERVICE_TOKEN`、`ASA_MODEL_MODE=rule|scripted|live`、`ASA_LLM_BASE_URL`、`ASA_LLM_MODEL`、`ASA_LLM_API_KEY`、`ASA_AS_OF=2026-12-28T12:00:00+08:00`、`ASA_SEED=20261228`、`ASA_MAX_ANALYSIS_TOOL_CALLS=32`、`ASA_MAX_ANALYSIS_MODEL_CALLS=16`、`ASA_ANALYSIS_TIMEOUT_S=120`、`ASA_MAX_PARALLEL_DOMAINS=2`、`ASA_MAX_REPLANS=1`、`ASA_MAX_RETRIEVAL_ROUNDS=2`、`ASA_MAX_REVISE=1`、`ASA_MAX_TOOL_CALLS=20`、`ASA_MAX_MODEL_CALLS=12`、`ASA_TURN_TIMEOUT_S=90`、`ASA_MAX_AGENT_RUNS=8`、`ASA_MAX_DELEGATIONS=3`、`ASA_MAX_REWORK=1`、`ASA_MAX_GRAPH_HOPS=3`、`ASA_RETRIEVAL_MODE=bm25|fulltext|vector`、`ASA_WRITE_PAUSED`、`ASA_MYSQL_*`、`ASA_CONTROL_DB_*`、`ASA_SUPPLY_DB_*`、`ASA_TRADE_DB_*`、`ASA_INTEL_DB_*`、`ASA_NEO4J_URI=bolt://127.0.0.1:17687`、`ASA_NEO4J_USER`、`ASA_NEO4J_PASSWORD`、`ASA_CHECKPOINT_DB_PATH`。
+
+---
+
+## 7. 边界与声明
+
+- **功能全集来自三个学习包 P0**（HUB-001–044、UAT-01–36、两套演示）；只借鉴功能与设计模式，不复制源码 / SQL / 数据 / 凭据；全部业务数据自造合成（`seed=20261228`）。
+- **三包自身不做的边界继续不做**（NO-01…08）：消费者商城 / 购物车 / 支付 / 真实资金、总账 / 税务 / 报关 / 真实发运、真实生产平台接入（连接器仅指向 sandbox `:8050`）、对客邮件 / 短信 / 平台消息（`create_internal_ticket` 仅 `internalOnly`）、纯 RAG 导购 / 对客客服、无人审批自主经营、任意 SQL / HTTP / Shell 工具、图库 / 向量库作为事实源。
+- **多 Agent 边界**：A01–A08 分析面只读，≤2 领域并行、≤1 重规划、预算 32 / 16 / 120 s；执行域单写者（X01）、≤3 委派、深度 1、单活跃 `agent_run`、`rework ≤1`；任何 Agent 无审批工具；不做自由 swarm / 并行多写 / 自主经营。
+- **存储约定**：MySQL 8.0 四 schema 为正式存储；Neo4j 图投影与全文 / 可选向量检索均为可重建派生投影；`data/checkpoints.sqlite3` 仅是本地对话检查点（非事实源，协作状态存 `asa_control` / `asa_intel`）。
+- **与其他项目无关**：本目录独立于本机其他项目（如 `D:\AI-project\erp` 与无关容器），不互相影响。
+
+---
+
+## 8. 修订记录
+
+| 版本 | 日期 | 说明 |
+| --- | --- | --- |
+| v0.1 | 2026-12-28 | 重立项首版（方案 B）：双域（补货一期 + 售后二期）、三 schema MySQL、13 工具、270 条评测、M0–M6 |
+| v0.2 | 2026-12-28 | 多 Agent 协作增补：5 角色分层受控多 Agent；控制面 19 表（合计 48 表 / 1 视图 / 26 触发器）；300 条评测；预算 20/12/90 s + 8/3/1 |
+| **v0.3** | **2026-12-28** | **全功能平台版**：功能全集回到三包 P0（六簇 + 工作台）；统一角色表 A01–A08 + E01 + X01；新增 `asa_intel` 39 表 + `asa_control` 4 条 ALTER（合计 **87 表 / 1 视图 / 29 触发器**，DDL 实跑通过）；Neo4j 图投影 + NL2Cypher；Agentic RAG / NL2SQL / MCP / Skills / Memory；两租户 + 9 角色；5 写动作；分析预算 32/16/120 s + 执行预算 20/12/90 s；评测 **400 条**；路线 P1（M0–M4）/ P2（M5–M7）/ P3（M8–M9）；01–09 与 README 全部重写 |
+| v0.3 M0 | 2026-12-28 | M0-T1 四库迁移/账号 + M0-T2 两租户 identity/scope 落地；`scripts/bootstrap_db.py` 实库幂等；29 项测试通过；文档同步 4 schema / 4 账号口径 |

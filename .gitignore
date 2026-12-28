@@ -1,0 +1,20 @@
+# local secrets & env
+.env
+.env.local
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# runtime data
+data/logs/*
+!data/logs/.gitkeep
+data/checkpoints.sqlite3
+*.sqlite3-journal
+
+# test/eval outputs
+evals/reports/*
+!evals/reports/.gitkeep

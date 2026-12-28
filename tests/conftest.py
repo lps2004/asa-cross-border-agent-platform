@@ -1,0 +1,49 @@
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pymysql
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import _env  # noqa: E402
+
+
+def connect_root(database: str | None = None):
+    kw = _env.mysql_root_config()
+    if database:
+        kw["database"] = database
+    return pymysql.connect(autocommit=True, **kw)
+
+
+def connect_user(user: str, password: str, database: str | None = None):
+    kw = _env.mysql_root_config()
+    return pymysql.connect(
+        host=kw["host"],
+        port=kw["port"],
+        user=user,
+        password=password,
+        charset="utf8mb4",
+        database=database,
+        autocommit=True,
+        connect_timeout=5,
+    )
+
+
+@pytest.fixture(scope="session")
+def topology() -> dict[str, dict[str, str]]:
+    return _env.schema_topology()
+
+
+@pytest.fixture(scope="session")
+def root_db():
+    conn = connect_root()
+    try:
+        yield conn
+    finally:
+        conn.close()
