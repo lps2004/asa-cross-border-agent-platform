@@ -73,3 +73,31 @@ def m2_db(topology):
         yield db
     finally:
         clean_intel_m2(db)
+
+
+@pytest.fixture()
+def m3_db(topology):
+    """Clean asa_intel_test M1–M3 tables and seed M3 fixtures before/after each test."""
+    from scripts.seed_m3 import seed_m3_database
+    from tests.m3_support import clean_intel_m3
+
+    db = topology["intel"]["test_name"]
+    clean_intel_m3(db)
+    seed_m3_database(db)
+    try:
+        yield db
+    finally:
+        clean_intel_m3(db)
+
+
+@pytest.fixture()
+def m3_control(topology):
+    """Clean asa_control_test M3 control rows before/after each test."""
+    from tests.m3_support import clean_control_m3
+
+    db = topology["control"]["test_name"]
+    clean_control_m3(db)
+    try:
+        yield db
+    finally:
+        clean_control_m3(db)

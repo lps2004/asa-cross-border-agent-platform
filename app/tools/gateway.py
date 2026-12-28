@@ -161,7 +161,7 @@ class ToolGateway:
                 detail={"error_code": ErrorCode.TOOL_NOT_AVAILABLE.value, "args_digest": args_digest},
                 role_code=role,
             )
-            raise AppError(ErrorCode.TOOL_NOT_AVAILABLE, f"tool handler is not available in M2: {tool_name}")
+            raise AppError(ErrorCode.TOOL_NOT_AVAILABLE, f"tool handler is not available: {tool_name}")
 
         if ctx.budget is not None:
             try:
