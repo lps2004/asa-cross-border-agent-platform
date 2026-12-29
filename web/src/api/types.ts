@@ -181,6 +181,21 @@ export interface RunEvent {
   payload: Json;
 }
 
+export interface StagedItem {
+  sku_id?: string;
+  warehouse_id?: string;
+  supplier_id?: string | number | null;
+  qty?: number;
+  transport?: string | null;
+  unit_cost_cents?: number | null;
+  est_cost_cents?: number | null;
+  arrival_date?: string | null;
+  classification?: string | null;
+  item_id?: string | number | null;
+  line_refund_cents?: number | null;
+  [key: string]: unknown;
+}
+
 export interface WorkbenchApproval {
   gate_id: string;
   change_id: string;
@@ -189,15 +204,23 @@ export interface WorkbenchApproval {
   consumer_generation: number;
   payload_hash: string;
   expires_at?: string | null;
+  apply_expires_at?: string | null;
   decided_by?: string | null;
   decided_at?: string | null;
   decided_via?: string | null;
   decision_json?: unknown;
+  approved_sku_ids?: string[] | null;
   session_id: string;
   run_id: string;
   user_id: string;
   action: string;
+  action_label?: string;
+  target?: string;
+  summary?: string;
+  staged_items?: StagedItem[];
+  staged_sku_ids?: string[];
   write_actions?: string[];
+  write_action_labels?: string[];
   risk_tier: string;
   amount_cents?: number | null;
   change_status: string;
@@ -209,6 +232,7 @@ export interface WorkbenchReceipt {
   execution_id: string;
   idempotency_key: string;
   action: string;
+  action_label?: string;
   state: string;
   verify_state: string;
   change_status: string;
@@ -222,11 +246,13 @@ export interface WorkbenchReceipt {
   identifiers: Json;
   amount_cents?: number | null;
   write_actions?: string[];
+  write_action_labels?: string[];
 }
 
 export interface WorkbenchVerification {
   change_id: string;
   action: string;
+  action_label?: string;
   verify_state: string;
   verified_at?: string | null;
   verify?: Json | null;

@@ -1,6 +1,15 @@
 import { Alert, Card, Col, Empty, Row, Statistic, Table, Typography } from "antd";
 import type { Json } from "../api/types";
-import { emptyDash, fmtTime } from "../api/client";
+import { emptyDash, fmtMoney, fmtTime } from "../api/client";
+
+const MISMATCH_LABELS: Record<string, string> = {
+  receipt_mismatch: "回执金额或内容不一致",
+  orphan_control: "控制面有执行记录但域回执缺失",
+  orphan_failed_write: "执行失败但域存在回执",
+  orphan_supply: "供应域存在未登记回执",
+  orphan_trade: "交易域存在未登记回执",
+  orphan_crm: "CRM 域存在未登记回执",
+};
 
 interface Props {
   data?: Json | null;
@@ -43,9 +52,22 @@ export default function ReconcileSummary({ data, loading }: Props) {
             pagination={false}
             dataSource={mismatches}
             columns={[
-              { title: "类型", dataIndex: "type", render: (v: unknown) => emptyDash(v) },
-              { title: "Change", dataIndex: "change_id", render: (v: unknown) => <span className="mono">{emptyDash(v)}</span> },
-              { title: "详情", render: (_: unknown, r: Json) => <span className="mono break">{JSON.stringify(r)}</span> },
+              { title: "类型", dataIndex: "type", render: (v: unknown) => MISMATCH_LABELS[String(v)] ?? emptyDash(v) },
+              { title: "变更编号", dataIndex: "change_id", render: (v: unknown) => <span className="mono">{emptyDash(v)}</span> },
+              {
+                title: "详情",
+                render: (_: unknown, r: Json) => (
+                  <div>
+                    {r.type === "receipt_mismatch" && (
+                      <div>控制面金额 {fmtMoney(r.control as number | null)} / 域回执金额 {fmtMoney(r.domain as number | null)}</div>
+                    )}
+                    <details className="tech-details">
+                      <summary>查看原始字段</summary>
+                      <pre className="code-block">{JSON.stringify(r, null, 2)}</pre>
+                    </details>
+                  </div>
+                ),
+              },
             ]}
           />
         </>

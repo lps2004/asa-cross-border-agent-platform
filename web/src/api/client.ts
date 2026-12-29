@@ -101,10 +101,12 @@ export async function checkReady(identity: Identity): Promise<{ status: string; 
 
 export const api = {
   overview: (limit = 50) => apiFetch<WorkbenchSnapshot>(`/api/v1/workbench/overview?limit=${limit}`),
-  approvals: (scope: "mine" | "managed" = "mine") =>
+  approvals: (scope: "mine" | "managed" | "executable" = "mine") =>
     apiFetch<{ items: WorkbenchApproval[]; count: number; scope?: string }>(`/api/v1/workbench/approvals?limit=200&scope=${scope}`),
-  receipts: () => apiFetch<{ items: WorkbenchReceipt[]; count: number }>("/api/v1/workbench/receipts?limit=200"),
-  verifications: () => apiFetch<{ items: WorkbenchVerification[]; count: number }>("/api/v1/workbench/verifications?limit=200"),
+  receipts: (scope: "mine" | "tenant" = "mine") =>
+    apiFetch<{ items: WorkbenchReceipt[]; count: number; scope?: string }>(`/api/v1/workbench/receipts?limit=200&scope=${scope}`),
+  verifications: (scope: "mine" | "tenant" = "mine") =>
+    apiFetch<{ items: WorkbenchVerification[]; count: number; scope?: string }>(`/api/v1/workbench/verifications?limit=200&scope=${scope}`),
   reconcile: () => apiFetch<Record<string, unknown>>("/api/v1/workbench/reconcile"),
 
   analyses: (limit = 50) => apiFetch<{ items: AnalysisTask[]; count: number; total: number }>(`/api/v1/analyses?limit=${limit}`),
@@ -136,9 +138,21 @@ export const api = {
   evaluations: () => apiFetch<EvaluationDashboard>("/api/v1/evaluations/dashboard"),
 };
 
+/** Backend DATETIME values are UTC without an explicit offset; parse them as UTC. */
+export function parseBackendTime(value?: string | null): number | null {
+  if (!value) return null;
+  const raw = String(value).trim();
+  if (!raw) return null;
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+  const normalized = raw.includes(" ") ? raw.replace(" ", "T") : raw;
+  const ms = new Date(hasZone ? normalized : `${normalized}Z`).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
 export function fmtTime(value?: string | null): string {
   if (!value) return "—";
-  const date = new Date(value);
+  const ms = parseBackendTime(value);
+  const date = new Date(ms ?? value);
   if (Number.isNaN(date.getTime())) return value;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
@@ -155,10 +169,41 @@ export function emptyDash(value: unknown): string {
   return String(value);
 }
 
+const ERROR_HINTS: Record<string, string> = {
+  FORBIDDEN: "当前身份没有该操作权限，请确认是否需要切换角色（MANAGER 审批 / EXECUTOR 执行 / ADMIN 管理）",
+  UNAUTHORIZED: "登录身份已失效，请重新选择开发身份登录",
+  OBJECT_NOT_FOUND: "未找到对应对象，请检查编号是否正确或在当前数据范围内",
+  NOT_FOUND: "未找到对应对象，请检查编号是否正确",
+  INVALID_APPROVAL_SCOPE: "批准范围无效：请至少选择 1 个已入库 SKU，或选择批准全部",
+  GATE_NOT_APPROVED: "该变更尚未获得批准，请先完成审批再执行",
+  GATE_EXPIRED: "审批已过期，请刷新页面后重新发起审批",
+  SELF_APPROVAL_FORBIDDEN: "不能审批自己发起的变更，请由另一位 MANAGER 审批",
+  GENERATION_MISMATCH: "审批代际已变化，请刷新页面后重新审批",
+  APPROVAL_APPLY_EXPIRED: "批准后的执行窗口已过期（默认 15 分钟），请重新发起审批",
+  CHANGE_NOT_APPLYABLE: "变更当前不可执行（可能已过期或已处理），请刷新后查看最新状态",
+  APPROVAL_MISMATCH: "审批记录与当前变更不一致，请刷新后重试",
+  WRITE_PAUSED: "停写开关已开启，暂时不能执行写操作，请联系管理员恢复",
+  CONSUMER_FENCED: "执行代际已被更新，请刷新页面后重试",
+  SNAPSHOT_CHANGED: "快照已变化，该变更不能按旧快照执行，请重新发起分析",
+  IDEMPOTENCY_CONFLICT: "幂等记录冲突：同一变更不能重复写入，请到回执页查看结果",
+  TOOL_TIMEOUT: "执行请求超时，结果可能为待确认；请先轮询回执，不要重复提交",
+  TOOL_EXECUTION_FAILED: "执行服务暂时失败，请查看回执或稍后重试",
+  CONNECTOR_UNAVAILABLE: "沙箱服务暂时不可用，请稍后重试或联系管理员",
+  VERIFY_NOT_READY: "尚未生成可核对的回执，请先轮询回执",
+  VERIFY_MISMATCH: "回读核对不一致，请展开核对详情并联系管理员排查",
+  NETWORK_ERROR: "无法连接后端服务，请确认 Runtime 已启动后重试",
+};
+
+export function friendlyErrorCode(code?: string | null): string {
+  if (!code) return "未知错误";
+  return ERROR_HINTS[code] ?? code;
+}
+
 export function formatError(err: unknown): string {
   if (err instanceof ApiError) {
+    const hint = ERROR_HINTS[err.code];
     const trace = err.traceId ? ` · trace ${err.traceId}` : "";
-    return `${err.code}：${err.message}${trace}`;
+    return hint ? `${hint}（${err.code}${trace}）` : `${err.code}：${err.message}${trace}`;
   }
   return err instanceof Error ? err.message : String(err);
 }

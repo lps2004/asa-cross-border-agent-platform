@@ -51,3 +51,7 @@ body { background: #f3f5f8; color: #1f2937; }
 .metric-row:last-child { border-bottom: none; }
 .receipt-unknown > td { background: #fff7e6 !important; }
 .receipt-unknown:hover > td { background: #ffedcc !important; }
+.tech-details { margin-top: 10px; font-size: 12px; color: #6b7280; }
+.tech-details summary { cursor: pointer; user-select: none; color: #6b7280; }
+.tech-details .code-block { margin-top: 8px; max-height: 220px; }
+.lookup-summary { font-weight: 600; font-size: 14px; margin: 4px 0 12px; }

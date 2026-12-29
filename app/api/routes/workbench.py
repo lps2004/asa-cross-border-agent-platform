@@ -39,10 +39,23 @@ def workbench_sessions(
     return {"items": items, "count": len(items)}
 
 
+def _tenant_user_ids(ctx: AuthContext) -> list[str]:
+    conn = business_connect("intel", ctx.runtime.database, autocommit=True, dict_cursor=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT user_id FROM users WHERE tenant_id=%s AND status='ACTIVE'",
+                (ctx.principal.tenant_id,),
+            )
+            return [row["user_id"] for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
 @router.get("/approvals")
 def workbench_approvals(
     limit: int = Query(default=100, ge=1, le=500),
-    scope: str = Query(default="mine", pattern="^(mine|managed)$"),
+    scope: str = Query(default="mine", pattern="^(mine|managed|executable)$"),
     bundle: tuple[WorkbenchService, AuthContext] = Depends(_service),
 ) -> dict[str, Any]:
     service, ctx = bundle
@@ -51,40 +64,59 @@ def workbench_approvals(
         # other users' changes; everyone else stays on their own records.
         if not (ctx.principal.has_role("MANAGER") or ctx.principal.has_role("ADMIN")):
             raise AppError(ErrorCode.FORBIDDEN, "managed approvals require MANAGER or ADMIN role")
-        conn = business_connect("intel", ctx.runtime.database, autocommit=True, dict_cursor=True)
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT user_id FROM users WHERE tenant_id=%s AND status='ACTIVE'",
-                    (ctx.principal.tenant_id,),
-                )
-                user_ids = [row["user_id"] for row in cur.fetchall()]
-        finally:
-            conn.close()
-        items = service.approvals(limit=limit, user_ids=user_ids)
+        items = service.approvals(limit=limit, user_ids=_tenant_user_ids(ctx))
         return {"items": items, "count": len(items), "scope": "managed"}
+    if scope == "executable":
+        # Executor inbox: only EXECUTOR/ADMIN may list approved changes waiting to
+        # be applied for their tenant; MANAGER stays on the approver inbox.
+        if not (ctx.principal.has_role("EXECUTOR") or ctx.principal.has_role("ADMIN")):
+            raise AppError(ErrorCode.FORBIDDEN, "executable approvals require EXECUTOR or ADMIN role")
+        items = service.approvals(
+            limit=limit, user_ids=_tenant_user_ids(ctx), executable_only=True,
+        )
+        return {"items": items, "count": len(items), "scope": "executable"}
     items = service.approvals(limit=limit, user_id=ctx.principal.user_id)
     return {"items": items, "count": len(items), "scope": "mine"}
+
+
+def _read_scope(ctx: AuthContext, scope: str) -> list[str] | None:
+    """Resolve tenant-scoped execution read views; default mine stays unchanged."""
+    if scope != "tenant":
+        return None
+    roles = ("EXECUTOR", "ADMIN", "MANAGER", "AUDITOR")
+    if not any(ctx.principal.has_role(role) for role in roles):
+        raise AppError(ErrorCode.FORBIDDEN, "tenant execution records require an operator role")
+    return _tenant_user_ids(ctx)
 
 
 @router.get("/receipts")
 def workbench_receipts(
     limit: int = Query(default=100, ge=1, le=500),
+    scope: str = Query(default="mine", pattern="^(mine|tenant)$"),
     bundle: tuple[WorkbenchService, AuthContext] = Depends(_service),
 ) -> dict[str, Any]:
     service, ctx = bundle
-    items = service.receipts(limit=limit, user_id=ctx.principal.user_id)
-    return {"items": items, "count": len(items)}
+    user_ids = _read_scope(ctx, scope)
+    items = (
+        service.receipts(limit=limit, user_ids=user_ids) if user_ids is not None
+        else service.receipts(limit=limit, user_id=ctx.principal.user_id)
+    )
+    return {"items": items, "count": len(items), "scope": scope}
 
 
 @router.get("/verifications")
 def workbench_verifications(
     limit: int = Query(default=100, ge=1, le=500),
+    scope: str = Query(default="mine", pattern="^(mine|tenant)$"),
     bundle: tuple[WorkbenchService, AuthContext] = Depends(_service),
 ) -> dict[str, Any]:
     service, ctx = bundle
-    items = service.verifications(limit=limit, user_id=ctx.principal.user_id)
-    return {"items": items, "count": len(items)}
+    user_ids = _read_scope(ctx, scope)
+    items = (
+        service.verifications(limit=limit, user_ids=user_ids) if user_ids is not None
+        else service.verifications(limit=limit, user_id=ctx.principal.user_id)
+    )
+    return {"items": items, "count": len(items), "scope": scope}
 
 
 @router.get("/reconcile")

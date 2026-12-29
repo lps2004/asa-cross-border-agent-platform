@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.decisions.gate_ledger import parse_json
+from app.execution.presentation import action_label, summarize_action_payload, write_action_labels
 from app.execution.service import ExecutionService, WRITE_ACTIONS
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import now_db
@@ -92,9 +93,27 @@ class WorkbenchService:
         ]
 
     def approvals(self, limit: int = 100, user_id: str | None = None,
-                  user_ids: list[str] | None = None) -> list[dict[str, Any]]:
+                  user_ids: list[str] | None = None, *, executable_only: bool = False,
+                  now: Any = None) -> list[dict[str, Any]]:
         if user_ids is not None and len(user_ids) == 0:
             return []
+        where: list[str] = []
+        params: list[Any] = []
+        if user_ids is not None:
+            placeholders = ",".join(["%s"] * len(user_ids))
+            where.append(f"c.user_id IN ({placeholders})")
+            params.extend(user_ids)
+        elif user_id is not None:
+            where.append("c.user_id=%s")
+            params.append(user_id)
+        if executable_only:
+            current = now or now_db()
+            where.extend([
+                "g.status=%s", "c.status=%s",
+                "(g.expires_at IS NULL OR g.expires_at > %s)",
+                "(c.apply_expires_at IS NULL OR c.apply_expires_at > %s)",
+            ])
+            params.extend(["APPROVED", "APPROVED", current, current])
         conn = self._connect()
         try:
             with conn.cursor() as cur:
@@ -102,40 +121,49 @@ class WorkbenchService:
                     "SELECT g.gate_id, g.change_id, g.kind, g.status, g.consumer_generation, "
                     " g.payload_hash, g.expires_at, g.decided_by, g.decided_at, g.decided_via, "
                     " g.decision_json, c.session_id, c.run_id, c.user_id, c.action, c.risk_tier, "
-                    " c.amount_cents, c.status AS change_status, t.status AS task_status "
+                    " c.amount_cents, c.status AS change_status, c.apply_expires_at, c.payload_json, "
+                    " t.status AS task_status "
                     "FROM gates g JOIN changes c ON c.change_id=g.change_id "
                     "LEFT JOIN tasks t ON t.change_id=c.change_id "
                 )
-                params: list[Any] = []
-                if user_ids is not None:
-                    placeholders = ",".join(["%s"] * len(user_ids))
-                    sql += f"WHERE c.user_id IN ({placeholders}) "
-                    params.extend(user_ids)
-                elif user_id is not None:
-                    sql += "WHERE c.user_id=%s "
-                    params.append(user_id)
+                if where:
+                    sql += "WHERE " + " AND ".join(where) + " "
                 sql += "ORDER BY g.created_at DESC, g.gate_id DESC LIMIT %s"
                 params.append(int(limit))
                 cur.execute(sql, tuple(params))
                 rows = list(cur.fetchall())
         finally:
             conn.close()
-        return [
-            {
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            decision_json = parse_json(r["decision_json"])
+            approved_sku_ids = None
+            if isinstance(decision_json, dict) and isinstance(decision_json.get("approved_sku_ids"), list):
+                approved_sku_ids = list(decision_json["approved_sku_ids"])
+            presentation = summarize_action_payload(
+                r["action"], parse_json(r.get("payload_json")),
+                amount_cents=r.get("amount_cents"),
+            )
+            out.append({
                 "gate_id": r["gate_id"], "change_id": r["change_id"], "kind": r["kind"],
                 "status": r["status"], "consumer_generation": int(r["consumer_generation"]),
                 "payload_hash": r["payload_hash"], "expires_at": self._iso(r["expires_at"]),
+                "apply_expires_at": self._iso(r["apply_expires_at"]),
                 "decided_by": r["decided_by"], "decided_at": self._iso(r["decided_at"]),
-                "decided_via": r["decided_via"], "decision_json": parse_json(r["decision_json"]),
+                "decided_via": r["decided_via"], "decision_json": decision_json,
+                "approved_sku_ids": approved_sku_ids,
                 "session_id": r["session_id"], "run_id": r["run_id"], "user_id": r["user_id"],
                 "action": r["action"], "write_actions": WRITE_ACTIONS.get(r["action"], []),
                 "risk_tier": r["risk_tier"], "amount_cents": r["amount_cents"],
                 "change_status": r["change_status"], "task_status": r["task_status"],
-            }
-            for r in rows
-        ]
+                **presentation,
+            })
+        return out
 
-    def receipts(self, limit: int = 100, user_id: str | None = None) -> list[dict[str, Any]]:
+    def receipts(self, limit: int = 100, user_id: str | None = None,
+                 user_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        if user_ids is not None and len(user_ids) == 0:
+            return []
         conn = self._connect()
         try:
             with conn.cursor() as cur:
@@ -146,7 +174,11 @@ class WorkbenchService:
                     "FROM executions e JOIN changes c ON c.change_id=e.change_id "
                 )
                 params: list[Any] = []
-                if user_id is not None:
+                if user_ids is not None:
+                    placeholders = ",".join(["%s"] * len(user_ids))
+                    sql += f"WHERE c.user_id IN ({placeholders}) "
+                    params.extend(user_ids)
+                elif user_id is not None:
                     sql += "WHERE c.user_id=%s "
                     params.append(user_id)
                 sql += "ORDER BY e.created_at DESC, e.change_id DESC LIMIT %s"
@@ -168,9 +200,11 @@ class WorkbenchService:
                 for key in ("refund_no", "change_no", "ticket_no"):
                     if receipt.get(key):
                         identifiers[key] = receipt[key]
+            actions = (receipt or {}).get("write_actions", WRITE_ACTIONS.get(r["action"], []))
             out.append({
                 "change_id": r["change_id"], "execution_id": r["execution_id"],
                 "idempotency_key": r["idempotency_key"], "action": r["action"],
+                "action_label": action_label(r["action"]),
                 "state": r["state"], "verify_state": r["verify_state"],
                 "change_status": r["change_status"], "session_id": r["session_id"],
                 "run_id": r["run_id"], "attempts": int(r["attempts"]),
@@ -178,11 +212,15 @@ class WorkbenchService:
                 "created_at": self._iso(r["created_at"]), "updated_at": self._iso(r["updated_at"]),
                 "identifiers": identifiers,
                 "amount_cents": (receipt or {}).get("amount_cents") or (receipt or {}).get("total_amount_cents"),
-                "write_actions": (receipt or {}).get("write_actions", WRITE_ACTIONS.get(r["action"], [])),
+                "write_actions": actions,
+                "write_action_labels": write_action_labels(r["action"], actions),
             })
         return out
 
-    def verifications(self, limit: int = 100, user_id: str | None = None) -> list[dict[str, Any]]:
+    def verifications(self, limit: int = 100, user_id: str | None = None,
+                      user_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        if user_ids is not None and len(user_ids) == 0:
+            return []
         conn = self._connect()
         try:
             with conn.cursor() as cur:
@@ -191,7 +229,11 @@ class WorkbenchService:
                     " e.updated_at FROM executions e JOIN changes c ON c.change_id=e.change_id "
                 )
                 params: list[Any] = []
-                if user_id is not None:
+                if user_ids is not None:
+                    placeholders = ",".join(["%s"] * len(user_ids))
+                    sql += f"WHERE c.user_id IN ({placeholders}) "
+                    params.extend(user_ids)
+                elif user_id is not None:
                     sql += "WHERE c.user_id=%s "
                     params.append(user_id)
                 sql += "ORDER BY e.updated_at DESC, e.change_id DESC LIMIT %s"
@@ -203,6 +245,7 @@ class WorkbenchService:
         return [
             {
                 "change_id": r["change_id"], "action": r["action"],
+                "action_label": action_label(r["action"]),
                 "verify_state": r["verify_state"], "verified_at": self._iso(r["verified_at"]),
                 "verify": parse_json(r["verify_json"]) if r.get("verify_json") else None,
             }

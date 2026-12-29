@@ -1,33 +1,44 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Col, Descriptions, Input, Row, Select, Space, Table, Tabs, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Descriptions, Input, Segmented, Select, Space, Table, Tabs, Tag, Typography } from "antd";
 import { PlayCircleOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useSearchParams } from "react-router-dom";
-import { api, emptyDash, fmtMoney, fmtTime, formatError, loadIdentity } from "../api/client";
-import type { WorkbenchApproval, WorkbenchReceipt } from "../api/types";
+import { api, fmtMoney, fmtTime, formatError, friendlyErrorCode, loadIdentity, parseBackendTime } from "../api/client";
+import type { StagedItem, WorkbenchApproval, WorkbenchReceipt } from "../api/types";
 import ApprovalDrawer from "../components/ApprovalDrawer";
 import ReconcileSummary from "../components/ReconcileSummary";
+import {
+  actionLabel, approvalBucket, approvalExpired, approvalStatusDisplay, approvalWriteLabels, approvedAmountCents,
+  approvedScopeText, changeStatusDisplay, executionStateDisplay, gateStatusDisplay, identifierEntries,
+  isPartialApproval, receiptRawIdentifiers, receiptStateDisplay, riskDisplay, summarizeVerify, transportLabel,
+  verifyStateDisplay, writeActionLabel,
+} from "../presentation";
 
-function gateColor(status: string): string {
-  if (status === "APPROVED") return "green";
-  if (status === "REJECTED") return "red";
-  if (status === "PENDING") return "orange";
-  return "default";
+type Scope = "mine" | "managed" | "executable";
+type StatusFilter = "all" | "pending" | "approved" | "closed";
+
+interface ApplyTarget {
+  changeId: string;
+  actionLabel: string;
+  summary?: string;
+  scopeText?: string;
+  amountCents?: number | null;
+  target?: string;
+  writeLabels?: string[];
 }
 
-function receiptStateColor(state: string): string {
-  if (state === "SUCCEEDED") return "green";
-  if (state === "UNKNOWN") return "orange";
-  if (state === "FAILED") return "red";
-  if (state === "EXECUTING") return "processing";
-  return "default";
+interface ApplyFeedback {
+  target: ApplyTarget;
+  result: Record<string, unknown>;
 }
 
-function verifyColor(state?: string | null): string {
-  if (!state) return "default";
-  if (["MATCH", "OK", "VERIFIED", "PASS"].includes(state)) return "green";
-  if (["MISMATCH", "FAILED", "FAIL"].includes(state)) return "red";
-  return "gold";
+function TechDetails({ data, label = "技术详情（原始 JSON）" }: { data: unknown; label?: string }) {
+  return (
+    <details className="tech-details">
+      <summary>{label}</summary>
+      <pre className="code-block">{JSON.stringify(data, null, 2)}</pre>
+    </details>
+  );
 }
 
 export default function ApprovalsPage() {
@@ -37,21 +48,33 @@ export default function ApprovalsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const canManaged = identity.roles.includes("MANAGER") || identity.roles.includes("ADMIN");
   const canExecuteRole = identity.roles.includes("EXECUTOR") || identity.roles.includes("ADMIN");
-  const [scope, setScope] = useState<"managed" | "mine">(canManaged ? "managed" : "mine");
+  const canReadTenantExec = canManaged || canExecuteRole || identity.roles.includes("AUDITOR");
+  const defaultScope: Scope = canManaged ? "managed" : canExecuteRole ? "executable" : "mine";
+  const [scope, setScope] = useState<Scope>(defaultScope);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [selected, setSelected] = useState<WorkbenchApproval | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [changeInput, setChangeInput] = useState("");
   const [lookupId, setLookupId] = useState("");
-  const [lastApplyResult, setLastApplyResult] = useState<Record<string, unknown> | null>(null);
+  const [lastApplyResult, setLastApplyResult] = useState<ApplyFeedback | null>(null);
   const activeTab = searchParams.get("tab") ?? "queue";
+  const readScope: "mine" | "tenant" = canReadTenantExec ? "tenant" : "mine";
 
   const approvals = useQuery({
     queryKey: ["approvals", scope],
     queryFn: () => api.approvals(scope),
     refetchInterval: 15000,
   });
-  const receipts = useQuery({ queryKey: ["receipts"], queryFn: api.receipts, refetchInterval: 15000 });
-  const verifications = useQuery({ queryKey: ["verifications"], queryFn: api.verifications, refetchInterval: 20000 });
+  const receipts = useQuery({
+    queryKey: ["receipts", readScope],
+    queryFn: () => api.receipts(readScope),
+    refetchInterval: 15000,
+  });
+  const verifications = useQuery({
+    queryKey: ["verifications", readScope],
+    queryFn: () => api.verifications(readScope),
+    refetchInterval: 20000,
+  });
   const reconcile = useQuery({ queryKey: ["reconcile"], queryFn: api.reconcile, refetchInterval: 30000 });
   const changeLookup = useQuery({
     queryKey: ["change", lookupId],
@@ -70,95 +93,270 @@ export default function ApprovalsPage() {
   };
 
   const apply = useMutation({
-    mutationFn: (changeId: string) => api.applyChange(changeId),
-    onSuccess: (result) => {
-      setLastApplyResult(result);
+    mutationFn: (target: ApplyTarget) => api.applyChange(target.changeId),
+    onSuccess: (result, target) => {
+      setLastApplyResult({ target, result });
       const state = String(result.state ?? "");
-      if (state === "UNKNOWN") message.warning("执行结果 UNKNOWN：待确认，不等同失败，请轮询回执或按需允许重发");
-      else if (state === "FAILED") message.error(`执行失败：${String(result.error_code ?? "见回执")}`);
-      else message.success(`执行返回状态：${state || "已提交"}`);
+      if (state === "UNKNOWN") message.warning("执行结果待确认（UNKNOWN）：请轮询回执，不等同失败，系统不会自动重发");
+      else if (state === "FAILED") message.error(`执行失败：${friendlyErrorCode(String(result.error_code ?? ""))}`);
+      else if (state === "SUCCEEDED") message.success("执行成功，已生成业务回执");
+      else message.success(`执行状态：${executionStateDisplay(state).label}`);
       refreshExecution();
     },
     onError: (err) => message.error(formatError(err)),
   });
   const poll = useMutation({
     mutationFn: ({ id, allowResend }: { id: string; allowResend: boolean }) => api.pollReceipt(id, allowResend),
-    onSuccess: (res) => { message.success(`回执轮询完成：${String(res.state ?? res.verify_state ?? "已更新")}`); refreshExecution(); },
+    onSuccess: (res, vars) => {
+      const state = String(res.state ?? res.verify_state ?? "");
+      const meta = executionStateDisplay(state);
+      if (state === "UNKNOWN") message.warning("回执仍为待确认（UNKNOWN）：请稍后再次轮询，必要时由有权限用户确认允许重发");
+      else message.success(`回执轮询完成：${meta.label}`);
+      setLastApplyResult((prev) => (prev && prev.target.changeId === vars.id
+        ? { ...prev, result: { ...prev.result, ...res } }
+        : prev));
+      refreshExecution();
+    },
     onError: (err) => message.error(formatError(err)),
   });
   const verify = useMutation({
     mutationFn: (id: string) => api.verifyChange(id),
-    onSuccess: (res) => { message.success(`核对完成：${String(res.verify_state ?? "已更新")}`); refreshExecution(); },
+    onSuccess: (res, id) => {
+      const meta = verifyStateDisplay(String(res.verify_state ?? ""));
+      if (meta.color === "red") message.error(`核对结果：${meta.label}`);
+      else if (meta.color === "green") message.success(`核对结果：${meta.label}`);
+      else message.info(`核对结果：${meta.label}`);
+      setLastApplyResult((prev) => (prev && prev.target.changeId === id
+        ? { ...prev, result: { ...prev.result, verify_state: res.verify_state } }
+        : prev));
+      refreshExecution();
+    },
     onError: (err) => message.error(formatError(err)),
   });
 
-  const confirmApply = (changeId: string, label?: string) => {
+  const confirmApply = (target: ApplyTarget) => {
     modal.confirm({
-      title: "确认触发受控执行？",
+      title: `确认执行「${target.actionLabel}」？`,
+      width: 520,
       content: (
         <div>
-          <p>变更 <span className="mono">{changeId}</span>{label ? `（${label}）` : ""}</p>
-          <p>服务端将以 X01 执行身份调用受控执行服务，幂等键 = change_id，0 或 1 次写。仅已批准且未过期的 gate 允许执行；角色/审批绕过由服务端拒绝。</p>
-          <p>若返回 UNKNOWN，页面会高亮为待确认而不是失败，不会自动重发。</p>
+          <p><strong>{target.actionLabel}</strong>{target.summary ? `：${target.summary}` : ""}</p>
+          {target.scopeText && <p>批准范围：<strong>{target.scopeText}</strong></p>}
+          {target.amountCents !== null && target.amountCents !== undefined && (
+            <p>本次执行金额：<strong>{fmtMoney(target.amountCents)}</strong></p>
+          )}
+          {target.writeLabels && target.writeLabels.length > 0 && (
+            <p>将生成：{target.writeLabels.join("、")}</p>
+          )}
+          <p>确认后服务端以受控执行身份写入业务沙箱，幂等键 = 变更编号，最多写入 1 次；仅已批准且未过期的申请可执行。</p>
+          <p>若返回 UNKNOWN（待确认），页面会提示轮询回执，不会自动重发。</p>
+          <details className="tech-details">
+            <summary>技术详情</summary>
+            <div className="mono break" style={{ marginTop: 6 }}>change_id {target.changeId}{target.target ? ` · target ${target.target}` : ""}</div>
+          </details>
         </div>
       ),
       okText: "确认执行",
       cancelText: "取消",
       onOk: async () => {
-        try { await apply.mutateAsync(changeId); } catch { /* handled in onError */ }
+        try { await apply.mutateAsync(target); } catch { /* handled in onError */ }
       },
     });
   };
 
-  const confirmResend = (changeId: string) => {
+  const confirmResend = (receipt: WorkbenchReceipt) => {
+    const label = actionLabel(receipt.action, receipt.action_label);
     modal.confirm({
-      title: "确认允许重发回执查询？",
-      content: <span>仅对 <span className="mono">UNKNOWN</span> 状态生效：poll-receipt 携带 allow_resend=true，由后端按幂等键确认是否重发，不会重复写业务数据。change <span className="mono">{changeId}</span></span>,
+      title: `确认允许重发「${label}」的回执查询？`,
+      width: 500,
+      content: (
+        <div>
+          <p>{label} · 执行结果待确认（UNKNOWN），当前显示为待确认而不是失败。</p>
+          <p>仅待确认状态可使用：系统按同一幂等键查询/重发回执，不会重复写业务数据。</p>
+          <details className="tech-details">
+            <summary>技术详情</summary>
+            <div className="mono break" style={{ marginTop: 6 }}>change_id {receipt.change_id}<br />idempotency_key {receipt.idempotency_key}</div>
+          </details>
+        </div>
+      ),
       okText: "确认允许重发",
       okButtonProps: { danger: true },
       cancelText: "取消",
       onOk: async () => {
-        try { await poll.mutateAsync({ id: changeId, allowResend: true }); } catch { /* handled */ }
+        try { await poll.mutateAsync({ id: receipt.change_id, allowResend: true }); } catch { /* handled */ }
       },
     });
   };
 
-  const pending = (approvals.data?.items ?? []).filter((a) => a.status === "PENDING");
-  const queueItems = approvals.data?.items ?? [];
+  const allQueueItems = approvals.data?.items ?? [];
+  const counts = { pending: 0, approved: 0, closed: 0 };
+  for (const item of allQueueItems) counts[approvalBucket(item)] += 1;
+  const queueItems = allQueueItems.filter((a) => statusFilter === "all" || approvalBucket(a) === statusFilter);
   const receiptItems = receipts.data?.items ?? [];
   const verificationItems = verifications.data?.items ?? [];
   const unknownCount = receiptItems.filter((r) => r.state === "UNKNOWN").length;
 
+  const scopeOptions = [
+    ...(canManaged ? [{ value: "managed", label: "待审批 · 租户队列（MANAGER/ADMIN）" }] : []),
+    ...(canExecuteRole ? [{ value: "executable", label: "待执行 · 已批准队列（EXECUTOR/ADMIN）" }] : []),
+    { value: "mine", label: "我发起的变更" },
+  ];
+  const scopeDescription = scope === "managed"
+    ? "租户内所有用户的审批与历史记录（服务端要求 MANAGER 或 ADMIN）"
+    : scope === "executable"
+      ? "本租户已批准且未过期的变更，可直接触发执行（服务端要求 EXECUTOR 或 ADMIN）"
+      : "仅显示当前登录用户发起的变更";
+
+  const guide = (() => {
+    if (scope === "executable" || (!canManaged && canExecuteRole)) {
+      if (allQueueItems.length > 0) {
+        return {
+          type: "info" as const,
+          message: `现在该做什么：你有 ${allQueueItems.length} 条已批准变更等待执行`,
+          description: "核对动作、金额与批准范围后点击「触发执行」；执行后在「回执与核对」查看中文结论。执行窗口默认 15 分钟，请及时处理。",
+        };
+      }
+      return {
+        type: "success" as const,
+        message: "现在该做什么：当前没有待执行的已批准变更",
+        description: "审批人批准后会出现在这里；可到「回执与核对」查看历史执行结果。",
+      };
+    }
+    if (scope === "managed") {
+      if (counts.pending > 0) {
+        return {
+          type: "warning" as const,
+          message: `现在该做什么：有 ${counts.pending} 条申请等待你审批`,
+          description: "打开「审批」查看中文摘要、SKU 明细与金额；补货可批准全部或只勾选部分 SKU。批准后由执行员在「待执行」队列触发，不会自动执行。",
+        };
+      }
+      return {
+        type: "success" as const,
+        message: "现在该做什么：当前没有待审批的申请",
+        description: canExecuteRole
+          ? "如已有批准记录，可把查看范围切到「待执行 · 已批准队列」查看并触发；或到「回执与核对」查看执行结果。"
+          : "如已有批准记录，需由执行员在「待执行」队列触发；你可在当前队列查看进度，或到「回执与核对」查看执行结果。",
+      };
+    }
+    return {
+      type: "info" as const,
+      message: "现在该做什么：查看你发起的变更进度",
+      description: "流程为 待审批 → 待执行 → 已执行；批准后由执行员或申请人本人触发执行，结果在「回执与核对」查看。",
+    };
+  })();
+
   const queueColumns = [
-    { title: "Gate / Change", width: 250, render: (_: unknown, r: WorkbenchApproval) => <span className="mono break">{r.gate_id}<br />{r.change_id}</span> },
-    { title: "状态", dataIndex: "status", width: 100, render: (v: string) => <Tag color={gateColor(v)}>{v}</Tag> },
-    { title: "动作 / 风险", width: 190, render: (_: unknown, r: WorkbenchApproval) => <Space size={4} wrap><Tag color="geekblue">{r.action}</Tag><Tag color={r.risk_tier === "HIGH" ? "red" : "blue"}>{r.risk_tier}</Tag>{r.risk_tier === "HIGH" && <Tag color="volcano">双人审批提示</Tag>}</Space> },
-    { title: "金额", dataIndex: "amount_cents", width: 120, render: (v: number | null) => fmtMoney(v) },
-    { title: "申请人", dataIndex: "user_id", width: 90 },
-    { title: "过期时间", dataIndex: "expires_at", width: 160, render: (v: string) => { const expired = v ? new Date(v).getTime() < Date.now() : false; return <span className="mono">{fmtTime(v)} {expired && <Tag color="red">已过期</Tag>}</span>; } },
-    { title: "消费者代际", dataIndex: "consumer_generation", width: 95 },
-    { title: "写操作", width: 200, render: (_: unknown, r: WorkbenchApproval) => r.write_actions?.length ? r.write_actions.map((w) => <Tag key={w} color="cyan">{w}</Tag>) : "—" },
     {
-      title: "操作", fixed: "right" as const, width: 210,
+      title: "动作 / 申请摘要", width: 340,
       render: (_: unknown, r: WorkbenchApproval) => {
-        const approvedExpired = r.expires_at ? new Date(r.expires_at).getTime() < Date.now() : false;
-        const canApply = r.status === "APPROVED" && !approvedExpired;
-        const canTrigger = canApply && (canExecuteRole || r.user_id === identity.user_id);
+        const label = actionLabel(r.action, r.action_label);
+        const risk = riskDisplay(r.risk_tier);
+        return (
+          <div>
+            <Space size={4} wrap>
+              <Tag color="geekblue">{label}</Tag>
+              <Tag color={risk.color}>{risk.label}</Tag>
+              {r.risk_tier === "HIGH" && <Tag color="volcano">双人审批提示</Tag>}
+            </Space>
+            <div style={{ fontWeight: 600, marginTop: 6 }}>{r.summary || label}</div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+              申请人 {r.user_id}{r.target ? ` · 对象 ${r.target}` : ""} · 编号 {r.change_id}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      title: "状态", width: 150,
+      render: (_: unknown, r: WorkbenchApproval) => {
+        const meta = approvalStatusDisplay(r);
+        return (
+          <Space direction="vertical" size={2}>
+            <Tag color={meta.color}>{meta.label}</Tag>
+            {r.change_status !== r.status && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                变更：{changeStatusDisplay(r.change_status).label}
+              </Typography.Text>
+            )}
+          </Space>
+        );
+      },
+    },
+    {
+      title: "金额 / 批准范围", width: 210,
+      render: (_: unknown, r: WorkbenchApproval) => {
+        const partial = isPartialApproval(r);
+        return (
+          <div>
+            <div style={{ fontWeight: 600 }}>{fmtMoney(partial ? approvedAmountCents(r) : r.amount_cents)}</div>
+            {partial && <div className="muted" style={{ fontSize: 12 }}>申请金额 {fmtMoney(r.amount_cents)}</div>}
+            <div className="muted" style={{ fontSize: 12 }}>{approvedScopeText(r)}</div>
+          </div>
+        );
+      },
+    },
+    {
+      title: "期限 / 决策", width: 215,
+      render: (_: unknown, r: WorkbenchApproval) => {
+        const pending = r.status === "PENDING";
+        const expired = approvalExpired(r);
+        const deadline = pending ? r.expires_at : (r.apply_expires_at || r.expires_at);
+        return (
+          <div>
+            <div>{pending ? "审批截止" : "执行截止"}：{fmtTime(deadline)} {expired && !pending && <Tag color="red" style={{ marginLeft: 4 }}>已过期</Tag>}</div>
+            {r.decided_by && (
+              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>决策：{r.decided_by} · {fmtTime(r.decided_at)}</div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      title: "将生成的单据", width: 180,
+      render: (_: unknown, r: WorkbenchApproval) => {
+        const labels = approvalWriteLabels(r);
+        return labels.length ? labels.map((w) => <Tag key={w} color="cyan">{w}</Tag>) : "—";
+      },
+    },
+    {
+      title: "操作", fixed: "right" as const, width: 205,
+      render: (_: unknown, r: WorkbenchApproval) => {
+        const pending = r.status === "PENDING";
+        const applyEnabled = r.status === "APPROVED" && r.change_status === "APPROVED" && !approvalExpired(r);
+        const canTrigger = canExecuteRole || r.user_id === identity.user_id;
+        const showExecute = r.status === "APPROVED" && r.change_status === "APPROVED";
+        let execTitle = "触发受控执行";
+        if (!applyEnabled) execTitle = approvalExpired(r) ? "执行窗口已过期，请重新发起审批" : "该变更当前不可执行";
+        else if (!canTrigger) execTitle = "仅申请人或 EXECUTOR / ADMIN 可触发执行";
         return (
           <Space size={4} wrap>
-            <Button size="small" type="primary" disabled={r.status !== "PENDING"} onClick={() => { setSelected(r); setDrawerOpen(true); }}>
-              {r.status === "PENDING" ? "审批" : "已决策"}
-            </Button>
             <Button
               size="small"
-              icon={<PlayCircleOutlined />}
-              disabled={!canTrigger}
-              loading={apply.isPending}
-              title={!canApply ? "仅已批准且未过期的 gate 可触发执行" : !canTrigger ? "仅申请人或 EXECUTOR / ADMIN 可触发执行" : "触发受控执行"}
-              onClick={() => confirmApply(r.change_id, r.action)}
+              type={pending ? "primary" : "default"}
+              onClick={() => { setSelected(r); setDrawerOpen(true); }}
             >
-              触发执行
+              {pending ? "审批" : "查看详情"}
             </Button>
+            {showExecute && (
+              <Button
+                size="small"
+                icon={<PlayCircleOutlined />}
+                disabled={!applyEnabled || !canTrigger}
+                loading={apply.isPending}
+                title={execTitle}
+                onClick={() => confirmApply({
+                  changeId: r.change_id,
+                  actionLabel: actionLabel(r.action, r.action_label),
+                  summary: r.summary,
+                  scopeText: approvedScopeText(r),
+                  amountCents: approvedAmountCents(r),
+                  target: r.target,
+                  writeLabels: approvalWriteLabels(r),
+                })}
+              >
+                触发执行
+              </Button>
+            )}
           </Space>
         );
       },
@@ -166,24 +364,63 @@ export default function ApprovalsPage() {
   ];
 
   const receiptColumns = [
-    { title: "Change / 动作", width: 230, render: (_: unknown, r: WorkbenchReceipt) => <span className="mono break">{r.change_id}<br />{r.action}</span> },
-    { title: "回执状态", dataIndex: "state", width: 110, render: (v: string) => <Tag color={receiptStateColor(v)}>{v}</Tag> },
-    { title: "核对状态", dataIndex: "verify_state", width: 125, render: (v: string) => <Tag color={verifyColor(v)}>{emptyDash(v)}</Tag> },
-    { title: "变更状态", dataIndex: "change_status", width: 130, render: (v: string) => <Tag>{emptyDash(v)}</Tag> },
-    { title: "幂等键", dataIndex: "idempotency_key", width: 190, render: (v: string) => <span className="mono break">{v}</span> },
-    { title: "业务回执标识", width: 220, render: (_: unknown, r: WorkbenchReceipt) => <span className="mono break">{Object.keys(r.identifiers ?? {}).length ? JSON.stringify(r.identifiers) : "—"}</span> },
-    { title: "金额", dataIndex: "amount_cents", width: 110, render: (v: number | null) => fmtMoney(v) },
-    { title: "尝试 / 重发", width: 100, render: (_: unknown, r: WorkbenchReceipt) => `${r.attempts} / ${r.resend_count}` },
-    { title: "错误码", dataIndex: "error_code", width: 150, render: (v: string) => v ? <Tag color="red">{v}</Tag> : "—" },
-    { title: "更新时间", dataIndex: "updated_at", width: 160, render: (v: string) => <span className="mono">{fmtTime(v)}</span> },
     {
-      title: "操作", fixed: "right" as const, width: 300,
+      title: "动作 / 变更", width: 235,
+      render: (_: unknown, r: WorkbenchReceipt) => (
+        <div>
+          <Space size={4} wrap>
+            <Tag color="geekblue">{actionLabel(r.action, r.action_label)}</Tag>
+            {r.write_action_labels?.length
+              ? r.write_action_labels.map((w) => <Tag key={w} color="cyan">{w}</Tag>)
+              : (r.write_actions ?? []).map((w) => <Tag key={w} color="cyan">{writeActionLabel(w)}</Tag>)}
+          </Space>
+          <div className="muted mono" style={{ fontSize: 12, marginTop: 4 }}>{r.change_id}</div>
+        </div>
+      ),
+    },
+    {
+      title: "执行结论", width: 130,
+      render: (_: unknown, r: WorkbenchReceipt) => {
+        const meta = receiptStateDisplay(r.state);
+        return <Tag color={meta.color}>{meta.label}</Tag>;
+      },
+    },
+    {
+      title: "核对结论", width: 125,
+      render: (_: unknown, r: WorkbenchReceipt) => {
+        const meta = verifyStateDisplay(r.verify_state);
+        return <Tag color={meta.color}>{meta.label}</Tag>;
+      },
+    },
+    {
+      title: "业务回执标识", width: 300,
+      render: (_: unknown, r: WorkbenchReceipt) => {
+        const entries = identifierEntries(r.identifiers);
+        return entries.length ? (
+          <Space direction="vertical" size={2}>
+            {entries.map((e) => (
+              <div key={e.label}><span className="muted">{e.label}：</span><span className="mono">{e.value}</span></div>
+            ))}
+          </Space>
+        ) : "—";
+      },
+    },
+    { title: "金额", dataIndex: "amount_cents", width: 110, render: (v: number | null) => fmtMoney(v) },
+    {
+      title: "错误提示", width: 200,
+      render: (_: unknown, r: WorkbenchReceipt) => r.error_code
+        ? <span>{friendlyErrorCode(r.error_code)} <span className="mono muted">({r.error_code})</span></span>
+        : "—",
+    },
+    { title: "更新时间", dataIndex: "updated_at", width: 165, render: (v: string) => <span className="mono">{fmtTime(v)}</span> },
+    {
+      title: "操作", fixed: "right" as const, width: 280,
       render: (_: unknown, r: WorkbenchReceipt) => (
         <Space size={4} wrap>
           <Button size="small" loading={poll.isPending} onClick={() => poll.mutate({ id: r.change_id, allowResend: false })}>轮询回执</Button>
           <Button size="small" type="primary" loading={verify.isPending} onClick={() => verify.mutate(r.change_id)}>回读核对</Button>
           {r.state === "UNKNOWN" && (
-            <Button size="small" danger loading={poll.isPending} onClick={() => confirmResend(r.change_id)}>允许重发</Button>
+            <Button size="small" danger loading={poll.isPending} onClick={() => confirmResend(r)}>允许重发</Button>
           )}
         </Space>
       ),
@@ -191,41 +428,138 @@ export default function ApprovalsPage() {
   ];
 
   const verificationColumns = [
-    { title: "Change", dataIndex: "change_id", width: 260, render: (v: string) => <span className="mono break">{v}</span> },
-    { title: "动作", dataIndex: "action", width: 150 },
-    { title: "核对状态", dataIndex: "verify_state", width: 130, render: (v: string) => <Tag color={verifyColor(v)}>{emptyDash(v)}</Tag> },
-    { title: "核对时间", dataIndex: "verified_at", width: 160, render: (v: string) => <span className="mono">{fmtTime(v)}</span> },
-    { title: "核对明细", render: (_: unknown, r: { verify?: unknown }) => <span className="mono break">{r.verify ? JSON.stringify(r.verify) : "尚未核对"}</span> },
+    {
+      title: "动作 / 变更", width: 280,
+      render: (_: unknown, r: { action: string; action_label?: string; change_id: string }) => (
+        <div>
+          <Tag color="geekblue">{actionLabel(r.action, r.action_label)}</Tag>
+          <div className="muted mono" style={{ fontSize: 12, marginTop: 4 }}>{r.change_id}</div>
+        </div>
+      ),
+    },
+    {
+      title: "核对结论", width: 190,
+      render: (_: unknown, r: { verify_state: string; verify?: unknown }) => {
+        const meta = verifyStateDisplay(r.verify_state);
+        const summary = summarizeVerify(r.verify);
+        return (
+          <Space direction="vertical" size={2}>
+            <Tag color={meta.color}>{meta.label}</Tag>
+            {summary && <span className="muted" style={{ fontSize: 12 }}>{summary.passed}/{summary.total} 项通过</span>}
+          </Space>
+        );
+      },
+    },
+    { title: "核对时间", dataIndex: "verified_at", width: 175, render: (v: string) => <span className="mono">{fmtTime(v)}</span> },
+    {
+      title: "核对项",
+      render: (_: unknown, r: { verify?: unknown }) => {
+        const summary = summarizeVerify(r.verify);
+        if (!summary || summary.items.length === 0) return <span className="muted">暂无核对项</span>;
+        return (
+          <Space wrap>
+            {summary.items.map((item) => (
+              <Tag key={item.code} color={item.ok ? "green" : "red"}>
+                {item.ok ? "✓" : "✗"} {item.code}
+              </Tag>
+            ))}
+          </Space>
+        );
+      },
+    },
   ];
+
+  const lookup = changeLookup.data;
+  const lookupAction = lookup
+    ? actionLabel(String(lookup.action ?? ""), lookup.action_label ? String(lookup.action_label) : null)
+    : "";
+  const lookupWriteLabels = lookup
+    ? (Array.isArray(lookup.write_action_labels) && lookup.write_action_labels.length
+      ? lookup.write_action_labels.map(String)
+      : Array.isArray(lookup.write_actions) ? lookup.write_actions.map((w) => writeActionLabel(String(w))) : [])
+    : [];
+  const lookupStaged = lookup && Array.isArray(lookup.staged_items) ? (lookup.staged_items as StagedItem[]) : [];
+  const lookupApprovedSkus = lookup && Array.isArray(lookup.approved_sku_ids) ? lookup.approved_sku_ids.map(String) : null;
+  const lookupPartial = Boolean(lookupApprovedSkus?.length && lookupStaged.length > 0 && lookupApprovedSkus.length < lookupStaged.length);
+  const lookupApprovedAmount = lookupPartial && lookupApprovedSkus
+    ? lookupStaged
+      .filter((item) => lookupApprovedSkus.includes(String(item.sku_id ?? "")))
+      .reduce((sum, item) => sum + Number(item.est_cost_cents ?? 0), 0)
+    : null;
+  const lookupExpiresAt = lookup?.expires_at ? String(lookup.expires_at) : null;
+  const lookupApplyExpiresAt = lookup?.apply_expires_at ? String(lookup.apply_expires_at) : null;
+  const lookupExpired = Boolean(
+    (parseBackendTime(lookupExpiresAt) !== null && (parseBackendTime(lookupExpiresAt) as number) <= Date.now())
+    || (parseBackendTime(lookupApplyExpiresAt) !== null && (parseBackendTime(lookupApplyExpiresAt) as number) <= Date.now()),
+  );
+  const lookupCanApply = Boolean(
+    lookup
+    && String(lookup.status) === "APPROVED"
+    && !lookupExpired
+    && (canExecuteRole || String(lookup.user_id ?? "") === identity.user_id),
+  );
+  const lookupItemColumns = lookupAction === "退款申请"
+    ? [
+      { title: "商品行", dataIndex: "item_id", width: 100, render: (v: unknown) => String(v ?? "—") },
+      { title: "SKU", dataIndex: "sku_id", width: 190, render: (v: unknown) => { const sku = String(v ?? "—"); return <Space size={4}><span className="mono">{sku}</span>{lookupApprovedSkus?.includes(sku) && <Tag color="green">已批准</Tag>}</Space>; } },
+      { title: "数量", dataIndex: "qty", width: 80 },
+      { title: "退款金额", dataIndex: "line_refund_cents", width: 130, render: (v: unknown) => fmtMoney(v as number | null) },
+    ]
+    : [
+      { title: "SKU", dataIndex: "sku_id", width: 190, render: (v: unknown) => { const sku = String(v ?? "—"); return <Space size={4}><span className="mono">{sku}</span>{lookupApprovedSkus?.includes(sku) && <Tag color="green">已批准</Tag>}</Space>; } },
+      { title: "数量", dataIndex: "qty", width: 80 },
+      { title: "运输方式", dataIndex: "transport", width: 100, render: (v: unknown) => transportLabel(v as string | null) },
+      { title: "预计成本", dataIndex: "est_cost_cents", width: 120, render: (v: unknown) => fmtMoney(v as number | null) },
+      { title: "到货日期", dataIndex: "arrival_date", width: 120, render: (v: unknown) => String(v ?? "—") },
+    ];
+
+  const lastResult = lastApplyResult?.result;
+  const lastState = lastResult ? String(lastResult.state ?? "") : "";
+  const lastAlertType = lastState === "SUCCEEDED" ? "success" : lastState === "UNKNOWN" ? "warning" : lastState === "FAILED" ? "error" : "info";
+  const lastStateMeta = executionStateDisplay(lastState);
+  const lastVerifyMeta = verifyStateDisplay(lastResult?.verify_state ? String(lastResult.verify_state) : null);
+  const lastIdentifiers = receiptRawIdentifiers(lastResult?.receipt);
 
   return (
     <div>
       <div className="page-header">
         <div>
           <h1 className="page-title">审批与执行</h1>
-          <div className="page-subtitle">人工审批 → 受控执行 → 回执/回读核对 → 对账。所有写操作二次确认并受服务端角色、代际与过期校验约束。</div>
+          <div className="page-subtitle">按「待审批 → 待执行 → 回执核对」处理变更；所有写操作二次确认，并受服务端角色、代际、过期与幂等约束。</div>
         </div>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={refreshExecution} loading={approvals.isFetching}>刷新</Button>
         </Space>
       </div>
 
-      {lastApplyResult && (
+      <Alert type={guide.type} showIcon className="alert-banner" message={guide.message} description={guide.description} />
+
+      {lastApplyResult && lastResult && (
         <Alert
-          type={String(lastApplyResult.state) === "UNKNOWN" ? "warning" : String(lastApplyResult.state) === "FAILED" ? "error" : "success"}
+          type={lastAlertType}
           showIcon
           closable
           onClose={() => setLastApplyResult(null)}
           className="alert-banner"
-          message={`最近一次执行返回：${String(lastApplyResult.state ?? "—")} · verify ${String(lastApplyResult.verify_state ?? "—")}`}
-          description={<span className="mono break">{JSON.stringify(lastApplyResult)}</span>}
+          message={`最近一次执行 · ${lastApplyResult.target.actionLabel}：${lastStateMeta.label}${lastResult.verify_state ? ` · ${lastVerifyMeta.label}` : ""}`}
+          description={(
+            <div>
+              {lastApplyResult.target.scopeText && <p style={{ marginBottom: 6 }}>批准范围：{lastApplyResult.target.scopeText}；本次执行金额：{fmtMoney(lastApplyResult.target.amountCents)}</p>}
+              {lastApplyResult.target.summary && <p style={{ marginBottom: 6 }}>申请摘要：{lastApplyResult.target.summary}</p>}
+              {lastIdentifiers.length > 0 && (
+                <p style={{ marginBottom: 6 }}>{lastIdentifiers.map((e) => `${e.label} ${e.value}`).join("；")}</p>
+              )}
+              {lastResult.error_code ? <p style={{ marginBottom: 6 }}>{friendlyErrorCode(String(lastResult.error_code))}</p> : null}
+              <TechDetails data={lastResult} />
+            </div>
+          )}
         />
       )}
       {unknownCount > 0 && (
         <Alert
           type="warning" showIcon className="alert-banner"
-          message={`有 ${unknownCount} 条执行回执处于 UNKNOWN（待确认，不是失败）`}
-          description="请使用「轮询回执」确认最终结果；必要时由有权限用户二次确认后点击「允许重发」，由后端幂等重发，不会重复写业务数据。"
+          message={`有 ${unknownCount} 条执行结果待确认（UNKNOWN，不是失败）`}
+          description="请使用「轮询回执」确认最终结果；必要时由有权限用户二次确认后点击「允许重发」，由后端按同一幂等键处理，不会重复写业务数据。"
         />
       )}
 
@@ -239,27 +573,36 @@ export default function ApprovalsPage() {
         items={[
           {
             key: "queue",
-            label: `待审批队列（${pending.length}）`,
+            label: `审批 / 待执行（${allQueueItems.length}）`,
             children: (
               <Card size="small">
-                <Space wrap style={{ marginBottom: 12 }}>
-                  {canManaged && (
-                    <>
-                      <span>队列范围</span>
-                      <Select
-                        value={scope}
-                        style={{ width: 210 }}
-                        onChange={(v) => setScope(v)}
-                        options={[
-                          { value: "managed", label: "租户审批队列（MANAGER/ADMIN）" },
-                          { value: "mine", label: "仅我的变更" },
-                        ]}
-                      />
-                    </>
-                  )}
+                <Space wrap style={{ marginBottom: 12, width: "100%", justifyContent: "space-between" }}>
+                  <Space wrap>
+                    {scopeOptions.length > 1 && (
+                      <>
+                        <span>查看范围</span>
+                        <Select
+                          value={scope}
+                          style={{ width: 290 }}
+                          onChange={(v: Scope) => { setScope(v); setStatusFilter("all"); }}
+                          options={scopeOptions}
+                        />
+                      </>
+                    )}
+                    <span>状态</span>
+                    <Segmented
+                      value={statusFilter}
+                      onChange={(v) => setStatusFilter(v as StatusFilter)}
+                      options={[
+                        { value: "all", label: `全部 ${allQueueItems.length}` },
+                        { value: "pending", label: `待审批 ${counts.pending}` },
+                        { value: "approved", label: `已批准待执行 ${counts.approved}` },
+                        { value: "closed", label: `已结束 ${counts.closed}` },
+                      ]}
+                    />
+                  </Space>
                   <Typography.Text type="secondary">
-                    {scope === "managed" ? "租户内所有用户的审批（服务端要求 MANAGER 或 ADMIN 角色）" : "按当前登录用户范围过滤"}
-                    {" · "}当前身份 {identity.user_id}（{identity.roles.join(" / ")}）
+                    {scopeDescription} · 当前身份 {identity.user_id}（{identity.roles.join(" / ")}）
                   </Typography.Text>
                 </Space>
                 {approvals.isError && <Alert type="error" showIcon className="mb-12" message={formatError(approvals.error)} />}
@@ -270,8 +613,14 @@ export default function ApprovalsPage() {
                   dataSource={queueItems}
                   columns={queueColumns as never}
                   pagination={{ pageSize: 10, showSizeChanger: false }}
-                  scroll={{ x: 1400 }}
-                  locale={{ emptyText: "当前队列没有审批记录" }}
+                  scroll={{ x: 1280 }}
+                  locale={{
+                    emptyText: statusFilter !== "all"
+                      ? "当前筛选条件下没有记录"
+                      : scope === "executable"
+                        ? "当前没有待执行的已批准变更"
+                        : scope === "managed" ? "当前没有审批记录" : "你还没有发起变更",
+                  }}
                 />
               </Card>
             ),
@@ -284,7 +633,8 @@ export default function ApprovalsPage() {
                 {receipts.isError && <Alert type="error" showIcon message={formatError(receipts.error)} />}
                 <Card size="small" title="执行回执">
                   <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
-                    回执与核对记录按当前登录用户发起的变更范围过滤；跨用户审批的变更，请切换到「按变更 ID 查询」查看执行回执、核对明细与对账摘要。
+                    当前显示范围：{readScope === "tenant" ? "本租户执行记录（EXECUTOR / MANAGER / AUDITOR / ADMIN）" : "当前用户发起的变更"}。
+                    原始 JSON 已收纳在每行展开的「技术详情」；默认只显示中文结论与业务回执标识。
                   </Typography.Paragraph>
                   <Table
                     rowKey="change_id"
@@ -293,12 +643,15 @@ export default function ApprovalsPage() {
                     dataSource={receiptItems}
                     columns={receiptColumns as never}
                     pagination={{ pageSize: 10, showSizeChanger: false }}
-                    scroll={{ x: 1900 }}
-                    rowClassName={(r) => (r.state === "UNKNOWN" ? "receipt-unknown" : kpiRowClass(r))}
+                    scroll={{ x: 1420 }}
+                    rowClassName={(r) => (r.state === "UNKNOWN" ? "receipt-unknown" : "")}
+                    expandable={{
+                      expandedRowRender: (r: WorkbenchReceipt) => <TechDetails data={r} label="技术详情（原始回执 JSON）" />,
+                    }}
                     locale={{ emptyText: "暂无执行回执" }}
                   />
                   <Typography.Paragraph type="secondary" className="mt-8" style={{ marginBottom: 0 }}>
-                    UNKNOWN 行高亮为橙黄色（待确认），不显示为失败；FAILED 行才表示执行失败。核对与回执来自服务端读模型。
+                    UNKNOWN 行高亮为橙黄色（待确认，不代表失败）；FAILED 才表示执行失败。核对与回执来自服务端读模型。
                   </Typography.Paragraph>
                 </Card>
                 <Card size="small" title="回读核对记录">
@@ -310,7 +663,10 @@ export default function ApprovalsPage() {
                     dataSource={verificationItems}
                     columns={verificationColumns as never}
                     pagination={{ pageSize: 8, showSizeChanger: false }}
-                    scroll={{ x: 1100 }}
+                    scroll={{ x: 1000 }}
+                    expandable={{
+                      expandedRowRender: (r: { verify?: unknown }) => <TechDetails data={r} label="技术详情（原始核对 JSON）" />,
+                    }}
                     locale={{ emptyText: "暂无核对记录" }}
                   />
                 </Card>
@@ -323,9 +679,9 @@ export default function ApprovalsPage() {
             label: "按变更 ID 查询",
             children: (
               <div className="stack">
-                <Card size="small" title="变更状态查询（跨用户操作入口）">
+                <Card size="small" title="变更状态查询（跨用户入口）">
                   <Typography.Paragraph type="secondary">
-                    队列按用户范围过滤；EXECUTOR / MANAGER / AUDITOR / ADMIN 可凭变更 ID 查询（服务端校验角色与租户）；仅申请人或 EXECUTOR / ADMIN 可触发执行。
+                    队列会自动列出当前身份可处理的变更；如需处理同事告知的编号，可在此输入变更 ID 查询（服务端校验角色、租户与数据范围）。
                   </Typography.Paragraph>
                   <Space wrap>
                     <Input
@@ -340,40 +696,105 @@ export default function ApprovalsPage() {
                   </Space>
                 </Card>
                 {changeLookup.isError && <Alert type="error" showIcon message="变更查询失败" description={formatError(changeLookup.error)} />}
-                {changeLookup.data && (
+                {lookup && (
                   <Card
                     size="small"
-                    title={<span>变更 <span className="mono">{String(changeLookup.data.change_id)}</span></span>}
+                    title={<span>{lookupAction} · 变更详情 <span className="muted mono" style={{ fontSize: 12 }}>{String(lookup.change_id)}</span></span>}
                     extra={
                       <Space wrap>
-                        <Button size="small" loading={poll.isPending} onClick={() => poll.mutate({ id: String(changeLookup.data.change_id), allowResend: false })}>轮询回执</Button>
-                        <Button size="small" type="primary" loading={verify.isPending} onClick={() => verify.mutate(String(changeLookup.data.change_id))}>回读核对</Button>
+                        <Button size="small" loading={poll.isPending} onClick={() => poll.mutate({ id: String(lookup.change_id), allowResend: false })}>轮询回执</Button>
+                        <Button size="small" type="primary" loading={verify.isPending} onClick={() => verify.mutate(String(lookup.change_id))}>回读核对</Button>
                         <Button
-                          size="small" icon={<PlayCircleOutlined />} loading={apply.isPending}
-                          disabled={
-                            String(changeLookup.data.status) !== "APPROVED"
-                            || !(canExecuteRole || String(changeLookup.data.user_id ?? "") === identity.user_id)
-                          }
-                          onClick={() => confirmApply(String(changeLookup.data.change_id), String(changeLookup.data.action))}
+                          size="small"
+                          icon={<PlayCircleOutlined />}
+                          loading={apply.isPending}
+                          disabled={!lookupCanApply}
+                          title={!lookupCanApply
+                            ? (lookupExpired ? "执行窗口已过期，请重新发起审批" : "仅已批准且未过期、并由申请人或 EXECUTOR / ADMIN 操作时可执行")
+                            : "触发受控执行"}
+                          onClick={() => confirmApply({
+                            changeId: String(lookup.change_id),
+                            actionLabel: lookupAction,
+                            summary: lookup.summary ? String(lookup.summary) : "",
+                            scopeText: lookupApprovedSkus?.length
+                              ? (lookupPartial ? `部分批准：${lookupApprovedSkus.join("、")}` : "全部批准")
+                              : undefined,
+                            amountCents: lookupApprovedAmount !== null ? lookupApprovedAmount : lookup.amount_cents as number | null,
+                            target: lookup.target ? String(lookup.target) : "",
+                            writeLabels: lookupWriteLabels,
+                          })}
                         >触发执行</Button>
                       </Space>
                     }
                   >
+                    <div className="lookup-summary">{lookup.summary ? String(lookup.summary) : "—"}</div>
                     <Descriptions size="small" column={2} bordered>
-                      <Descriptions.Item label="变更状态"><Tag>{String(changeLookup.data.status ?? "—")}</Tag></Descriptions.Item>
-                      <Descriptions.Item label="动作 / 风险"><Tag color="geekblue">{String(changeLookup.data.action ?? "—")}</Tag> <Tag>{String(changeLookup.data.risk_tier ?? "—")}</Tag></Descriptions.Item>
-                      <Descriptions.Item label="金额">{fmtMoney(changeLookup.data.amount_cents as number | null)}</Descriptions.Item>
-                      <Descriptions.Item label="申请人">{String(changeLookup.data.user_id ?? "—")}</Descriptions.Item>
-                      <Descriptions.Item label="Gate 状态"><Tag color={gateColor(String(changeLookup.data.gate_status ?? ""))}>{String(changeLookup.data.gate_status ?? "—")}</Tag></Descriptions.Item>
-                      <Descriptions.Item label="Gate 过期">{fmtTime(changeLookup.data.expires_at as string)}</Descriptions.Item>
-                      <Descriptions.Item label="执行状态"><Tag color={receiptStateColor(String(changeLookup.data.execution_state ?? ""))}>{String(changeLookup.data.execution_state ?? "—")}</Tag></Descriptions.Item>
-                      <Descriptions.Item label="核对状态"><Tag color={verifyColor(String(changeLookup.data.verify_state ?? ""))}>{String(changeLookup.data.verify_state ?? "—")}</Tag></Descriptions.Item>
-                      <Descriptions.Item label="错误码">{String(changeLookup.data.error_code ?? "—")}</Descriptions.Item>
-                      <Descriptions.Item label="尝试 / 重发">{String(changeLookup.data.attempts ?? 0)} / {String(changeLookup.data.resend_count ?? 0)}</Descriptions.Item>
-                      <Descriptions.Item label="负载哈希" span={2}><span className="mono break">{String(changeLookup.data.payload_hash ?? "—")}</span></Descriptions.Item>
-                      <Descriptions.Item label="执行回执" span={2}><span className="mono break">{JSON.stringify(changeLookup.data.receipt ?? null)}</span></Descriptions.Item>
-                      <Descriptions.Item label="核对明细" span={2}><span className="mono break">{JSON.stringify(changeLookup.data.verify ?? null)}</span></Descriptions.Item>
+                      <Descriptions.Item label="动作 / 写动作" span={2}>
+                        <Space size={4} wrap>
+                          <Tag color="geekblue">{lookupAction}</Tag>
+                          <Tag color={riskDisplay(String(lookup.risk_tier ?? "")).color}>{riskDisplay(String(lookup.risk_tier ?? "")).label}</Tag>
+                          {lookupWriteLabels.map((w) => <Tag key={w} color="cyan">{w}</Tag>)}
+                        </Space>
+                      </Descriptions.Item>
+                      <Descriptions.Item label="变更状态">
+                        <Tag color={changeStatusDisplay(String(lookup.status ?? "")).color}>{changeStatusDisplay(String(lookup.status ?? "")).label}</Tag>
+                      </Descriptions.Item>
+                      <Descriptions.Item label="Gate 状态">
+                        <Tag color={gateStatusDisplay(String(lookup.gate_status ?? "")).color}>{gateStatusDisplay(String(lookup.gate_status ?? "")).label}</Tag>
+                      </Descriptions.Item>
+                      <Descriptions.Item label="金额">
+                        {fmtMoney(lookup.amount_cents as number | null)}
+                        {lookupApprovedAmount !== null && <span className="muted">（已批准 {fmtMoney(lookupApprovedAmount)}）</span>}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="申请人">{String(lookup.user_id ?? "—")}</Descriptions.Item>
+                      <Descriptions.Item label="批准范围">
+                        {lookupApprovedSkus?.length
+                          ? `部分批准：${lookupApprovedSkus.join("、")}`
+                          : String(lookup.status) === "APPROVED" ? "全部批准" : "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="错误提示">
+                        {lookup.error_code ? <span>{friendlyErrorCode(String(lookup.error_code))} <span className="mono muted">({String(lookup.error_code)})</span></span> : "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="审批截止">{fmtTime(lookupExpiresAt)}</Descriptions.Item>
+                      <Descriptions.Item label="执行窗口截止">{fmtTime(lookupApplyExpiresAt)}</Descriptions.Item>
+                      <Descriptions.Item label="执行结论">
+                        <Tag color={executionStateDisplay(String(lookup.execution_state ?? "")).color}>{executionStateDisplay(String(lookup.execution_state ?? "")).label}</Tag>
+                      </Descriptions.Item>
+                      <Descriptions.Item label="核对结论">
+                        <Tag color={verifyStateDisplay(String(lookup.verify_state ?? "")).color}>{verifyStateDisplay(String(lookup.verify_state ?? "")).label}</Tag>
+                      </Descriptions.Item>
+                      <Descriptions.Item label="目标对象">{String(lookup.target ?? "—")}</Descriptions.Item>
+                      <Descriptions.Item label="尝试 / 重发">{String(lookup.attempts ?? 0)} / {String(lookup.resend_count ?? 0)}</Descriptions.Item>
                     </Descriptions>
+
+                    {lookupStaged.length > 0 && (
+                      <Card size="small" title={`明细（${lookupStaged.length} 项）`} style={{ marginTop: 12 }}>
+                        <Table
+                          rowKey={(item) => String(item.sku_id ?? item.item_id ?? Math.random())}
+                          size="small"
+                          pagination={false}
+                          dataSource={lookupStaged}
+                          columns={lookupItemColumns as never}
+                        />
+                      </Card>
+                    )}
+
+                    <TechDetails
+                      label="技术详情（ID / 哈希 / 原始回执与核对 JSON）"
+                      data={{
+                        change_id: lookup.change_id,
+                        gate_id: lookup.gate_id,
+                        session_id: lookup.session_id,
+                        run_id: lookup.run_id,
+                        user_id: lookup.user_id,
+                        payload_hash: lookup.payload_hash,
+                        snapshot_version: lookup.snapshot_version,
+                        snapshot_hash: lookup.snapshot_hash,
+                        decision_json: lookup.decision_json,
+                        receipt: lookup.receipt,
+                        verify: lookup.verify,
+                      }}
+                    />
                   </Card>
                 )}
               </div>
@@ -390,8 +811,4 @@ export default function ApprovalsPage() {
       />
     </div>
   );
-}
-
-function kpiRowClass(_row: WorkbenchReceipt): string {
-  return "";
 }

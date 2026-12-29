@@ -23,6 +23,7 @@ from app.decisions.gate_ledger import (
     parse_json,
 )
 from app.domain.errors import AppError, ErrorCode
+from app.execution.presentation import summarize_action_payload
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, make_id, sha256_hex
 from services.crm.service import CrmTicketService
@@ -1061,6 +1062,13 @@ class ExecutionService:
             raise AppError(ErrorCode.OBJECT_NOT_FOUND, "change not found")
         receipt = parse_json(row["receipt_json"]) if row.get("receipt_json") else None
         verify = parse_json(row["verify_json"]) if row.get("verify_json") else None
+        decision_json = parse_json(row.get("decision_json"))
+        approved_sku_ids = None
+        if isinstance(decision_json, dict) and isinstance(decision_json.get("approved_sku_ids"), list):
+            approved_sku_ids = list(decision_json["approved_sku_ids"])
+        presentation = summarize_action_payload(
+            row["action"], parse_json(row.get("payload_json")), amount_cents=row.get("amount_cents"),
+        )
         return {
             "change_id": row["change_id"],
             "session_id": row["session_id"],
@@ -1078,7 +1086,8 @@ class ExecutionService:
             "gate_id": row.get("gate_id"),
             "gate_kind": row.get("gate_kind"),
             "gate_status": row.get("gate_status"),
-            "decision_json": parse_json(row.get("decision_json")),
+            "decision_json": decision_json,
+            "approved_sku_ids": approved_sku_ids,
             "decided_by": row.get("decided_by"),
             "decided_at": row["decided_at"].isoformat() if row.get("decided_at") else None,
             "decided_via": row.get("decided_via"),
@@ -1095,4 +1104,5 @@ class ExecutionService:
             "verify": verify,
             "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None,
             "apply_expires_at": row["apply_expires_at"].isoformat() if row["apply_expires_at"] else None,
+            **presentation,
         }
