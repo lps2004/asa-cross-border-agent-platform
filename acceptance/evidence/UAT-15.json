@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-15",
+  "status": "PASSED",
+  "requirement": "HUB-019",
+  "scenario": "43.80−6.57−8.00−10.00=19.23 USD；少任一费用标记不完整；重复账单不翻倍；缺行级费用时 SKU 报告阻断",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/unit/test_uat_15_contribution_decimal.py",
+  "test_file": "tests/unit/test_uat_15_contribution_decimal.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "3 passed in 0.04s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M6-T9 executed locally against canonical test fixtures; real pytest run."
+}

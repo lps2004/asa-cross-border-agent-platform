@@ -13,14 +13,47 @@ from app.governance.scope import ScopeContext, require_scope
 from app.infrastructure.db import business_connect
 from app.metrics.definitions import METRIC_DEFINITIONS, METRIC_VERSION
 
-ALLOWED_METRICS = {d["metric_key"]: d for d in METRIC_DEFINITIONS}
+M6_METRIC_META: dict[str, dict[str, Any]] = {
+    "sales_units": {"metric_key": "sales_units", "version": METRIC_VERSION, "unit": "units",
+                    "formula_text": "sum(paid_order_line_qty)"},
+    "refund_rate": {"metric_key": "refund_rate", "version": METRIC_VERSION, "unit": "%",
+                    "formula_text": "refund_orders / signed_orders"},
+    "stockout_rate": {"metric_key": "stockout_rate", "version": METRIC_VERSION, "unit": "%",
+                      "formula_text": "stockout_skus / active_skus"},
+    "ad_spend": {"metric_key": "ad_spend", "version": METRIC_VERSION, "unit": "USD",
+                 "formula_text": "sum(advertising_cost)"},
+    "contribution_margin": {"metric_key": "contribution_margin", "version": METRIC_VERSION, "unit": "USD",
+                            "formula_text": "revenue - platform_fee - ad_spend - logistics_cost"},
+    "discount_rate": {"metric_key": "discount_rate", "version": METRIC_VERSION, "unit": "%",
+                      "formula_text": "discount_amount / gross_amount"},
+    "average_order_value": {"metric_key": "average_order_value", "version": METRIC_VERSION, "unit": "USD",
+                            "formula_text": "sum(paid_amount) / count(orders)"},
+    "gross_margin_estimate": {"metric_key": "gross_margin_estimate", "version": METRIC_VERSION, "unit": "USD",
+                              "formula_text": "revenue - goods_cost"},
+}
+ALLOWED_METRICS: dict[str, dict[str, Any]] = {d["metric_key"]: d for d in METRIC_DEFINITIONS}
+ALLOWED_METRICS.update(M6_METRIC_META)
 METRIC_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("inventory_available_total", ("inventory_available_total", "库存可用总数", "总可用库存", "总库存")),
     ("sku_available_qty", ("sku_available_qty", "可用库存", "可用数量")),
     ("sku_on_hand_qty", ("sku_on_hand_qty", "在库数量", "在手库存", "现货库存", "on_hand")),
+    ("sales_units", ("sales_units", "销量", "销售件数")),
+    ("refund_rate", ("refund_rate", "退款率", "退货率")),
+    ("stockout_rate", ("stockout_rate", "缺货率", "断货率")),
+    ("ad_spend", ("ad_spend", "广告花费", "广告费")),
+    ("contribution_margin", ("contribution_margin", "经营贡献", "贡献毛利")),
+    ("discount_rate", ("discount_rate", "折扣率")),
+    ("average_order_value", ("average_order_value", "客单价", "平均订单金额")),
+    ("gross_margin_estimate", ("gross_margin_estimate", "毛利估算", "毛利率估算")),
 )
 ALLOWED_AGGREGATIONS = {"SUM", "AVG", "MAX", "MIN", "COUNT"}
 ALLOWED_DIMENSIONS = {"sku_id", "dimension_key"}
+UNSUPPORTED_DIMENSION_HINTS = (
+    ("shop", ("店铺", "shop")),
+    ("warehouse", ("仓库", "warehouse")),
+    ("customer", ("客户", "customer")),
+    ("day", ("按天", "按日", "每天", "day")),
+)
 FORBIDDEN_SQL_RE = re.compile(
     r"(;|--|/\*|\*/|\b(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|UNION|REPLACE|CALL|EXEC)\b)",
     re.IGNORECASE,
@@ -85,9 +118,13 @@ class NL2SQLResult:
             "columns": list(self.columns),
             "rows": list(self.rows),
             "plan": self.plan.to_dict(),
+            "query_plan": self.plan.to_dict(),
             "compiled_sql": self.compiled.sql,
+            "params": list(self.compiled.params),
             "params_count": len(self.compiled.params),
             "lineage": self.lineage,
+            "lineage_keys": list(self.compiled.lineage_keys),
+            "snapshot_id": self.plan.filters["snapshot_id"],
             "citations": list(self.citations),
         }
 
@@ -121,9 +158,22 @@ def parse_query_plan(question: str, ctx: QueryContext) -> QueryPlan:
     # scope filters that cannot be pushed down into SQL instead of ignoring them.
     if any((ctx.shop_id, ctx.warehouse_id, ctx.customer_id)):
         raise AppError(ErrorCode.INVALID_ARGUMENT, "scope dimension filter is not supported by metric snapshot")
+    if any(v is not None for v in (ctx.allowed_shops, ctx.allowed_warehouses, ctx.allowed_customers)):
+        raise AppError(
+            ErrorCode.INVALID_ARGUMENT,
+            "shop/warehouse/customer scope restriction cannot be enforced: metric_values lacks those dimensions",
+        )
     q = question.strip()
     if FORBIDDEN_SQL_RE.search(q):
         raise AppError(ErrorCode.INVALID_ARGUMENT, "unsafe SQL-like keyword in question")
+    q_lower = q.lower()
+    if re.search(r"\b(information_schema|mysql|performance_schema|sys)\b", q_lower) or "系统表" in q:
+        raise AppError(ErrorCode.FORBIDDEN, "system schema access denied")
+    if re.search(r"\b(orders|users|secrets|knowledge_docs|audit_log|proposals|alerts)\b", q_lower):
+        raise AppError(ErrorCode.INVALID_ARGUMENT, "table not in whitelist")
+    table_ref = re.search(r"(?:from|join)\s+([a-z_][\w.]*)", q_lower)
+    if table_ref and table_ref.group(1) not in {"metric_values", "analysis_snapshots"}:
+        raise AppError(ErrorCode.INVALID_ARGUMENT, "table not in whitelist")
     for tenant_ref in re.findall(r"TNT-[A-Za-z0-9]+", q):
         if tenant_ref != ctx.tenant_id:
             raise AppError(ErrorCode.FORBIDDEN, "cross-tenant query denied")
@@ -146,9 +196,13 @@ def parse_query_plan(question: str, ctx: QueryContext) -> QueryPlan:
             break
 
     dimensions: tuple[str, ...] = ()
-    if any(k in q_lower for k in ("按仓库", "按店铺", "按shop", "by warehouse", "by shop")):
-        raise AppError(ErrorCode.INVALID_ARGUMENT, "unsupported dimension in M2 sample")
-    if any(k in q_lower for k in ("按sku", "按 sku", "by sku", "每个sku", "各sku", "分sku")):
+    for dim_name, hints in UNSUPPORTED_DIMENSION_HINTS:
+        if any(k in q_lower for k in hints):
+            raise AppError(
+                ErrorCode.INVALID_ARGUMENT,
+                f"unsupported dimension {dim_name}: underlying metric_values table has no {dim_name} dimension; refusing instead of ignoring",
+            )
+    if any(k in q_lower for k in ("按sku", "按 sku", "by sku", "每个sku", "各sku", "分sku", "按 sku 汇总", "sku 汇总")):
         dimensions = ("sku_id",)
     elif "按维度" in q_lower or "明细" in q_lower:
         dimensions = ("dimension_key",)
@@ -181,6 +235,11 @@ def parse_query_plan(question: str, ctx: QueryContext) -> QueryPlan:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "time range end precedes start")
         time_range = (start.isoformat(), end.isoformat())
 
+    limit = 100
+    top_match = re.search(r"(?:top|前|limit)\s*(\d{1,4})", q_lower)
+    if top_match:
+        limit = max(1, min(int(top_match.group(1)), 1000))
+
     return QueryPlan(
         metric=metric,
         metric_version=METRIC_VERSION,
@@ -188,7 +247,7 @@ def parse_query_plan(question: str, ctx: QueryContext) -> QueryPlan:
         dimensions=dimensions,
         filters=filters,
         time_range=time_range,
-        limit=100,
+        limit=limit,
     )
 
 
@@ -256,6 +315,22 @@ class NL2SQLService:
         conn = business_connect("intel", self.database, autocommit=True, dict_cursor=True)
         try:
             with conn.cursor() as cur:
+                if plan.time_range is not None:
+                    cur.execute(
+                        "SELECT as_of FROM analysis_snapshots WHERE snapshot_id=%s AND tenant_id=%s AND env_id=%s",
+                        (plan.filters["snapshot_id"], ctx.tenant_id, ctx.env_id),
+                    )
+                    snap = cur.fetchone()
+                    if snap and snap.get("as_of") is not None:
+                        as_of_date = snap["as_of"].date() if hasattr(snap["as_of"], "date") else None
+                        if as_of_date is not None:
+                            start = date.fromisoformat(plan.time_range[0])
+                            end = date.fromisoformat(plan.time_range[1])
+                            if start > as_of_date or end > as_of_date:
+                                raise AppError(
+                                    ErrorCode.INVALID_ARGUMENT,
+                                    "time range crosses snapshot as_of boundary",
+                                )
                 cur.execute("START TRANSACTION READ ONLY")
                 cur.execute(compiled.sql, compiled.params)
                 raw_rows = list(cur.fetchall())
@@ -267,6 +342,8 @@ class NL2SQLService:
             value = r["value"]
             if isinstance(value, Decimal):
                 value = format(value.quantize(Decimal("0.000001")), "f")
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                value = format(Decimal(str(value)).quantize(Decimal("0.000001")), "f")
             rows.append({
                 "dimension": r["dimension"],
                 "value": value if value is not None else None,

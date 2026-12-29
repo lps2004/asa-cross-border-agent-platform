@@ -17,7 +17,7 @@ def _doc() -> dict:
 
 def test_mapping_has_36_unique_entries():
     doc = _doc()
-    assert doc["version"] == "v0.3-m5-uat"
+    assert doc["version"] == "v0.3-m6-uat"
     assert doc["frozen_at"] == "2026-12-28"
     assert doc["total"] == 36
     uats = doc["uats"]

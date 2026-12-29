@@ -93,39 +93,65 @@ ARTIFACT_SCHEMAS: dict[str, dict[str, Any]] = {
         "citations", "scope", "evidence_bundle_artifact_id", "proposal_brief_artifact_id",
         "revision", "revision_notes",
     ]),
-    "PROPOSAL_BRIEF": _obj({
-        "action": {"type": "string", "enum": ["replenishment"]},
-        "domain": {"type": "string", "enum": ["supply"]},
-        "target": _obj({
-            "warehouse_id": {"type": "string", "minLength": 1, "maxLength": 48},
-            "sku_ids": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 48}},
-        }, ["warehouse_id", "sku_ids"]),
-        "params": _obj({
-            "suggestions": {
-                "type": "array",
-                "items": _obj({
-                    "sku_id": {"type": "string"},
-                    "classification": {"type": "string"},
-                    "suggested_qty": {"type": "integer", "minimum": 1},
-                    "transport": {"type": "string", "enum": ["air", "sea"]},
-                    "est_cost_cents": {"type": "integer", "minimum": 1},
-                }, ["sku_id", "classification", "suggested_qty", "transport", "est_cost_cents"]),
-            },
-            "total_cost_cents": {"type": "integer", "minimum": 0},
-            "budget_cents": {"type": "integer", "minimum": 1},
-            "budget_ok": {"type": "boolean"},
-            "policy_version": {"type": "string", "minLength": 1, "maxLength": 24},
-        }, ["suggestions", "total_cost_cents", "budget_cents", "budget_ok", "policy_version"]),
-        "calc_id": {"type": "string", "minLength": 1, "maxLength": 32},
-        "policy_version": {"type": "string", "minLength": 1, "maxLength": 24},
-        "snapshot_version": {"type": "integer", "minimum": 1},
-        "snapshot_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "expected_payload_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 160}},
-    }, [
-        "action", "domain", "target", "params", "calc_id", "policy_version",
-        "snapshot_version", "snapshot_hash", "expected_payload_hash", "evidence_refs",
-    ]),
+    "PROPOSAL_BRIEF": {
+        "oneOf": [
+            _obj({
+                "action": {"type": "string", "enum": ["replenishment"]},
+                "domain": {"type": "string", "enum": ["supply"]},
+                "target": _obj({
+                    "warehouse_id": {"type": "string", "minLength": 1, "maxLength": 48},
+                    "sku_ids": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 48}},
+                }, ["warehouse_id", "sku_ids"]),
+                "params": _obj({
+                    "suggestions": {
+                        "type": "array",
+                        "items": _obj({
+                            "sku_id": {"type": "string"},
+                            "classification": {"type": "string"},
+                            "suggested_qty": {"type": "integer", "minimum": 1},
+                            "transport": {"type": "string", "enum": ["air", "sea"]},
+                            "est_cost_cents": {"type": "integer", "minimum": 1},
+                        }, ["sku_id", "classification", "suggested_qty", "transport", "est_cost_cents"]),
+                    },
+                    "total_cost_cents": {"type": "integer", "minimum": 0},
+                    "budget_cents": {"type": "integer", "minimum": 1},
+                    "budget_ok": {"type": "boolean"},
+                    "policy_version": {"type": "string", "minLength": 1, "maxLength": 24},
+                }, ["suggestions", "total_cost_cents", "budget_cents", "budget_ok", "policy_version"]),
+                "calc_id": {"type": "string", "minLength": 1, "maxLength": 32},
+                "policy_version": {"type": "string", "minLength": 1, "maxLength": 24},
+                "snapshot_version": {"type": "integer", "minimum": 1},
+                "snapshot_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "expected_payload_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 160}},
+            }, [
+                "action", "domain", "target", "params", "calc_id", "policy_version",
+                "snapshot_version", "snapshot_hash", "expected_payload_hash", "evidence_refs",
+            ]),
+            _obj({
+                "action": {"type": "string", "enum": ["fulfillment", "voc", "contribution", "joint"]},
+                "domain": {"type": "string", "enum": ["fulfillment", "voc", "contribution", "joint"]},
+                "target": _obj({
+                    "warehouse_id": {"type": "string", "minLength": 1, "maxLength": 48},
+                    "sku_ids": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 48}},
+                }, ["warehouse_id", "sku_ids"]),
+                "params": _obj({
+                    "status": {"type": "string", "enum": ["OK", "BLOCKED"]},
+                    "metrics": {"type": "array", "items": _METRIC},
+                    "facts": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 400}},
+                }, ["status", "metrics", "facts"]),
+                "calc_id": {"type": "string", "minLength": 1, "maxLength": 32},
+                "policy_version": {"type": "string", "minLength": 1, "maxLength": 24},
+                "snapshot_version": {"type": "integer", "minimum": 1},
+                "snapshot_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "expected_payload_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 160}},
+            }, [
+                "action", "domain", "target", "params", "calc_id", "policy_version",
+                "snapshot_version", "snapshot_hash", "expected_payload_hash", "evidence_refs",
+            ]),
+        ],
+    },
     "EXECUTION_RESULT": _obj({
         "status": {"type": "string", "enum": ["SUCCEEDED", "FAILED", "UNKNOWN"]},
         "change_id": {"type": "string", "minLength": 1, "maxLength": 32},

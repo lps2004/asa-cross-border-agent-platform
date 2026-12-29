@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-17",
+  "status": "PASSED",
+  "requirement": "HUB-020—021",
+  "scenario": "相同对象窗口重复分析更新同一预警；关闭风险不改原单据",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/integration/test_uat_17_alert_dedup_claim.py",
+  "test_file": "tests/integration/test_uat_17_alert_dedup_claim.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 3.50s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M6-T9 executed locally against canonical test fixtures; real pytest run."
+}

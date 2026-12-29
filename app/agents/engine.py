@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
 from app.agents.artifacts import validate_artifact
 from app.agents.dag import ANALYSIS_BUDGET, ANALYSIS_ROLES, DB_ROLE_BY_CODE, build_dag
+from app.agents.domain_handlers import DOMAIN_ANALYZERS
+from app.agents.scenes import route_scene
 from app.agents.model_handlers import (
     REVIEW_RESPONSE_SCHEMA,
     SUMMARY_RESPONSE_SCHEMA,
@@ -34,6 +36,7 @@ from app.tools.registry import ToolRegistry
 from services.supply.service import SupplyService
 
 DEFAULT_AS_OF = "2026-12-28T12:00:00+08:00"
+_DOMAIN_ROLE_CODE = {"fulfillment": "A04", "voc": "A05", "contribution": "A06"}
 
 
 @dataclass(frozen=True)
@@ -46,7 +49,7 @@ class AnalysisRequest:
     sku_ids: tuple[str, ...] = ()
     scope_warehouses: tuple[str, ...] = ()
     as_of: str = DEFAULT_AS_OF
-    scene: str = "REPLENISHMENT"
+    scene: str | None = None
     knowledge_query: str | None = None
     mode: str | None = None
     analysis_id: str | None = None
@@ -137,27 +140,41 @@ def evaluate_hard_checks(
     if quality.get("snapshot_hash") != proposal.get("snapshot_hash"):
         add("SNAPSHOT_MISMATCH", "提案与证据包引用的快照哈希不一致")
 
-    suggestions = (proposal.get("params") or {}).get("suggestions") or []
-    expected_findings = sorted(
-        (
-            str(s.get("sku_id")), str(s.get("classification")), int(s.get("suggested_qty")),
-            str(s.get("transport")), int(s.get("est_cost_cents")),
+    action = proposal.get("action")
+    if action == "replenishment":
+        suggestions = (proposal.get("params") or {}).get("suggestions") or []
+        expected_findings = sorted(
+            (
+                str(s.get("sku_id")), str(s.get("classification")), int(s.get("suggested_qty")),
+                str(s.get("transport")), int(s.get("est_cost_cents")),
+            )
+            for s in suggestions
         )
-        for s in suggestions
-    )
-    actual_findings = sorted(
-        (
-            str(f.get("sku_id")), str(f.get("classification")), int(f.get("suggested_qty")),
-            str(f.get("transport")), int(f.get("est_cost_cents")),
+        actual_findings = sorted(
+            (
+                str(f.get("sku_id")), str(f.get("classification")), int(f.get("suggested_qty")),
+                str(f.get("transport")), int(f.get("est_cost_cents")),
+            )
+            for f in report.get("findings") or []
         )
-        for f in report.get("findings") or []
-    )
-    if expected_findings != actual_findings:
-        add("FINDINGS_MISMATCH", "报告建议行与 ProposalBrief 不一致")
-    for finding in report.get("findings") or []:
-        if finding.get("citation") not in known:
-            add("FINDING_CITATION_UNKNOWN", f"建议行引用未在证据板中: {finding.get('sku_id')}")
-    if proposal.get("action") != "replenishment" or not str(proposal.get("calc_id") or "").startswith("CALC-"):
+        if expected_findings != actual_findings:
+            add("FINDINGS_MISMATCH", "报告建议行与 ProposalBrief 不一致")
+        for finding in report.get("findings") or []:
+            if finding.get("citation") not in known:
+                add("FINDING_CITATION_UNKNOWN", f"建议行引用未在证据板中: {finding.get('sku_id')}")
+        if not str(proposal.get("calc_id") or "").startswith("CALC-"):
+            add("PROPOSAL_INVALID", "ProposalBrief 动作或 calc_id 不合法")
+    elif action in {"fulfillment", "voc", "contribution", "joint"}:
+        if proposal.get("domain") != action and not (action == "joint" and proposal.get("domain") == "joint"):
+            add("PROPOSAL_INVALID", "ProposalBrief 领域与动作不一致")
+        if not str(proposal.get("calc_id") or "").startswith("CALC-"):
+            add("PROPOSAL_INVALID", "ProposalBrief 动作或 calc_id 不合法")
+        params = proposal.get("params") or {}
+        if params.get("status") not in {"OK", "BLOCKED"} or not isinstance(params.get("facts"), list):
+            add("PROPOSAL_INVALID", "ProposalBrief 缺少领域参数")
+        if report.get("findings"):
+            add("FINDINGS_MISMATCH", "领域分析报告不得携带补货建议行")
+    else:
         add("PROPOSAL_INVALID", "ProposalBrief 动作或 calc_id 不合法")
     if any(k in proposal for k in ("staged", "change_id", "applied")):
         add("WRITE_IN_PROPOSAL", "ProposalBrief 不得包含已冻结/已执行写字段")
@@ -568,6 +585,7 @@ class AnalysisEngine:
         mode = gateway.config.mode
         if request.mode is not None and request.mode != mode:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "request mode does not match ModelGateway mode")
+        request = replace(request, scene=route_scene(request.question, request.scene))
         dag = build_dag(request.scene)
         scope_warehouses = self._authorize(request)
         snapshot = self._latest_snapshot(request.tenant_id, request.env_id)
@@ -604,8 +622,9 @@ class AnalysisEngine:
                 "warehouse_id": request.warehouse_id, "sku_ids": list(request.sku_ids),
             }
             self._log_message(state, "coordinator", "evidence", "task_assignment", assignment, now_db())
-            if "A03" in dag["active_roles"]:
-                self._log_message(state, "coordinator", "replenishment", "task_assignment", assignment, now_db())
+            for node in dag["nodes"]:
+                if node["status"] == "PENDING" and node["role_code"] in {"A03", "A04", "A05", "A06"}:
+                    self._log_message(state, "coordinator", node["agent_role"], "task_assignment", assignment, now_db())
             for node in dag["nodes"]:
                 if node["status"] == "SKIPPED":
                     self._log_message(
@@ -620,7 +639,23 @@ class AnalysisEngine:
             bundle_rec = self._run_evidence(state, node_ids["A02"])
             # A03 replenishment (REPLENISHMENT scene only)
             current_role = "replenishment"
-            if "A03" in dag["active_roles"]:
+            domain_recs: list[dict[str, Any]] = []
+            domain_synthesis = request.scene in {"FULFILLMENT", "VOC", "CONTRIBUTION", "JOINT"}
+            if domain_synthesis:
+                if "A03" in dag["active_roles"]:
+                    proposal_rec = self._run_replenishment(state, node_ids["A03"])
+                else:
+                    proposal_rec = {"artifact_id": "", "payload": {}}
+                if request.scene in {"FULFILLMENT", "VOC", "CONTRIBUTION"}:
+                    domain = request.scene.lower()
+                    rec = self._run_domain(state, node_ids[_DOMAIN_ROLE_CODE[domain]], domain)
+                    domain_recs.append(rec)
+                    proposal_rec = rec
+                elif request.scene == "JOINT":
+                    for domain in ("fulfillment", "voc", "contribution"):
+                        domain_recs.append(self._run_domain(state, node_ids[_DOMAIN_ROLE_CODE[domain]], domain))
+                    proposal_rec = self._run_joint_proposal(state, proposal_rec, domain_recs)
+            elif "A03" in dag["active_roles"]:
                 proposal_rec = self._run_replenishment(state, node_ids["A03"])
             else:
                 proposal_rec = {
@@ -636,7 +671,17 @@ class AnalysisEngine:
                 }
             # A07 synthesis + A08 review (REVISE <= 1)
             current_role = "synthesis"
-            report_rec = self._run_synthesis(state, node_ids["A07"], bundle_rec, proposal_rec, revision=0, notes=[])
+            def synthesize(rev: int, note_items: list[dict[str, Any]]) -> dict[str, Any]:
+                if domain_synthesis:
+                    return self._run_domain_synthesis(
+                        state, node_ids["A07"], bundle_rec, proposal_rec, domain_recs,
+                        revision=rev, notes=note_items,
+                    )
+                return self._run_synthesis(
+                    state, node_ids["A07"], bundle_rec, proposal_rec, revision=rev, notes=note_items,
+                )
+
+            report_rec = synthesize(0, [])
             revision = 0
             while True:
                 current_role = "review"
@@ -652,10 +697,7 @@ class AnalysisEngine:
                         {"issues": verdict_rec["payload"]["issues"], "revision": revision}, now_db(),
                     )
                     current_role = "synthesis"
-                    report_rec = self._run_synthesis(
-                        state, node_ids["A07"], bundle_rec, proposal_rec,
-                        revision=revision, notes=verdict_rec["payload"]["issues"],
-                    )
+                    report_rec = synthesize(revision, verdict_rec["payload"]["issues"])
                     continue
                 if verdict == "PASS":
                     self._set_report_status(report_id, "FINAL", now_db())
@@ -915,6 +957,247 @@ class AnalysisEngine:
                 "artifact_id": rec["artifact_id"], "calc_id": proposal["calc_id"],
                 "suggestion_count": len(suggestions),
                 "total_cost_cents": proposal["params"]["total_cost_cents"],
+            }, now,
+        )
+        return rec
+
+    def _run_domain(self, state: dict[str, Any], node_id: str, domain: str) -> dict[str, Any]:
+        request = state["request"]
+        analysis_id = state["analysis_id"]
+        snapshot = state["snapshot"]
+        role_code = _DOMAIN_ROLE_CODE[domain]
+        role_name = DB_ROLE_BY_CODE[role_code]
+        now = now_db()
+        self._start_node(analysis_id, node_id, now)
+        self._log_message(state, "coordinator", role_name, "task_started", {"role": role_name}, now)
+        analyzer = DOMAIN_ANALYZERS[domain]
+        res = analyzer(
+            request.warehouse_id, request.as_of,
+            snapshot_id=str(snapshot["snapshot_id"]),
+        )
+        validate_artifact("PROPOSAL_BRIEF", {
+            "action": domain, "domain": domain,
+            "target": {"warehouse_id": request.warehouse_id, "sku_ids": list(request.sku_ids)},
+            "params": {"status": res["status"], "metrics": res["metrics"], "facts": res["facts"]},
+            "calc_id": "CALC-" + role_code + "-" + analysis_id[-8:],
+            "policy_version": f"M6-{domain.upper()}-v1",
+            "snapshot_version": int(snapshot["version"]), "snapshot_hash": str(snapshot["hash"]),
+            "expected_payload_hash": "0" * 64,
+            "evidence_refs": list(res["citations"]),
+        })
+        payload_hash = sha256_hex(canonical_json({
+            "action": domain, "domain": domain, "warehouse_id": request.warehouse_id,
+            "params": {"status": res["status"], "metrics": res["metrics"], "facts": res["facts"]},
+        }))
+        proposal = {
+            "action": domain, "domain": domain,
+            "target": {"warehouse_id": request.warehouse_id, "sku_ids": list(request.sku_ids)},
+            "params": {"status": res["status"], "metrics": res["metrics"], "facts": res["facts"]},
+            "calc_id": "CALC-" + role_code + "-" + analysis_id[-8:],
+            "policy_version": f"M6-{domain.upper()}-v1",
+            "snapshot_version": int(snapshot["version"]),
+            "snapshot_hash": str(snapshot["hash"]),
+            "expected_payload_hash": payload_hash,
+            "evidence_refs": list(res["citations"]),
+        }
+        rec = self._persist_artifact(state, "PROPOSAL_BRIEF", role_name, proposal, now)
+        ev_items = [{
+            "type": "METRIC", "source_id": c, "source_version": "v1",
+            "citation": c, "summary": f"{role_name} 领域规则引用", "payload": {},
+        } for c in res["citations"]]
+        ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
+        state["citation_to_evidence"].update(ev_map)
+        self._finish_node(node_id, result_digest=rec["digest"])
+        self._log_message(
+            state, role_name, "synthesis", "proposal_ready",
+            {"artifact_id": rec["artifact_id"], "calc_id": proposal["calc_id"],
+             "domain": domain, "status": res["status"]}, now,
+        )
+        return rec
+
+    def _run_joint_proposal(
+        self, state: dict[str, Any], replenishment_rec: dict[str, Any], domain_recs: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        request = state["request"]
+        analysis_id = state["analysis_id"]
+        snapshot = state["snapshot"]
+        now = now_db()
+        metrics: list[dict[str, Any]] = []
+        facts: list[str] = []
+        citations: list[str] = []
+        status = "OK"
+        for rec in domain_recs:
+            params = rec["payload"].get("params") or {}
+            metrics.extend(params.get("metrics") or [])
+            facts.extend(params.get("facts") or [])
+            if params.get("status") != "OK":
+                status = "BLOCKED"
+            for c in rec["payload"].get("evidence_refs") or []:
+                if c not in citations:
+                    citations.append(c)
+        replenishment = replenishment_rec.get("payload") or {}
+        if replenishment.get("action") == "replenishment":
+            suggestions = (replenishment.get("params") or {}).get("suggestions") or []
+            for c in replenishment.get("evidence_refs") or []:
+                if c not in citations:
+                    citations.append(c)
+            facts.insert(0, f"补货建议 {len(suggestions)} 个 SKU，预计成本 "
+                            f"{(replenishment.get('params') or {}).get('total_cost_cents', 0)} 分。")
+        else:
+            status = "BLOCKED"
+        if not citations:
+            for item in state["artifacts"]:
+                if item["kind"] == "EVIDENCE_BUNDLE":
+                    for it in (item.get("payload") or {}).get("items") or []:
+                        if it.get("citation") and it["citation"] not in citations:
+                            citations.append(it["citation"])
+        params = {"status": status, "metrics": metrics, "facts": facts}
+        proposal = {
+            "action": "joint", "domain": "joint",
+            "target": {"warehouse_id": request.warehouse_id,
+                       "sku_ids": list((replenishment.get("target") or {}).get("sku_ids") or request.sku_ids)},
+            "params": params,
+            "calc_id": "CALC-JOINT-" + analysis_id[-8:],
+            "policy_version": "M6-JOINT-v1",
+            "snapshot_version": int(snapshot["version"]),
+            "snapshot_hash": str(snapshot["hash"]),
+            "expected_payload_hash": sha256_hex(canonical_json({
+                "action": "joint", "warehouse_id": request.warehouse_id, "params": params,
+            })),
+            "evidence_refs": citations,
+        }
+        return self._persist_artifact(state, "PROPOSAL_BRIEF", "synthesis", proposal, now)
+
+    def _run_domain_synthesis(
+        self, state: dict[str, Any], node_id: str, bundle_rec: dict[str, Any],
+        proposal_rec: dict[str, Any], domain_recs: list[dict[str, Any]], *,
+        revision: int, notes: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        request = state["request"]
+        analysis_id = state["analysis_id"]
+        snapshot = state["snapshot"]
+        now = now_db()
+        self._start_node(analysis_id, node_id, now)
+        bundle = bundle_rec["payload"]
+        proposal = proposal_rec["payload"]
+        params = proposal.get("params") or {}
+        citations: list[str] = []
+        for item in bundle["items"]:
+            if item["citation"] not in citations:
+                citations.append(item["citation"])
+        for c in proposal.get("evidence_refs") or []:
+            if c not in citations:
+                citations.append(c)
+        metrics = list(params.get("metrics") or [])
+        facts = list(params.get("facts") or [])
+        for m in metrics:
+            if m.get("citation") and m["citation"] not in citations:
+                citations.append(m["citation"])
+        if not citations:
+            citations.append(f"snapshot:{snapshot['snapshot_id']}:supply")
+        metric_map = {m["metric_key"]: m["value"] for m in metrics}
+        scene = request.scene
+        if scene == "FULFILLMENT":
+            base_summary = (
+                f"{request.warehouse_id} 履约风险订单 {metric_map.get('fulfillment_risk_orders', '0')} 单"
+                f"（评估 {metric_map.get('fulfillment_evaluated_orders', '0')} 单）。"
+            )
+            title = f"{request.warehouse_id} 履约风险分析报告"
+            domain_label = "履约"
+        elif scene == "VOC":
+            if params.get("status") == "OK":
+                base_summary = (
+                    f"{request.warehouse_id} VOC 投诉率 {metric_map.get('voc_complaint_rate', '0')}%"
+                    f"（{metric_map.get('voc_complaint_orders', '0')}/{metric_map.get('voc_signed_orders', '0')} 签收订单）。"
+                )
+            else:
+                base_summary = f"{request.warehouse_id} VOC 指标阻断，不输出不可信投诉率。"
+            title = f"{request.warehouse_id} VOC 分析报告"
+            domain_label = "VOC"
+        elif scene == "CONTRIBUTION":
+            base_summary = (
+                f"{request.warehouse_id} 经营贡献 {metric_map.get('contribution_margin', '0')} USD，"
+                f"退款后贡献 {metric_map.get('contribution_after_refund', '0')} USD。"
+            )
+            title = f"{request.warehouse_id} 经营贡献分析报告"
+            domain_label = "经营贡献"
+        else:
+            replenishment_fact = next((f for f in facts if f.startswith("补货建议")), "补货建议 0 个 SKU")
+            base_summary = (
+                f"{request.warehouse_id} 联合分析完成：{replenishment_fact}"
+                f"履约风险订单 {metric_map.get('fulfillment_risk_orders', '0')} 单，"
+                f"VOC 投诉率 {metric_map.get('voc_complaint_rate', '0')}%，"
+                f"经营贡献 {metric_map.get('contribution_margin', '0')} USD。"
+            )
+            title = f"{request.warehouse_id} 联合经营分析报告"
+            domain_label = "联合"
+        facts = facts + [f"证据包共 {len(bundle['items'])} 条可核验证据（快照/知识/SQL）。"]
+        hypotheses = [
+            "若输入快照与业务窗口保持不变，本报告结论在策略版本有效期内成立。",
+            "领域指标变化需结合后续观察窗口验证，不代表因果。",
+        ]
+        limitations = [
+            "仅基于固定快照与确定性规则基线，不含图投影与外部实时数据。",
+            "本报告仅为分析建议，未冻结提案、未经过审批门禁、未执行任何写操作。",
+        ]
+        if revision:
+            base_summary = f"{base_summary}（修订 {revision}：已处理审校意见）"
+            limitations.append("已根据 A08 审校意见完成修订并重新校验证据引用。")
+        revision_notes = [str(n.get("message") or n.get("code")) for n in notes]
+        model_context = {
+            "analysis_id": analysis_id, "revision": revision,
+            "base_summary": base_summary, "warehouse_id": request.warehouse_id,
+            "scene": scene, "citations": citations[:20],
+        }
+        gateway = self._gateway()
+        try:
+            response = gateway.call_with_degradation(
+                "a07_synthesis", build_model_messages("a07_synthesis", model_context),
+                response_schema=SUMMARY_RESPONSE_SCHEMA, budget=state["budget"],
+            )
+            if response.degraded:
+                state["degraded"] = True
+                state["degraded_reason"] = response.degraded_reason
+            state["tokens"] += int(response.total_tokens)
+            summary = response.structured["summary"].strip() if response.structured else base_summary
+        except AppError as exc:
+            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
+                raise
+            state["degraded"] = True
+            state["degraded_reason"] = exc.code.value
+            summary = base_summary
+        report_payload = {
+            "title": title,
+            "summary": summary,
+            "facts": facts,
+            "hypotheses": hypotheses,
+            "limitations": limitations,
+            "findings": [],
+            "metrics": metrics,
+            "citations": citations,
+            "scope": {
+                "tenant_id": request.tenant_id, "env_id": request.env_id,
+                "warehouse_id": request.warehouse_id,
+                "sku_ids": list(request.sku_ids),
+                "snapshot_id": snapshot["snapshot_id"],
+                "policy_version": proposal["policy_version"],
+                "as_of": request.as_of,
+            },
+            "evidence_bundle_artifact_id": bundle_rec["artifact_id"],
+            "proposal_brief_artifact_id": proposal_rec["artifact_id"],
+            "revision": revision,
+            "revision_notes": revision_notes,
+        }
+        rec = self._persist_artifact(state, "ANALYSIS_REPORT", "synthesis", report_payload, now)
+        report_id = self._upsert_report(state, report_payload, snapshot["snapshot_id"], now)
+        self._finish_node(node_id, result_digest=rec["digest"])
+        msg_type = "revision_submitted" if revision > 0 else "review_request"
+        self._log_message(
+            state, "synthesis", "review", msg_type,
+            {
+                "artifact_id": rec["artifact_id"], "report_id": report_id,
+                "revision": revision, "findings_count": 0,
+                "citations_count": len(citations), "scene": scene,
             }, now,
         )
         return rec

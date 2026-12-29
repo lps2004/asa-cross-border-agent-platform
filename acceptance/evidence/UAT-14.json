@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-14",
+  "status": "PASSED",
+  "requirement": "HUB-018",
+  "scenario": "同订单三条投诉仅计一个投诉订单；100 签收 12 投诉为 12%；内部工单不增加投诉分子；多包不完整则 BLOCKED",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/unit/test_uat_14_voc_denominator.py",
+  "test_file": "tests/unit/test_uat_14_voc_denominator.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "3 passed in 0.06s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M6-T9 executed locally against canonical test fixtures; real pytest run."
+}

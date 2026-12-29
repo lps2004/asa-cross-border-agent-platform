@@ -372,22 +372,17 @@ class KnowledgeService:
         top_k: int = 5,
         max_rounds: int = 2,
         retrieval_mode: str | None = None,
+        subquestions: list[str] | None = None,
+        min_hits: int = 1,
+        budget: Any = None,
+        scope: Any = None,
+        cache: Any = None,
     ) -> dict[str, Any]:
-        rounds_limit = int(max_rounds)
-        if rounds_limit < 1 or rounds_limit > 2:
-            raise AppError(ErrorCode.INVALID_ARGUMENT, "max_rounds must be 1 or 2")
-        kwargs = dict(
-            tenant_id=tenant_id, env_id=env_id, as_of=as_of, role_code=role_code,
-            user_id=user_id, scope_warehouses=scope_warehouses, scope_shops=scope_shops,
-            scope_customers=scope_customers, top_k=top_k, retrieval_mode=retrieval_mode,
+        from app.knowledge.agentic import AgenticRAG
+        return AgenticRAG(self, cache=cache).retrieve(
+            query, tenant_id=tenant_id, env_id=env_id, as_of=as_of,
+            role_code=role_code, user_id=user_id, scope_warehouses=scope_warehouses,
+            scope_shops=scope_shops, scope_customers=scope_customers, top_k=top_k,
+            max_rounds=max_rounds, retrieval_mode=retrieval_mode,
+            subquestions=subquestions, min_hits=min_hits, budget=budget, scope=scope,
         )
-        hits = self.search(query, **kwargs)
-        if hits:
-            return {"hits": hits, "rounds": 1, "sufficient": True, "gaps": []}
-        if rounds_limit < 2:
-            return {"hits": [], "rounds": 1, "sufficient": False, "gaps": ["NO_EVIDENCE"]}
-        rewritten = re.sub(r"(请问|是什么|有哪些|怎么样|怎么|如何|吗|呢|[？?，。,])", " ", query).strip()
-        hits2 = self.search(rewritten or query, **kwargs)
-        if hits2:
-            return {"hits": hits2, "rounds": 2, "sufficient": True, "gaps": []}
-        return {"hits": [], "rounds": 2, "sufficient": False, "gaps": ["NO_EVIDENCE"]}

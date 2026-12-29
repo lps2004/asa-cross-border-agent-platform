@@ -42,7 +42,7 @@ def check_docs_exist_and_key_facts() -> None:
     for rel in REQUIRED_DOCS:
         _read(rel)
     readme = _read("README.md")
-    for token in ("v0.3", "400 条", "88 表 / 1 视图 / 29 触发器", "TNT-000001", "TNT-000002", "M0"):
+    for token in ("v0.3", "400 条", "88 表 / 1 视图 / 29 触发器", "TNT-000001", "TNT-000002", "M0–M6", "26/36"):
         assert token in readme, f"README missing {token!r}"
     docs05 = _read("docs/05_评测方案.md")
     for token in ("v2.1", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44"):
@@ -86,7 +86,7 @@ def check_dataset_manifest() -> None:
 
 def check_uat_mapping() -> None:
     mapping = json.loads((ROOT / "acceptance" / "uat_mapping.json").read_text(encoding="utf-8"))
-    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m5-uat"
+    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m6-uat"
     uats = mapping["uats"]
     assert [u["uat_id"] for u in uats] == [f"UAT-{i:02d}" for i in range(1, 37)]
     allowed_categories = set(mapping["categories"])
@@ -109,6 +109,7 @@ def check_uat_mapping() -> None:
             assert (ROOT / test_path).is_file(), test_path
     evidence_files = {p.name for p in (ROOT / "acceptance" / "evidence").iterdir()}
     assert evidence_files == {".gitkeep"} | passed, evidence_files
+    assert len(passed) == 26, len(passed)
 
 
 def check_rule_goldens_and_secret_hygiene() -> None:

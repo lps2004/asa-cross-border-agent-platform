@@ -6,6 +6,12 @@ from tests.conftest import connect_root
 from tests.m2_support import clean_intel_m2
 
 M3_INTEL_TABLES = (
+    "memory_items",
+    "skill_registry",
+    "mcp_endpoints",
+    "effect_records",
+    "proposals",
+    "alerts",
     "report_claims",
     "analysis_reports",
     "query_audits",

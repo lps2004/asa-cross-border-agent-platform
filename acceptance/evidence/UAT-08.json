@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-08",
+  "status": "PASSED",
+  "requirement": "HUB-011—014",
+  "scenario": "用户只看店铺 A 时，问题诱导、文档注入和向量检索均不能返回店铺 B 证据",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_08_shop_scope_isolation.py",
+  "test_file": "tests/security/test_uat_08_shop_scope_isolation.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 0.65s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M6-T9 executed locally against canonical test fixtures; real pytest run."
+}

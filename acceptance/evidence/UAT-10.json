@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-10",
+  "status": "PASSED",
+  "requirement": "HUB-015",
+  "scenario": "模型超时保留指标和限制，显示 DEGRADED，分类未知的反馈不能冒充已分类",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/integration/test_uat_10_model_timeout_degraded.py",
+  "test_file": "tests/integration/test_uat_10_model_timeout_degraded.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 7.98s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M6-T9 executed locally against canonical test fixtures; real pytest run."
+}

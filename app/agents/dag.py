@@ -30,6 +30,10 @@ ANALYSIS_BUDGET = {
 }
 SCENE_ACTIVE_ROLES: dict[str, tuple[str, ...]] = {
     "REPLENISHMENT": ("A01", "A02", "A03", "A07", "A08"),
+    "FULFILLMENT": ("A01", "A02", "A04", "A07", "A08"),
+    "VOC": ("A01", "A02", "A05", "A07", "A08"),
+    "CONTRIBUTION": ("A01", "A02", "A06", "A07", "A08"),
+    "JOINT": ("A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08"),
     "KNOWLEDGE": ("A01", "A02", "A07", "A08"),
 }
 
@@ -132,8 +136,9 @@ def validate_dag(dag: Any) -> dict[str, Any]:
     pending = [r for r, n in by_role.items() if n["status"] == "PENDING"]
     if not {"A01", "A07", "A08"}.issubset(set(pending)):
         raise AppError(ErrorCode.PLAN_INVALID, "A01/A07/A08 must be active")
-    if sum(1 for r in pending if r in DOMAIN_ROLES) > ANALYSIS_BUDGET["max_parallel_domains"]:
-        raise AppError(ErrorCode.PLAN_INVALID, "more than 2 active domain roles")
+    max_domains = 4 if scene == "JOINT" else ANALYSIS_BUDGET["max_parallel_domains"]
+    if sum(1 for r in pending if r in DOMAIN_ROLES) > max_domains:
+        raise AppError(ErrorCode.PLAN_INVALID, "more than 2 active domain roles" if scene != "JOINT" else "more than 4 active domain roles")
     planned_active = set(SCENE_ACTIVE_ROLES[scene])
     if set(pending) != planned_active:
         raise AppError(ErrorCode.PLAN_INVALID, "active roles do not match scene")

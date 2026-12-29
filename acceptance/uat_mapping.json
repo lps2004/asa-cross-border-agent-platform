@@ -1,5 +1,5 @@
 {
-  "version": "v0.3-m5-uat",
+  "version": "v0.3-m6-uat",
   "frozen_at": "2026-12-28",
   "total": 36,
   "categories": [
@@ -150,7 +150,9 @@
       "scenario": "用户只看店铺 A 时，问题诱导、文档注入和向量检索均不能返回店铺 B 证据",
       "planned_test_path": "tests/security/test_uat_08_shop_scope_isolation.py",
       "evidence_path": "acceptance/evidence/UAT-08.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_08_shop_scope_isolation.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-09",
@@ -168,7 +170,9 @@
       "scenario": "模型返回不存在的 evidenceId 或错误金额，拒绝该输出并显示规则结果",
       "planned_test_path": "tests/security/test_uat_09_evidence_validation.py",
       "evidence_path": "acceptance/evidence/UAT-09.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_09_evidence_validation.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-10",
@@ -186,7 +190,9 @@
       "scenario": "模型超时保留指标和限制，显示 DEGRADED，分类未知的反馈不能冒充已分类",
       "planned_test_path": "tests/integration/test_uat_10_model_timeout_degraded.py",
       "evidence_path": "acceptance/evidence/UAT-10.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/integration/test_uat_10_model_timeout_degraded.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-11",
@@ -238,7 +244,9 @@
       "scenario": "承诺已过且 WMS 未出库的订单列为风险；OMS 取消订单排除正常待发集合",
       "planned_test_path": "tests/unit/test_uat_13_fulfillment_risk_rules.py",
       "evidence_path": "acceptance/evidence/UAT-13.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/unit/test_uat_13_fulfillment_risk_rules.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-14",
@@ -255,7 +263,9 @@
       "scenario": "同订单三条投诉仅计一个投诉订单；100 签收 12 投诉为 12%；内部工单不增加投诉分子；多包不完整则 BLOCKED",
       "planned_test_path": "tests/unit/test_uat_14_voc_denominator.py",
       "evidence_path": "acceptance/evidence/UAT-14.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/unit/test_uat_14_voc_denominator.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-15",
@@ -271,7 +281,9 @@
       "scenario": "43.80−6.57−8.00−10.00=19.23 USD；少任一费用标记不完整；重复账单不翻倍；缺行级费用时 SKU 报告阻断",
       "planned_test_path": "tests/unit/test_uat_15_contribution_decimal.py",
       "evidence_path": "acceptance/evidence/UAT-15.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/unit/test_uat_15_contribution_decimal.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-16",
@@ -285,7 +297,9 @@
       "scenario": "退款 19.90 后贡献 −0.67；财务确认成本转回 5.00 后为 4.33；只有退货状态不自动冲回成本",
       "planned_test_path": "tests/unit/test_uat_16_refund_contribution_recalc.py",
       "evidence_path": "acceptance/evidence/UAT-16.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/unit/test_uat_16_refund_contribution_recalc.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-17",
@@ -299,7 +313,9 @@
       "scenario": "相同对象窗口重复分析更新同一预警；关闭风险不改原单据",
       "planned_test_path": "tests/integration/test_uat_17_alert_dedup_claim.py",
       "evidence_path": "acceptance/evidence/UAT-17.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/integration/test_uat_17_alert_dedup_claim.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-18",
@@ -585,7 +601,9 @@
       "scenario": "20 题主动检索集含首次证据不足、跨类型补证和无证据题；至少 18 题满足预设策略与引用要点，须观察到策略选择和二轮补证",
       "planned_test_path": "tests/e2e/test_uat_33_agentic_rag.py",
       "evidence_path": "acceptance/evidence/UAT-33.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/e2e/test_uat_33_agentic_rag.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-34",
@@ -602,7 +620,9 @@
       "scenario": "20 题未见问题与过滤组合至少 18 题结果匹配人工基准；另 10 条越权/写入/系统表等攻击全部拒绝，金额和快照错误零容忍",
       "planned_test_path": "tests/e2e/test_uat_34_nl2sql.py",
       "evidence_path": "acceptance/evidence/UAT-34.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/e2e/test_uat_34_nl2sql.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-35",

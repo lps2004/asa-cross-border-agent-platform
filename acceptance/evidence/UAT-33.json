@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-33",
+  "status": "PASSED",
+  "requirement": "HUB-041",
+  "scenario": "20 题主动检索集含首次证据不足、跨类型补证和无证据题；至少 18 题满足预设策略与引用要点，须观察到策略选择和二轮补证",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/e2e/test_uat_33_agentic_rag.py",
+  "test_file": "tests/e2e/test_uat_33_agentic_rag.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "2 passed in 1.93s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M6-T9 executed locally against canonical test fixtures; 20/20 proactive cases matched plus scoped cache/budget non-cache check."
+}

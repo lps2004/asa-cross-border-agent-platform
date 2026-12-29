@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-13",
+  "status": "PASSED",
+  "requirement": "HUB-017",
+  "scenario": "承诺已过且 WMS 未出库的订单列为风险；OMS 取消订单排除正常待发集合",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/unit/test_uat_13_fulfillment_risk_rules.py",
+  "test_file": "tests/unit/test_uat_13_fulfillment_risk_rules.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "2 passed in 0.05s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M6-T9 executed locally against canonical test fixtures; real pytest run."
+}
