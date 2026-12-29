@@ -2,6 +2,7 @@
 """M7 Runtime API application factory (`:8030` in local development)."""
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -69,7 +70,8 @@ def create_app(
                     cur.fetchone()
             finally:
                 ctrl.close()
-            return {"status": "ready", "database": "ok", "reports": "readable"}
+            model_mode = (os.environ.get("ASA_MODEL_MODE") or "rule").strip().lower()
+            return {"status": "ready", "database": "ok", "reports": "readable", "model_mode": model_mode}
         except Exception:  # noqa: BLE001
             return envelope(
                 "SERVICE_UNAVAILABLE", "runtime dependencies are not ready",

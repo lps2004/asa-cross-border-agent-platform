@@ -36,6 +36,7 @@ export default function ApprovalsPage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const canManaged = identity.roles.includes("MANAGER") || identity.roles.includes("ADMIN");
+  const canExecuteRole = identity.roles.includes("EXECUTOR") || identity.roles.includes("ADMIN");
   const [scope, setScope] = useState<"managed" | "mine">(canManaged ? "managed" : "mine");
   const [selected, setSelected] = useState<WorkbenchApproval | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -142,6 +143,7 @@ export default function ApprovalsPage() {
       render: (_: unknown, r: WorkbenchApproval) => {
         const approvedExpired = r.expires_at ? new Date(r.expires_at).getTime() < Date.now() : false;
         const canApply = r.status === "APPROVED" && !approvedExpired;
+        const canTrigger = canApply && (canExecuteRole || r.user_id === identity.user_id);
         return (
           <Space size={4} wrap>
             <Button size="small" type="primary" disabled={r.status !== "PENDING"} onClick={() => { setSelected(r); setDrawerOpen(true); }}>
@@ -150,9 +152,9 @@ export default function ApprovalsPage() {
             <Button
               size="small"
               icon={<PlayCircleOutlined />}
-              disabled={!canApply}
+              disabled={!canTrigger}
               loading={apply.isPending}
-              title={!canApply ? "仅已批准且未过期的 gate 可触发执行" : "触发受控执行"}
+              title={!canApply ? "仅已批准且未过期的 gate 可触发执行" : !canTrigger ? "仅申请人或 EXECUTOR / ADMIN 可触发执行" : "触发受控执行"}
               onClick={() => confirmApply(r.change_id, r.action)}
             >
               触发执行
@@ -281,6 +283,9 @@ export default function ApprovalsPage() {
               <div className="stack">
                 {receipts.isError && <Alert type="error" showIcon message={formatError(receipts.error)} />}
                 <Card size="small" title="执行回执">
+                  <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+                    回执与核对记录按当前登录用户发起的变更范围过滤；跨用户审批的变更，请切换到「按变更 ID 查询」查看执行回执、核对明细与对账摘要。
+                  </Typography.Paragraph>
                   <Table
                     rowKey="change_id"
                     size="small"
@@ -320,7 +325,7 @@ export default function ApprovalsPage() {
               <div className="stack">
                 <Card size="small" title="变更状态查询（跨用户操作入口）">
                   <Typography.Paragraph type="secondary">
-                    队列按用户范围过滤；EXECUTOR / MANAGER / AUDITOR / ADMIN 可凭变更 ID 查询并操作经授权的变更（服务端校验角色与租户）。
+                    队列按用户范围过滤；EXECUTOR / MANAGER / AUDITOR / ADMIN 可凭变更 ID 查询（服务端校验角色与租户）；仅申请人或 EXECUTOR / ADMIN 可触发执行。
                   </Typography.Paragraph>
                   <Space wrap>
                     <Input
@@ -345,7 +350,10 @@ export default function ApprovalsPage() {
                         <Button size="small" type="primary" loading={verify.isPending} onClick={() => verify.mutate(String(changeLookup.data.change_id))}>回读核对</Button>
                         <Button
                           size="small" icon={<PlayCircleOutlined />} loading={apply.isPending}
-                          disabled={String(changeLookup.data.status) !== "APPROVED"}
+                          disabled={
+                            String(changeLookup.data.status) !== "APPROVED"
+                            || !(canExecuteRole || String(changeLookup.data.user_id ?? "") === identity.user_id)
+                          }
                           onClick={() => confirmApply(String(changeLookup.data.change_id), String(changeLookup.data.action))}
                         >触发执行</Button>
                       </Space>

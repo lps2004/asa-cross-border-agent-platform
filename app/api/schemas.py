@@ -21,6 +21,7 @@ class ReadyResponse(BaseModel):
     status: str
     database: str
     reports: str
+    model_mode: str | None = None
 
 
 class WorkbenchListResponse(BaseModel):

@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Col, Form, Input, Radio, Row, Select, Space, Table, Tag, Typography } from "antd";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
-import { api, fmtTime, formatError, loadIdentity } from "../api/client";
+import { api, checkReady, fmtTime, formatError, loadIdentity } from "../api/client";
 import type { AnalysisTask } from "../api/types";
 
 const SCENES = [
@@ -32,6 +32,18 @@ export default function AnalysisPage() {
   const [form] = Form.useForm();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<{ analysis_id: string; run_id: string } | null>(null);
+
+  const ready = useQuery({
+    queryKey: ["ready", identity.tenant_id, identity.user_id, identity.env_id],
+    queryFn: () => checkReady(identity),
+    retry: false,
+  });
+  const runtimeMode = ready.data?.model_mode;
+  useEffect(() => {
+    if (runtimeMode && ["rule", "scripted"].includes(runtimeMode)) {
+      form.setFieldValue("mode", runtimeMode);
+    }
+  }, [runtimeMode, form]);
 
   const list = useQuery({
     queryKey: ["analyses", identity.tenant_id, identity.env_id, identity.user_id],
@@ -105,6 +117,12 @@ export default function AnalysisPage() {
                 mode: "rule",
               }}
               onFinish={onFinish}
+              onKeyDown={(event) => {
+                const target = event.target as HTMLElement;
+                if (event.key === "Enter" && target.closest(".ant-select")) {
+                  event.preventDefault();
+                }
+              }}
             >
               <Form.Item name="question" label="经营问题" rules={[{ required: true, message: "请输入问题" }]}>
                 <Input.TextArea rows={3} placeholder="例如：WH-US-01 本周哪些 SKU 需要补货？考虑预算与运输约束。" maxLength={1000} showCount />
@@ -124,10 +142,14 @@ export default function AnalysisPage() {
               <Form.Item name="sku_ids" label="SKU（可留空自动选范围）" extra="输入 SKU 回车添加，例如 SKU-1001">
                 <Select mode="tags" tokenSeparators={[",", " "]} placeholder="SKU-1001" open={false} />
               </Form.Item>
-              <Form.Item name="mode" label="执行模式">
+              <Form.Item
+                name="mode"
+                label="执行模式"
+                extra={`执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致（当前：${runtimeMode ?? "探测中"}）；切换需以 ASA_MODEL_MODE=rule 或 scripted 重启 Runtime。`}
+              >
                 <Radio.Group>
-                  <Radio.Button value="rule">rule（纯规则）</Radio.Button>
-                  <Radio.Button value="scripted">scripted（脚本模型）</Radio.Button>
+                  <Radio.Button value="rule" disabled={Boolean(runtimeMode) && runtimeMode !== "rule"}>rule（纯规则）</Radio.Button>
+                  <Radio.Button value="scripted" disabled={Boolean(runtimeMode) && runtimeMode !== "scripted"}>scripted（脚本模型）</Radio.Button>
                 </Radio.Group>
               </Form.Item>
               <Form.Item name="knowledge_query" label="知识检索词（仅 KNOWLEDGE 场景可选）">

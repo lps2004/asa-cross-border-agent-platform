@@ -1065,6 +1065,7 @@ class ExecutionService:
             "change_id": row["change_id"],
             "session_id": row["session_id"],
             "run_id": row["run_id"],
+            "user_id": row["user_id"],
             "action": row["action"],
             "domain": row["domain"],
             "write_actions": WRITE_ACTIONS[row["action"]],

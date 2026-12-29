@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { App, Button, Descriptions, Drawer, Input, Radio, Space, Tag, Typography } from "antd";
+import { App, Button, Descriptions, Drawer, Radio, Space, Tag, Typography } from "antd";
 import type { WorkbenchApproval } from "../api/types";
 import { api, fmtMoney, fmtTime, formatError, loadIdentity } from "../api/client";
 
@@ -14,13 +14,11 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
   const { message, modal } = App.useApp();
   const identity = loadIdentity();
   const [decision, setDecision] = useState<"approve" | "reject">("approve");
-  const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (open) {
       setDecision("approve");
-      setNote("");
     }
   }, [open, approval?.gate_id]);
 
@@ -48,7 +46,9 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
           const result = await api.decideGate(approval.gate_id, {
             decision,
             consumer_generation: approval.consumer_generation,
-            decision_json: note.trim() ? { note: note.trim(), decided_via_ui: true } : null,
+            // 服务端硬约束：replenishment 批准只接受 null（默认批准全部 staged SKU）
+            // 或严格的 {approved_sku_ids:[...]}；拒绝也不接受 decision_json。
+            decision_json: null,
           });
           message.success(`审批已提交：${String(result.gate_status ?? decision)}`);
           onDone();
@@ -91,7 +91,7 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
       )}
       {!isManager && (
         <Typography.Paragraph type="secondary" className="mb-12">
-          当前身份角色为 {identity?.roles.join(" / ")}；仅 MANAGER 或该变更所有者可提交审批，实际权限由服务端校验。
+          当前身份角色为 {identity?.roles.join(" / ")}；仅 MANAGER 可提交审批且不得审批自己发起的变更，实际权限由服务端校验。
         </Typography.Paragraph>
       )}
       {!pending && (
@@ -107,8 +107,12 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
           </Radio.Group>
         </div>
         <div>
-          <div className="section-label">审批意见（可选，写入 decision_json）</div>
-          <Input.TextArea rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} showCount placeholder="例如：已核对库存与预算，同意补货。" />
+          <div className="section-label">审批范围说明</div>
+          <Typography.Paragraph type="secondary" className="mb-0">
+            {approval.action === "replenishment"
+              ? "replenishment 同意时默认批准全部 staged SKU（服务端决策 JSON 仅接受 approved_sku_ids，留空即全量批准）；如需部分批准，请通过 API 显式传入 approved_sku_ids。拒绝不接受 decision_json。"
+              : "该动作不支持附加 decision_json；审批意见不随决策落库。"}
+          </Typography.Paragraph>
         </div>
         <Button
           type="primary"

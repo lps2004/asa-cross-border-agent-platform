@@ -64,3 +64,17 @@
 - **验收矩阵与证据**：`acceptance/uat_mapping.json`（`v0.3-m9-uat`，36/36 PASSED）、`acceptance/hub_mapping.json`（44 HUB）、`acceptance/evidence/UAT-26.json`、`UAT-28.json`、`UAT-29.json`、`acceptance/m9_acceptance.md`。
 - **计划与文档**：`docs/plans/2026-12-29-m9-full-acceptance-delivery.md`、`docs/12_演示脚本.md`、`docs/13_面试材料.md`、README 与 docs/03/04/05/06/07/08/10 同步、`.gitignore` M9 报告白名单。
 - **最终提交**：单个 M9 提交 `feat(m9): full acceptance, backup restore drill, verify_all and delivery docs`；`.env`、`data/backups/`、`*.sql.gz`、`web/node_modules`、`web/dist`、SQLite/Neo4j 运行数据与任何真实 key 均不入库。
+
+## 6. M9 提交后真机走查修复记录（同口径补充）
+
+在 M9 提交 `45b8d2e` 之后，按 `docs/11_工作台手工验收清单.md` 用真实 Runtime `:8030` + 构建产物 + 浏览器逐页走查，修复并复验以下问题：
+
+1. **顶部“API 未就绪”**：Vite/代理补 `/ready`、`/health` 转发；`/ready` 增加 `model_mode`（`rule`/`scripted`），页面顶部与经营问答页模式提示据此渲染。
+2. **数据健康新鲜度误报**：对未登记覆盖度的域显示“未登记”中性标签（不再显示“过期”红色），覆盖率表“新鲜”列显示 `—`。
+3. **scripted 模式与表单交互**：经营问答页 mode 按 `/ready.model_mode` 自动选中并禁用不匹配选项；SKU 输入框回车不再误提交；实测 rule/scripted 切换均能提交完成（`mode=scripted` 分析 `ANL-87149e886cb1483c4cef`）。
+4. **M7 评测看板指标缺失**：`/api/v1/evaluations/dashboard` 的 `m7` 补全 `overall/total_cases/executed/passed/failed/pass_rate/faults_*/hard_gates*/by_mode`，看板 M7 卡片展示 PASS/20-20/6-6/0 失败/硬门槛全 0。
+5. **审批/执行契约与角色 UI**：审批抽屉移除 note 输入并固定 `decision_json: null`，明确 replenishment 默认全量批准、部分批准走 API、拒绝不接受 decision_json；`ApprovalsPage` 仅允许申请人或 EXECUTOR/ADMIN 触发执行，并在“回执与核对”页补充跨用户查询提示；`get_change_status` 返回 `user_id` 修复查询申请人显示。
+6. **dev 演示数据缺口**：新增 `scripts/seed_demo_workflow.py`（仅写 dev 库、通过真实 service 幂等生成候选方案 v1→v2、OPEN/CLAIMED/CLOSED 预警、`PENDING_DATA`/`OBSERVED` 效果记录与 U-2001 的 PENDING R2 补货 gate），复跑验证幂等（已决策 gate 重跑仅新建 1 条 PENDING gate）。
+7. **文档同步**：`docs/11`、`docs/12` 补齐 demo seed、`/ready.model_mode` 与 `ASA_MODEL_MODE=scripted` 重启说明、审批默认全量批准与对账计数口径。
+
+**本轮回归**：`tests/contract/test_m7_api_contract.py`、`tests/contract/test_m7_workbench_contract.py`、`tests/integration/test_m7_analysis_api.py`、`tests/e2e/test_m7_analysis_to_execution.py` 共 6 passed；`pnpm build` 成功；`check_docs_consistency.py`、`check_acceptance.py` 均 OK；最终 `pwsh -NoProfile -File scripts\verify_all.ps1` 8 步全过，退出码 0，全量 pytest **409 passed**（3 warnings），末行 `M9 GATE OK`。**诚实边界**：浏览器走查使用无头内置浏览器 + 生产构建静态代理（Vite 开发服务器后台任务在本机被系统终止），不宣称 Playwright 自动化；无新增迁移/权限码，数据库结构指纹不变（88 表 / 1 视图 / 29 触发器）。

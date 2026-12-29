@@ -71,15 +71,18 @@ export default function QualityPage() {
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无新鲜度报告" />
                 ) : (
                   <div>
-                    {Object.entries(data.freshness).map(([domain, f]) => (
-                      <div key={domain} className="metric-row">
-                        <Space size={6}>
-                          <Tag color={f.fresh ? "green" : f.fresh === false ? "red" : "default"}>{f.fresh ? "新鲜" : f.fresh === false ? "过期" : "未知"}</Tag>
-                          <strong>{domain}</strong>
-                        </Space>
-                        <span className="mono">源更新 {fmtTime(f.last_source_updated_at)} · 观测 {fmtTime(f.last_observed_at)}</span>
-                      </div>
-                    ))}
+                    {Object.entries(data.freshness).map(([domain, f]) => {
+                      const unregistered = coverage[domain]?.expected_count === 0;
+                      return (
+                        <div key={domain} className="metric-row">
+                          <Space size={6}>
+                            <Tag color={unregistered ? "default" : f.fresh ? "green" : f.fresh === false ? "red" : "default"}>{unregistered ? "未登记" : f.fresh ? "新鲜" : f.fresh === false ? "过期" : "未知"}</Tag>
+                            <strong>{domain}</strong>
+                          </Space>
+                          <span className="mono">源更新 {fmtTime(f.last_source_updated_at)} · 观测 {fmtTime(f.last_observed_at)}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </Card>
@@ -111,7 +114,7 @@ export default function QualityPage() {
                   },
                   { title: "缺失 ID", width: 260, render: (_: unknown, r: CoverageRow) => r.missing_ids?.length ? <span className="mono break">{r.missing_ids.join(", ")}</span> : <span className="muted">无</span> },
                   { title: "过期 ID", width: 260, render: (_: unknown, r: CoverageRow) => r.stale_ids?.length ? <span className="mono break">{r.stale_ids.join(", ")}</span> : <span className="muted">无</span> },
-                  { title: "新鲜", width: 80, render: (_: unknown, r: CoverageRow) => <Tag color={r.fresh ? "green" : "red"}>{r.fresh ? "是" : "否"}</Tag> },
+                  { title: "新鲜", width: 80, render: (_: unknown, r: CoverageRow) => r.expected_count === 0 ? <Tag>—</Tag> : <Tag color={r.fresh ? "green" : "red"}>{r.fresh ? "是" : "否"}</Tag> },
                   { title: "最近源更新", dataIndex: "last_source_updated_at", width: 165, render: (v: string | null) => <span className="mono">{v ? fmtTime(v) : "—"}</span> },
                   { title: "最近观测", dataIndex: "last_observed_at", width: 165, render: (v: string | null) => <span className="mono">{v ? fmtTime(v) : "—"}</span> },
                 ]}

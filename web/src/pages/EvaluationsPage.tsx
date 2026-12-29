@@ -132,13 +132,35 @@ export default function EvaluationsPage() {
 
           <Row gutter={16}>
             <Col xs={24} lg={12}>
-              <Card size="small" title="M7 多 Agent 评测报告">
+              <Card size="small" title="M7 多 Agent 评测报告"
+                extra={data.m7.overall ? <Tag color={statusColor(data.m7.overall)}>{data.m7.overall}</Tag> : undefined}
+              >
                 <Descriptions size="small" column={1}>
                   <Descriptions.Item label="报告文件"><span className="mono">{data.m7.file}</span></Descriptions.Item>
                   <Descriptions.Item label="状态">
                     {data.m7.status === "AVAILABLE" ? <Tag color="green">AVAILABLE</Tag> : data.m7.status === "MISSING" ? <Tag color="orange">MISSING（尚未生成，不伪报）</Tag> : <Tag color="default">{data.m7.status}</Tag>}
                   </Descriptions.Item>
+                  {data.m7.status === "AVAILABLE" && (
+                    <>
+                      <Descriptions.Item label="JOINT 案例（rule / scripted）">
+                        <strong>{data.m7.passed ?? "—"} / {data.m7.executed ?? "—"}</strong>
+                        {data.m7.by_mode && (
+                          <span className="mono">（rule {String(data.m7.by_mode.rule?.passed ?? "—")}/{String(data.m7.by_mode.rule?.executed ?? "—")} · scripted {String(data.m7.by_mode.scripted?.passed ?? "—")}/{String(data.m7.by_mode.scripted?.executed ?? "—")}）</span>
+                        )}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="故障场景">{emptyDash(data.m7.faults_passed)} / {emptyDash(data.m7.faults_total)}</Descriptions.Item>
+                      <Descriptions.Item label="失败数">{emptyDash(data.m7.failed)}</Descriptions.Item>
+                      <Descriptions.Item label="硬门槛全部为 0">
+                        {data.m7.hard_gates_ok === true ? <Tag color="green">是</Tag> : data.m7.hard_gates_ok === false ? <Tag color="red">否</Tag> : <Tag>—</Tag>}
+                      </Descriptions.Item>
+                    </>
+                  )}
                 </Descriptions>
+                {data.m7.status === "AVAILABLE" && data.m7.hard_gates && Object.keys(data.m7.hard_gates).length > 0 && (
+                  <Space size={6} wrap className="mt-8">
+                    {Object.entries(data.m7.hard_gates).map(([k, v]) => <Tag key={k} color={Number(v) > 0 ? "red" : "green"}>{k}: {String(v)}</Tag>)}
+                  </Space>
+                )}
                 {data.m7.status !== "AVAILABLE" && (
                   <Alert type="warning" showIcon className="mt-16" message="M7 报告尚未生成" description="由 M7-T10 评测运行器产出后，本卡片会只读显示新报告状态；当前不填充任何虚构指标。" />
                 )}

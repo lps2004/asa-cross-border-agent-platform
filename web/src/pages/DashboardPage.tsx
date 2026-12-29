@@ -120,9 +120,15 @@ export default function DashboardPage() {
               <Space direction="vertical" className="full-width">
                 <Alert type={quality.data.blocked ? "error" : "success"} showIcon message={quality.data.blocked ? `存在 ${blocking} 个阻断项` : "无阻断项"} description={quality.data.latest_snapshot ? `最新快照 v${quality.data.latest_snapshot.version} · ${quality.data.latest_snapshot.snapshot_id} · ${quality.data.latest_snapshot.status}` : "暂无分析快照"} />
                 <div className="gap-8">
-                  {Object.entries(quality.data.freshness).slice(0, 8).map(([domain, f]) => (
-                    <Tag key={domain} color={f.fresh ? "green" : f.fresh === false ? "red" : "default"}>{domain}: {f.fresh ? "新鲜" : f.fresh === false ? "过期" : "未知"}</Tag>
-                  ))}
+                  {Object.entries(quality.data.freshness).slice(0, 8).map(([domain, f]) => {
+                    const coverage = quality.data.coverage as Record<string, { expected_count?: number }> | undefined;
+                    const unregistered = coverage?.[domain]?.expected_count === 0;
+                    return (
+                      <Tag key={domain} color={unregistered ? "default" : f.fresh ? "green" : f.fresh === false ? "red" : "default"}>
+                        {domain}: {unregistered ? "未登记" : f.fresh ? "新鲜" : f.fresh === false ? "过期" : "未知"}
+                      </Tag>
+                    );
+                  })}
                 </div>
                 <Typography.Text type="secondary">最近导入任务 {quality.data.import_jobs.length} 条；覆盖率详情见数据健康页。</Typography.Text>
               </Space>

@@ -81,6 +81,30 @@ def _analysis_summary(name: str) -> dict[str, Any]:
     }
 
 
+def _m7_summary(name: str) -> dict[str, Any]:
+    data, state = _load(name)
+    if data is None:
+        return {"file": name, "status": state}
+    summary = data.get("summary") or {}
+    gate = data.get("gate") or {}
+    hard = summary.get("hard_gates") or {}
+    hard_ok = all(int(v or 0) == 0 for v in hard.values()) if hard else None
+    return {
+        "file": name, "status": state,
+        "overall": gate.get("overall"),
+        "total_cases": summary.get("total_cases"),
+        "executed": summary.get("executed"),
+        "passed": summary.get("passed"),
+        "failed": summary.get("failed"),
+        "pass_rate": summary.get("pass_rate"),
+        "faults_total": summary.get("faults_total"),
+        "faults_passed": summary.get("faults_passed"),
+        "hard_gates": hard,
+        "hard_gates_ok": hard_ok,
+        "by_mode": summary.get("by_mode") or {},
+    }
+
+
 @router.get("/evaluations/dashboard")
 def evaluations_dashboard(ctx: AuthContext = Depends(require_auth)) -> dict[str, Any]:
     del ctx
@@ -96,8 +120,5 @@ def evaluations_dashboard(ctx: AuthContext = Depends(require_auth)) -> dict[str,
             "rule": _analysis_summary("analysis_rule_v1.json"),
             "scripted": _analysis_summary("analysis_scripted_v1.json"),
         },
-        "m7": {
-            "file": "m7_multiagent_v1.json",
-            "status": "AVAILABLE" if (REPORTS_DIR / "m7_multiagent_v1.json").is_file() else "MISSING",
-        },
+        "m7": _m7_summary("m7_multiagent_v1.json"),
     }

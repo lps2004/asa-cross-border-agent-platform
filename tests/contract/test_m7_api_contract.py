@@ -2,6 +2,8 @@
 """M7-T4 contract tests: health/ready, workbench envelopes and error envelope."""
 from __future__ import annotations
 
+import os
+
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
@@ -18,6 +20,7 @@ def test_health_ready_and_workbench_read_endpoints(topology, m4_env):
     assert client.get("/health").json() == {"status": "ok"}
     ready = client.get("/ready")
     assert ready.status_code == 200 and ready.json()["status"] == "ready"
+    assert ready.json()["model_mode"] == (os.environ.get("ASA_MODEL_MODE") or "rule").strip().lower()
 
     overview = client.get("/api/v1/workbench/overview", headers=HEADERS)
     assert overview.status_code == 200

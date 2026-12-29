@@ -93,10 +93,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, identity
   return (await response.json()) as T;
 }
 
-export async function checkReady(identity: Identity): Promise<{ status: string; checks?: Record<string, unknown> }> {
+export async function checkReady(identity: Identity): Promise<{ status: string; checks?: Record<string, unknown>; model_mode?: string }> {
   const response = await fetch("/ready", { headers: authHeaders(identity) });
   if (!response.ok) throw new ApiError(response.status, "NOT_READY", `服务未就绪（${response.status}）`);
-  return (await response.json()) as { status: string; checks?: Record<string, unknown> };
+  return (await response.json()) as { status: string; checks?: Record<string, unknown>; model_mode?: string };
 }
 
 export const api = {

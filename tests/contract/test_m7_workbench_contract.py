@@ -45,5 +45,12 @@ def test_decisions_governance_and_evaluations_contract(topology, m3_db, m4_env):
         assert an["honest_score"] == "18/85"
     assert data["execution"]["live"]["status"] == "BLOCKED"
     assert data["execution"]["live"]["mode"] == "live"
+    m7 = data["m7"]
+    assert m7["status"] == "AVAILABLE" and m7["overall"] == "PASS"
+    assert m7["passed"] == 20 and m7["executed"] == 20 and m7["failed"] == 0
+    assert m7["faults_passed"] == 6 and m7["faults_total"] == 6
+    assert m7["hard_gates_ok"] is True
+    assert all(v == 0 for v in m7["hard_gates"].values())
+    assert m7["by_mode"]["rule"]["passed"] == 10 and m7["by_mode"]["scripted"]["passed"] == 10
     after = {name: (reports_dir / name).read_bytes() for name in tracked}
     assert before == after

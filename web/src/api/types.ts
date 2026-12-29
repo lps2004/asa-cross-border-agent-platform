@@ -350,5 +350,19 @@ export interface EvaluationDashboard {
   read_only: boolean;
   execution: { rule: EvalExecutionSummary; scripted: EvalExecutionSummary; live: EvalExecutionSummary };
   analysis: { rule: EvalAnalysisSummary; scripted: EvalAnalysisSummary };
-  m7: { file: string; status: string };
+  m7: {
+    file: string;
+    status: string;
+    overall?: string | null;
+    total_cases?: number | null;
+    executed?: number | null;
+    passed?: number | null;
+    failed?: number | null;
+    pass_rate?: number | null;
+    faults_total?: number | null;
+    faults_passed?: number | null;
+    hard_gates?: Record<string, number>;
+    hard_gates_ok?: boolean | null;
+    by_mode?: Record<string, Record<string, unknown>>;
+  };
 }
