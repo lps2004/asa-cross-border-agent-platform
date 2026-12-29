@@ -26,7 +26,17 @@ class RunBudget:
         self._start = clock()
         self._tool_calls = 0
         self._model_calls = 0
+        self._cancelled = False
         self._lock = threading.Lock()
+
+    @property
+    def cancelled(self) -> bool:
+        with self._lock:
+            return self._cancelled
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._cancelled = True
 
     def elapsed_s(self) -> float:
         return max(0.0, self._clock() - self._start)
@@ -37,6 +47,8 @@ class RunBudget:
 
     def reserve_tool_call(self) -> int:
         with self._lock:
+            if self._cancelled:
+                raise AppError(ErrorCode.BUDGET_EXHAUSTED, "run budget cancelled")
             self._check_elapsed()
             if self._tool_calls >= self.max_tool_calls:
                 raise AppError(ErrorCode.BUDGET_EXHAUSTED, "tool call budget exhausted")
@@ -45,13 +57,15 @@ class RunBudget:
 
     def reserve_model_call(self) -> int:
         with self._lock:
+            if self._cancelled:
+                raise AppError(ErrorCode.BUDGET_EXHAUSTED, "run budget cancelled")
             self._check_elapsed()
             if self._model_calls >= self.max_model_calls:
                 raise AppError(ErrorCode.BUDGET_EXHAUSTED, "model call budget exhausted")
             self._model_calls += 1
             return self._model_calls
 
-    def snapshot(self) -> dict[str, float | int]:
+    def snapshot(self) -> dict[str, float | int | bool]:
         with self._lock:
             return {
                 "tool_calls": self._tool_calls,
@@ -60,4 +74,5 @@ class RunBudget:
                 "max_model_calls": self.max_model_calls,
                 "elapsed_s": round(self.elapsed_s(), 3),
                 "timeout_s": self.timeout_s,
+                "cancelled": self._cancelled,
             }

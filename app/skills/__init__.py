@@ -2,6 +2,7 @@
 """M6 versioned skill registry."""
 from app.skills.registry import (
     BUILTIN_SKILLS,
+    authorize_skill,
     list_skills,
     load_skill,
     register_skill,
@@ -9,5 +10,6 @@ from app.skills.registry import (
 )
 
 __all__ = [
-    "BUILTIN_SKILLS", "list_skills", "load_skill", "register_skill", "sync_builtin_skills",
+    "BUILTIN_SKILLS", "authorize_skill", "list_skills", "load_skill", "register_skill",
+    "sync_builtin_skills",
 ]

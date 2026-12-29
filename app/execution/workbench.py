@@ -32,18 +32,24 @@ class WorkbenchService:
     def _iso(value: Any) -> str | None:
         return value.isoformat() if value is not None and hasattr(value, "isoformat") else value
 
-    def sessions(self, limit: int = 50) -> list[dict[str, Any]]:
+    def sessions(self, limit: int = 50, user_id: str | None = None) -> list[dict[str, Any]]:
         conn = self._connect()
         try:
             with conn.cursor() as cur:
-                cur.execute(
+                sql = (
                     "SELECT s.session_id, s.user_id, s.created_at, s.last_active_at, "
                     " (SELECT COUNT(*) FROM runs r WHERE r.session_id=s.session_id) AS run_count, "
                     " (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.session_id) AS message_count, "
                     " (SELECT COUNT(*) FROM changes c WHERE c.session_id=s.session_id) AS change_count "
-                    "FROM sessions s ORDER BY s.last_active_at DESC LIMIT %s",
-                    (int(limit),),
+                    "FROM sessions s "
                 )
+                params: list[Any] = []
+                if user_id is not None:
+                    sql += "WHERE s.user_id=%s "
+                    params.append(user_id)
+                sql += "ORDER BY s.last_active_at DESC LIMIT %s"
+                params.append(int(limit))
+                cur.execute(sql, tuple(params))
                 rows = list(cur.fetchall())
         finally:
             conn.close()
@@ -57,15 +63,21 @@ class WorkbenchService:
             for r in rows
         ]
 
-    def trajectory(self, limit: int = 100) -> list[dict[str, Any]]:
+    def trajectory(self, limit: int = 100, user_id: str | None = None) -> list[dict[str, Any]]:
         conn = self._connect()
         try:
             with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT id, run_id, session_id, seq, at, kind, payload_json FROM events "
-                    "ORDER BY id DESC LIMIT %s",
-                    (int(limit),),
+                sql = (
+                    "SELECT e.id, e.run_id, e.session_id, e.seq, e.at, e.kind, e.payload_json "
+                    "FROM events e JOIN sessions s ON s.session_id=e.session_id "
                 )
+                params: list[Any] = []
+                if user_id is not None:
+                    sql += "WHERE s.user_id=%s "
+                    params.append(user_id)
+                sql += "ORDER BY e.id DESC LIMIT %s"
+                params.append(int(limit))
+                cur.execute(sql, tuple(params))
                 rows = list(cur.fetchall())
         finally:
             conn.close()
@@ -79,20 +91,32 @@ class WorkbenchService:
             for r in rows
         ]
 
-    def approvals(self, limit: int = 100) -> list[dict[str, Any]]:
+    def approvals(self, limit: int = 100, user_id: str | None = None,
+                  user_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        if user_ids is not None and len(user_ids) == 0:
+            return []
         conn = self._connect()
         try:
             with conn.cursor() as cur:
-                cur.execute(
+                sql = (
                     "SELECT g.gate_id, g.change_id, g.kind, g.status, g.consumer_generation, "
                     " g.payload_hash, g.expires_at, g.decided_by, g.decided_at, g.decided_via, "
                     " g.decision_json, c.session_id, c.run_id, c.user_id, c.action, c.risk_tier, "
                     " c.amount_cents, c.status AS change_status, t.status AS task_status "
                     "FROM gates g JOIN changes c ON c.change_id=g.change_id "
                     "LEFT JOIN tasks t ON t.change_id=c.change_id "
-                    "ORDER BY g.created_at DESC, g.gate_id DESC LIMIT %s",
-                    (int(limit),),
                 )
+                params: list[Any] = []
+                if user_ids is not None:
+                    placeholders = ",".join(["%s"] * len(user_ids))
+                    sql += f"WHERE c.user_id IN ({placeholders}) "
+                    params.extend(user_ids)
+                elif user_id is not None:
+                    sql += "WHERE c.user_id=%s "
+                    params.append(user_id)
+                sql += "ORDER BY g.created_at DESC, g.gate_id DESC LIMIT %s"
+                params.append(int(limit))
+                cur.execute(sql, tuple(params))
                 rows = list(cur.fetchall())
         finally:
             conn.close()
@@ -111,18 +135,23 @@ class WorkbenchService:
             for r in rows
         ]
 
-    def receipts(self, limit: int = 100) -> list[dict[str, Any]]:
+    def receipts(self, limit: int = 100, user_id: str | None = None) -> list[dict[str, Any]]:
         conn = self._connect()
         try:
             with conn.cursor() as cur:
-                cur.execute(
+                sql = (
                     "SELECT e.change_id, e.execution_id, e.idempotency_key, e.state, e.verify_state, "
                     " e.attempts, e.resend_count, e.error_code, e.receipt_json, e.created_at, e.updated_at, "
                     " c.action, c.session_id, c.run_id, c.status AS change_status "
                     "FROM executions e JOIN changes c ON c.change_id=e.change_id "
-                    "ORDER BY e.created_at DESC, e.change_id DESC LIMIT %s",
-                    (int(limit),),
                 )
+                params: list[Any] = []
+                if user_id is not None:
+                    sql += "WHERE c.user_id=%s "
+                    params.append(user_id)
+                sql += "ORDER BY e.created_at DESC, e.change_id DESC LIMIT %s"
+                params.append(int(limit))
+                cur.execute(sql, tuple(params))
                 rows = list(cur.fetchall())
         finally:
             conn.close()
@@ -153,16 +182,21 @@ class WorkbenchService:
             })
         return out
 
-    def verifications(self, limit: int = 100) -> list[dict[str, Any]]:
+    def verifications(self, limit: int = 100, user_id: str | None = None) -> list[dict[str, Any]]:
         conn = self._connect()
         try:
             with conn.cursor() as cur:
-                cur.execute(
+                sql = (
                     "SELECT e.change_id, c.action, e.verify_state, e.verify_json, e.verified_at, "
                     " e.updated_at FROM executions e JOIN changes c ON c.change_id=e.change_id "
-                    "ORDER BY e.updated_at DESC, e.change_id DESC LIMIT %s",
-                    (int(limit),),
                 )
+                params: list[Any] = []
+                if user_id is not None:
+                    sql += "WHERE c.user_id=%s "
+                    params.append(user_id)
+                sql += "ORDER BY e.updated_at DESC, e.change_id DESC LIMIT %s"
+                params.append(int(limit))
+                cur.execute(sql, tuple(params))
                 rows = list(cur.fetchall())
         finally:
             conn.close()
@@ -178,14 +212,15 @@ class WorkbenchService:
     def reconcile(self, now=None) -> dict[str, Any]:
         return self.execution.reconcile(now=now)
 
-    def snapshot(self, *, limit: int = 50, include_reconcile: bool = True) -> dict[str, Any]:
+    def snapshot(self, *, limit: int = 50, include_reconcile: bool = True,
+                 user_id: str | None = None) -> dict[str, Any]:
         data = {
             "generated_at": now_db().strftime("%Y-%m-%dT%H:%M:%S"),
-            "sessions": self.sessions(limit=limit),
-            "trajectory": self.trajectory(limit=limit * 2),
-            "approvals": self.approvals(limit=limit),
-            "receipts": self.receipts(limit=limit),
-            "verifications": self.verifications(limit=limit),
+            "sessions": self.sessions(limit=limit, user_id=user_id),
+            "trajectory": self.trajectory(limit=limit * 2, user_id=user_id),
+            "approvals": self.approvals(limit=limit, user_id=user_id),
+            "receipts": self.receipts(limit=limit, user_id=user_id),
+            "verifications": self.verifications(limit=limit, user_id=user_id),
         }
         if include_reconcile:
             data["reconcile"] = self.reconcile()

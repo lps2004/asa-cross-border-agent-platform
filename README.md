@@ -6,8 +6,8 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 版本 / 状态 | **v0.3（全功能平台版）· M0–M6 已完成（M6 分析面与通用能力全量：A04/A05/A06 规则与联合分析、预警/候选方案/效果观察、Agentic RAG 全量、NL2SQL 全量、Memory/偏好、6 Skills、MCP 两端口；UAT 26 条 PASSED（M4 7 + M5 9 + M6 10），全量测试 293 passed；分析面 85 条已执行、4 项硬门槛均 0，冻结 gold 冲突失败样本如实保留 18/85；live 仍因缺 key BLOCKED）**；下一步 M7（多 Agent 并行/重规划与完整工作台 UI） |
-| 文档阶段 | 01–10 全套 v0.3；**M0–M6 已完成**；M6 新增 `app/rules/{fulfillment,voc,contribution}.py`、场景路由与联合分析、`app/decisions/{alerts,proposals}.py`、`app/execution/effects.py`、Agentic RAG 缺口补证/证据校验、NL2SQL 受控指标扩展、`app/memory`、`app/skills`、`app/mcp`、`evals/analysis_runner.py` 与 `evals/reports/analysis_{rule,scripted}_v1.*`、`scripts/verify_m6.ps1`；下一步 M7 |
+| 版本 / 状态 | **v0.3（全功能平台版）· M0–M7 已完成（M7 多 Agent 全量与工作台：JOINT 四域 ≤2 并行、共享预算、≤1 重规划、类型化协作消息、事件账本与 SSE、Runtime API `:8030`、Web 工作台 `:5173`、M7 多 Agent 评测报告 20/20 + 6/6 故障、UAT 累计 **29/36** PASSED、全量测试 **340 passed**；live 仍因缺 key BLOCKED、NL2Cypher/Neo4j 15 条留 M8）**；下一步 M8（图服务与 NL2Cypher） |
+| 文档阶段 | 01–11 全套 v0.3；**M0–M7 已完成**；M7 新增 `app/agents/{scheduler,messaging,trajectory}.py`、`app/execution/event_log.py`、`app/api/*` Runtime API、`web/` 工作台源码、`evals/m7_multiagent_runner.py` 与 `evals/reports/m7_multiagent_v1.*`、`acceptance/evidence/UAT-{30,32,36}.json`、`scripts/verify_m7.ps1`、`docs/11_工作台手工验收清单.md`；下一步 M8 |
 | 定位 | 跨境电商 B 端经营分析与受控执行平台（不是消费者商城 / 支付 / 对客客服） |
 | 存储 | MySQL 8.0（容器 `asa-mysql`，`127.0.0.1:33306`）· **4 schema**：`asa_control`（19 表）/ `asa_supply`（17 表）/ `asa_trade`（12 表 + 1 视图）/ `asa_intel`（40 表）；合计 **88 表 / 1 视图 / 29 触发器**（已实跑校验）· Neo4j 快照图投影（`17687` / `17474`）· 全文 / 可选向量检索 · 本地 SQLite 检查点 |
 | 服务与端口 | Runtime `:8030`；SupplyService `:8041`；TradeService `:8040`；Sandbox（六类连接器模拟）`:8050`；Web 工作台 `:5173` |
@@ -31,6 +31,7 @@
 | 08 | [`docs/08_学习包功能对标与吸收清单.md`](docs/08_学习包功能对标与吸收清单.md) | AS-BM-001 | 三包 P0 全部吸收（REF-01…15 + HUB 簇矩阵）；仅保留三包自身不做的边界 NO-01…08；差异化清单；三包源码使用纪律 |
 | 09 | [`docs/09_大厂架构调研与对标.md`](docs/09_大厂架构调研与对标.md) | AS-RES-001 | Orca / WorkBuddy·Octop / 飞书 aily / Qwen / Anthropic / LangGraph / OpenAI / MCP / Neo4j GraphRAG / LiteLLM 调研；架构模式对比；最新趋势落点；市面电商项目观察；完整来源 URL |
 | 10 | [`docs/10_v0.3_全功能平台重构蓝图.md`](docs/10_v0.3_全功能平台重构蓝图.md) | AS-BLUE-001 | v0.3 重构蓝图（确认依据，保留留档） |
+| 11 | [`docs/11_工作台手工验收清单.md`](docs/11_工作台手工验收清单.md) | AS-UAT-M7 | 无 Playwright 浏览器时 Web 工作台启动、fixture 身份与逐页手工验收步骤（不冒充自动化） |
 
 ---
 
@@ -83,7 +84,23 @@
 - 🟡 **M2 门禁未完全关闭（诚实记录）**：`pytest tests/unit tests/integration tests/contract` 在 M2 时点 = **133 passed**（M1 83 + M2 50；M4 后累计 188 passed）；`scripts/verify_m2.ps1` 校验测试、manifest、规则内核与种子；但 `docs/06` 的「300 条 rule 基线通过」与 `docs/05` §5/§8「补货 90 条 M2、售后 180 待 M5、300 条汇总待 M5」口径冲突，且规则基线要求的是同一 5 角色控制面 / 门禁 / 执行账本（M3/M4 才实现）。冻结数据集还存在 U-2001 仅授权 `WH-US-01` 却请求 `WH-DE-01`、两仓计划 260000 分低于 300000 预算却期望 `PLAN_EXCEEDS_BUDGET`、`SUP-S-014` 期望 `DATA_INCOMPLETE` 但 seed 448 行完整、售后订单已超窗却期望 eligible 等不一致；因此 M2 不将 300/90 条基线记为通过，UAT-07/11/12 保持 `PLANNED`（UAT-11 的 `evals` 层未执行）。详见 `docs/07` M2 实施记录。
 - ✅ **M5 数据治理全量已完成（2026-12-29）**：① 迁移 `migrations/intel/0002_m5_governance.sql` 新增 `import_jobs`（40 表 / 88 表总口径），`bootstrap_db.py --env all` 幂等应用；② 六类连接器（ERP/OMS/WMS/CRM/FINANCE/CHANNEL）全部实现读取与能力声明（`read_domains/write_actions/receipt_query/webhook/import/auth_scope`），`ConnectorService.test_connection/assert_capability` 能力门禁显式拒绝未声明的写/回执/Webhook，无回执查询能力不得声明写动作；sandbox 支持六类 fixtures、生产/禁用边界（`SANDBOX_ENABLED=0` / `ASA_ENV=production` 503）与固定故障场景；③ `ImportService` 授权文件导入（仅 `import_only`，JSONL/CSV 坏行隔离、`import_jobs` 进度/死信/幂等重试、不移动 `sync_cursors`、审计）；④ `WebhookService` HMAC-SHA256 验签、±300s 时间窗、事件去重与同事件异内容冲突隔离；⑤ 实体映射扩展至 product/shop/warehouse/order/customer 并支持映射版本/冲突检测/审计；质量中心新增覆盖率（缺失不填零）、48h 事实时间新鲜度扫描、问题解决审计与修复重放；⑥ 快照来源纳入规则/指标层版本（`supply:SP-2026-12-v1`、`aftersales:RP-2026-12-v1`、`metric_layer:v1`），支持覆盖度/新鲜度摘要与可选阻断；⑦ 治理基元 `app/governance`：`ScopeContext`/`require_scope`/`filter_by_scope`、`ScopedCache`、`ScopedJob`/`InMemoryScopedQueue`、统一审计脱敏（ToolGateway 复用）并接入 NL2SQL 与 KnowledgeService；UAT-01–06、22、24、25 共 9 条回填 PASSED，映射升 `v0.3-m5-uat`（16/36 PASSED）；全量 `pytest tests/unit tests/integration tests/contract tests/security` = **236 passed**；`scripts/verify_m5.ps1` 门禁通过。
 - ✅ **M6 分析面与通用能力全量已完成（2026-12-29）**：① M6-T1 纯规则 `app/rules/{fulfillment,voc,contribution}.py`（履约承诺超时且未出库/已取消排除、VOC 投诉订单去重/内部工单不计数/多包不完整 BLOCKED、Decimal 贡献与退款重算仅财务确认转回成本）；② 场景路由 `app/agents/scenes.py` 与 A04/A05/A06 域处理器，JOINT 五类 `PROPOSAL_BRIEF` 聚合与 A08 硬校验，不执行任何写动作；③ 预警 SHA-256 去重/认领/关闭审计、同快照候选方案比较/版本化/跨快照冲突、效果记录 PENDING_DATA→OBSERVED；④ Agentic RAG 缺口识别/二轮补证/策略/停止原因/ScopedCache 缓存与预算耗尽不缓存，证据引用/金额/分类校验失败回退规则；⑤ NL2SQL 新增 8 个受控分析指标（版本 v1）、时间范围 ≤ 快照 as_of、店铺/仓库/客户/系统表/非白名单表拒答、参数化只读与血缘；⑥ `app/memory` 任务记忆/待确认偏好/撤销/过期/scope 隔离与模型写入拒绝；⑦ 6 个版本化 Skill（manifest hash 可复算、同版本内容冲突拒绝、新版本旧版 RETIRED）与 `app/mcp` 只读两工具（`knowledge.search` 真实检索+身份/范围复核、`graph.query` 返回 `GRAPH_NOT_READY`）；⑧ 评测：`evals/run.py --suite analysis` 实跑 `analysis_rule_v1` / `analysis_scripted_v1` 各 85/85 已执行 + 15 条 NL2Cypher `NOT_EXECUTED`（M8），4 项硬门槛（跨租户/越权、RAG 无来源、NL2SQL 非法、写动作）全部 0，冻结 v2.1 合成 gold 与 canonical 实现的冲突样本如实保留（通过 18/85，不伪造 85/85）；⑨ UAT-08/09/10/13/14/15/16/17/33/34 共 10 条逐文件实跑并回填 PASSED，映射升 `v0.3-m6-uat`（累计 26/36）；全量 `pytest tests/unit tests/integration tests/contract tests/security tests/e2e` = **293 passed**；`scripts/verify_m6.ps1` 门禁。
-- **下一步**：进入 **M7**（多 Agent 并行/重规划与完整工作台 UI/SSE）；live 仍 BLOCKED（缺 `ASA_LLM_API_KEY`），NL2Cypher/Neo4j 15 条留 M8；评测引用/对账 hard gate 仍 `NOT_EXECUTED`。
+- ✅ **M7 多 Agent 全量与工作台完成（2026-12-29）**：① `app/agents/{scheduler,budget,messaging,dag,engine,trajectory}.py` 实现 JOINT 四域 ≤2 并行、线程安全共享预算与取消、≤1 重规划（`plan_version in (1,2)`、`build_replan_dag`）、类型化协作消息白名单/角色发送限制/`dedup_key` 唯一约束、按 `plan_version` 分区的协作轨迹；② `app/execution/event_log.py` 事件账本（`(run_id,seq)` 唯一、`GET_LOCK` 串行、只追加 `events` 表、脱敏、`Last-Event-ID` 对应 DB `events.id` 续传）；③ `app/api/*` Runtime API `:8030`（统一 `/api/v1`、Header 三身份认证、query/body 身份字段拒绝、环境与仓库范围校验、错误 envelope、`/health` `/ready`、分析 Worker 异步执行与陈旧任务恢复、SSE 事件流、审批 `scope=mine|managed`）；④ `web/` 工作台 `:5173`（Vite + React 18 + TS + AntD 5 + TanStack Query 5 + React Router 6；登录/fixture 身份切换、驾驶舱、经营问答提交与详情/报告引用/证据抽屉/SSE 进度/协作轨迹/预算、预警与方案、审批与执行二次确认/UNKNOWN 橙色「待确认，不是失败」、数据健康、评测看板；`pnpm build` 通过）；⑤ 评测：`evals/m7_multiagent_runner.py` 实跑 10 个 JOINT 案例 × rule/scripted = 20/20，6 类真实故障 6/6，硬门槛全 0，`evals/reports/m7_multiagent_v1.md/.json` 总体 PASS；⑥ 补齐 UAT 缺口：偏好 90 天上限/权限指纹失效/缓存撤销、Skill 越权与安装字段拒绝、工具 schema 漂移锁定校验；UAT-30/32/36 逐文件实跑并回填 PASSED（映射升 `v0.3-m7-uat`，累计 **29/36**）；全量 `pytest tests/unit tests/integration tests/contract tests/security tests/e2e` = **340 passed**；新增 `scripts/verify_m7.ps1` 与 `docs/11_工作台手工验收清单.md`。诚实边界：无新增迁移（仍 88 表 / 1 视图 / 29 触发器、asa_intel 40 表）、冻结数据集 v2.1 与 canonical seed 未改、live 仍 BLOCKED（缺 `ASA_LLM_API_KEY`）、NL2Cypher/Neo4j 15 条留 M8、无 Playwright 浏览器（不宣称 UI 自动化通过）。
+- **下一步**：进入 **M8**（Neo4j 快照图投影、NL2Cypher ≤3 跳/同快照/来源路径、A02 图补证、MCP `graph.query` 真实实现，解除分析面 15 条 `NOT_EXECUTED`）；live 仍 BLOCKED（缺 `ASA_LLM_API_KEY`）；评测引用/对账 hard gate 仍 `NOT_EXECUTED`。
+
+### Web 工作台启动方式（本地开发）
+
+```powershell
+# 终端 A：Runtime API（:8030）
+Set-Location "C:\Users\lps\Doubao\chats\2026-12-28\new-chat-2"
+D:\python3.13\python.exe -c "import uvicorn; from app.api.main import create_app; uvicorn.run(create_app(), host='127.0.0.1', port=8030)"
+
+# 终端 B：Web 工作台（:5173，Vite 代理 /api → http://127.0.0.1:8030）
+Set-Location "C:\Users\lps\Doubao\chats\2026-12-28\new-chat-2\web"
+pnpm install
+pnpm dev
+```
+
+打开 `http://127.0.0.1:5173`，按 `docs/11_工作台手工验收清单.md` 选择 fixture 身份（`U-2001` / `A-01` / `U-1005` / `U-3001` 等）逐页验收；启动前按清单执行 `bootstrap_db.py --env all`、`seed_fixtures.py --env all`、`seed_supply.py`、`seed_trade.py`、`seed_m2.py`、`seed_m3.py`。本机未安装 Playwright 浏览器，自动化验收为后端测试 + `pnpm build`，手工步骤另见清单，不冒充浏览器自动化。
 
 ---
 
@@ -115,23 +132,22 @@
 │   ├── execution/                   # ✅ M4 ExecutionService（apply/UNKNOWN/停写/恢复/verify/review/reconcile）+ WorkbenchService 读模型
 │   └── agents/                      # ✅ M3 多 Agent：dag / artifacts / model_handlers / engine（A01–A08 最小分析链）/ execution（执行域控制面）
 ├── migrations/                      # ✅ v0.3 迁移（control 0001+0002 / supply / trade / intel 0001 + 0002 import_jobs）
-├── acceptance/                      # ✅ UAT-01–36 映射（v0.3-m6-uat；26 条 PASSED + evidence/UAT-xx.json，其余 PLANNED）
-├── evals/                           # ✅ gold_schema.py / gold_schema.json / rule_golden_samples.json / execution_baseline.py / execution_scoring.py
-│   ├── run.py                       # ✅ execution rule/scripted 300 条基线 + 分析面未执行明示
-│   ├── datasets/                    # ✅ 400 条 v2.1（12 JSONL + manifest.json + README/CHANGELOG；v2.0/ 归档）
-│   └── reports/                     # 运行报告；execution_rule_v1 / execution_scripted_v1 / execution_live_v1_blocked 已纳入版本库
+├── acceptance/                      # ✅ UAT-01–36 映射（v0.3-m7-uat；29 条 PASSED + evidence/UAT-xx.json，其余 7 条 PLANNED）
+├── evals/                           # ✅ gold_schema.py / gold_schema.json / rule_golden_samples.json / execution_baseline.py / execution_scoring.py / analysis_runner.py / m7_multiagent_runner.py
+│   ├── run.py                       # ✅ execution / analysis / m7 运行入口（rule / scripted；live 明确 BLOCKED）
+│   ├── datasets/                    # ✅ 400 条 v2.1（12 JSONL + manifest.json + README/CHANGELOG；v2.0/ 归档；M7 未改）
+│   └── reports/                     # 运行报告；execution_* / analysis_* / m7_multiagent_v1 已纳入版本库
 ├── scripts/                         # ✅ bootstrap_db.py / seed_fixtures.py / seed_supply.py / seed_trade.py
 │                                    #    seed_m2.py / seed_m3.py / build_dataset_v2_1.py / build_uat_mapping.py / check_docs_consistency.py
-│                                    #    verify_m0.ps1 / verify_m1.ps1 / verify_m2.ps1 / verify_m3.ps1 / verify_m4.ps1 / verify_m5.ps1
+│                                    #    verify_m0.ps1 … verify_m6.ps1 / verify_m7.ps1
 ├── services/
 │   ├── sandbox/                     # ✅ 六类连接器本地 sandbox（:8050；六类全实现 + 故障场景 + Webhook 验签，M5）
 │   ├── supply/                      # ✅ SupplyService 域服务（快照/预测/计划/预算，M2）+ M4 补货执行/回执/核对
 │   ├── trade/                       # ✅ TradeService 域服务（订单/售后资格/金额/改址，M2）+ M4 退款/改址执行/回执/核对
 │   └── crm/                         # ✅ M4 CRM 内部工单 SQLite 沙箱（internal_only）
-├── tests/                           # ✅ unit + integration + contract + security（236 passed）；后续 e2e
-└── （计划后续里程碑创建）
-    ├── web/                         # 统一运营工作台（Vite + React 18 + TS + AntD 5 + TanStack Query，:5173）
-    └── data/                        # checkpoints.sqlite3 · crm_sandbox.sqlite3 · logs/
+├── web/                             # ✅ M7 工作台（Vite + React 18 + TS + AntD 5 + TanStack Query，:5173；node_modules/dist 不入库）
+├── tests/                           # ✅ unit + integration + contract + security + e2e（340 passed）
+└── data/                            # checkpoints.sqlite3 · crm_sandbox.sqlite3 · logs/
 ```
 
 ---
@@ -168,3 +184,4 @@
 | **v0.3 M4 收尾** | **2026-12-28** | **数据集 v2.1 + 300 条 rule/scripted 基线 + 7 条 UAT 证据**：`scripts/build_dataset_v2_1.py` 重建 400 条并归档 v2.0；`evals/execution_baseline.py` / `execution_scoring.py` / `run.py --suite execution` 实跑 rule 300/300 PASS、scripted 300/300 PASS（硬门槛 0/0/0、adversarial 56/56）；UAT 7 条 PASSED 证据（07/11/12/18/19/21/27）；NVIDIA live 首跑因缺 key 如实 BLOCKED；`verify_m4.ps1` 门禁 |
 | **v0.3 M5（数据治理全量）** | **2026-12-29** | **六类连接器 + 数据治理与隔离基元**：intel 0002 `import_jobs`（40 表 / 88 表口径）；六类连接器全实现、能力矩阵与门禁、sandbox 生产边界与故障场景；授权文件导入（幂等/重试/死信/不移动游标）、Webhook HMAC 验签/时间窗/去重/冲突隔离；shop/warehouse/finance 映射与版本、覆盖率/新鲜度/修复重放、规则版本快照；`app/governance` 隔离基元（ScopeContext/ScopedCache/ScopedWorker/审计脱敏）接入 NL2SQL/KnowledgeService/ToolGateway；UAT-01–06/22/24/25 回填 PASSED，映射升 `v0.3-m5-uat`（16/36 PASSED）；全量测试 **236 passed**；`verify_m5.ps1` 门禁 |
 | **v0.3 M6（分析面与通用能力全量）** | **2026-12-29** | **A04/A05/A06 与四类联合分析、预警/候选方案/效果观察、Agentic RAG、NL2SQL、Memory、Skills、MCP**：`app/rules/{fulfillment,voc,contribution}.py`；`app/agents/{scenes,domain_handlers}.py` + DAG/工件/引擎 JOINT；`app/decisions/{alerts,proposals}.py`、`app/execution/effects.py`；`app/knowledge/{agentic,evidence_validation}.py`；NL2SQL 8 个受控指标与安全拒绝；`app/memory`；`app/skills` 6 个版本化 Skill；`app/mcp` 只读双工具；`evals/analysis_runner.py` / `analysis_scoring.py` 实跑 85 条（15 条 NL2Cypher `NOT_EXECUTED`），硬门槛 0/0/0/0、如实通过 18/85；UAT 10 条回填 PASSED，映射升 `v0.3-m6-uat`（26/36 PASSED）；全量 **293 passed**；`verify_m6.ps1` 门禁；live 仍 BLOCKED（缺 `ASA_LLM_API_KEY`） |
+| **v0.3 M7（多 Agent 全量与工作台）** | **2026-12-29** | **JOINT ≤2 并行/共享预算/≤1 重规划/类型化消息/事件账本与 SSE + Runtime API `:8030` + Web 工作台 `:5173`**：`app/agents/{scheduler,messaging,trajectory}.py`、`app/execution/event_log.py`、`app/api/*`；`web/` Vite+React 18+TS+AntD 5+TanStack Query（登录/驾驶舱/经营问答与协作轨迹/预警与方案/审批与执行/数据健康/评测看板，`pnpm build` 通过）；`evals/m7_multiagent_runner.py` 实跑 10 JOINT × rule/scripted = 20/20 + 6 类故障 6/6，硬门槛全 0，`evals/reports/m7_multiagent_v1.*` 总体 PASS；补齐 Memory 90 天/权限指纹/缓存失效/恢复缺口、Skill 越权与安装字段拒绝、工具 schema 锁定；UAT-30/32/36 回填 PASSED，映射升 `v0.3-m7-uat`（**29/36 PASSED**）；全量 **340 passed**；新增 `verify_m7.ps1` 与 `docs/11_工作台手工验收清单.md`；无新增迁移、冻结数据集 v2.1 未改、live 仍 BLOCKED、NL2Cypher/Neo4j 留 M8、无 Playwright 浏览器 |

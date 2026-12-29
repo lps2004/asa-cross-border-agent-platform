@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-32",
+  "status": "PASSED",
+  "requirement": "HUB-040",
+  "scenario": "两租户同名用户偏好隔离、90 天上限、权限变化、撤销与缓存失效；模型不能写长时记忆，恢复任务不重复检索已满足缺口",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_32_memory_preferences.py",
+  "test_file": "tests/security/test_uat_32_memory_preferences.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "3 passed in 6.16s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M7-T11 executed locally against canonical test fixtures; tenant/user isolation, 90-day TTL cap, grant-change invalidation, revoke/cache invalidation, model read-only and resume gap filtering verified."
+}

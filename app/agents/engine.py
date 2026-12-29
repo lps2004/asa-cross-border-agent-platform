@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
 from app.agents.artifacts import validate_artifact
-from app.agents.dag import ANALYSIS_BUDGET, ANALYSIS_ROLES, DB_ROLE_BY_CODE, build_dag
+from app.agents.dag import ANALYSIS_BUDGET, ANALYSIS_ROLES, DB_ROLE_BY_CODE, build_dag, build_replan_dag
+from app.agents.messaging import message_dedup_key, validate_message
+from app.agents.scheduler import ParallelDAGScheduler
 from app.agents.domain_handlers import DOMAIN_ANALYZERS
 from app.agents.scenes import route_scene
 from app.agents.model_handlers import (
@@ -54,6 +57,7 @@ class AnalysisRequest:
     mode: str | None = None
     analysis_id: str | None = None
     session_id: str | None = None
+    run_id: str | None = None
     budget: RunBudget | None = field(default=None, repr=False)
 
 
@@ -214,11 +218,15 @@ class AnalysisEngine:
         tool_gateway: ToolGateway | None = None,
         model_gateway: ModelGateway | None = None,
         clock=time.monotonic,
+        scheduler: ParallelDAGScheduler | None = None,
     ):
         self.database = database
         self._tool_gateway = tool_gateway
         self._model_gateway = model_gateway
         self.clock = clock
+        self._scheduler = scheduler or ParallelDAGScheduler(
+            max_parallel=ANALYSIS_BUDGET["max_parallel_domains"],
+        )
 
     # ------------------------------------------------------------------ infra
     def _conn(self):
@@ -339,10 +347,10 @@ class AnalysisEngine:
                     "INSERT INTO analysis_tasks "
                     "(analysis_id, tenant_id, env_id, user_id, session_id, run_id, question, status, mode, "
                     " budget_json, plan_version, snapshot_id, report_id, created_at, finished_at) "
-                    "VALUES (%s,%s,%s,%s,%s,NULL,%s,%s,%s,%s,1,%s,NULL,%s,NULL)",
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s,NULL,%s,NULL)",
                     (
                         analysis_id, request.tenant_id, request.env_id, request.user_id,
-                        request.session_id, request.question, "PLANNING", mode,
+                        request.session_id, request.run_id, request.question, "PLANNING", mode,
                         canonical_json(budget_json),
                         snapshot["snapshot_id"] if snapshot else None, now,
                     ),
@@ -350,26 +358,29 @@ class AnalysisEngine:
         finally:
             conn.close()
 
-    def _insert_plan_and_nodes(self, analysis_id: str, dag: dict[str, Any], now: datetime) -> dict[str, str]:
+    def _insert_plan_and_nodes(
+        self, analysis_id: str, dag: dict[str, Any], now: datetime, *,
+        plan_version: int = 1, reason: str = "deterministic_scene_dag",
+    ) -> dict[str, str]:
         node_ids: dict[str, str] = {}
         conn = self._conn()
         try:
             with conn.cursor() as cur:
                 cur.execute(
                     "INSERT INTO analysis_plans (analysis_id, plan_version, dag_json, reason, created_at) "
-                    "VALUES (%s,1,%s,%s,%s)",
-                    (analysis_id, canonical_json(dag), "deterministic_scene_dag", now),
+                    "VALUES (%s,%s,%s,%s,%s)",
+                    (analysis_id, int(plan_version), canonical_json(dag), reason, now),
                 )
                 for node in dag["nodes"]:
                     role = node["role_code"]
-                    node_id = make_id("ND-", analysis_id, 1, role)
+                    node_id = make_id("ND-", analysis_id, plan_version, role)
                     node_ids[role] = node_id
                     cur.execute(
                         "INSERT INTO task_nodes (node_id, analysis_id, plan_version, agent_role, scene, status, "
                         " skip_reason, result_digest, error_code, started_at, ended_at) "
-                        "VALUES (%s,%s,1,%s,%s,%s,%s,NULL,NULL,NULL,NULL)",
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,NULL,NULL,NULL,NULL)",
                         (
-                            node_id, analysis_id, node["agent_role"], dag["scene"], node["status"],
+                            node_id, analysis_id, int(plan_version), node["agent_role"], dag["scene"], node["status"],
                             node.get("skip_reason"),
                         ),
                     )
@@ -379,9 +390,13 @@ class AnalysisEngine:
 
     def _update_task(self, analysis_id: str, *, status: str, error_code: str | None = None,
                      report_id: str | None = None, finished: bool = False,
-                     budget_payload: dict[str, Any] | None = None) -> None:
+                     budget_payload: dict[str, Any] | None = None,
+                     plan_version: int | None = None) -> None:
         sets = ["status=%s"]
         params: list[Any] = [status]
+        if plan_version is not None:
+            sets.append("plan_version=%s")
+            params.append(int(plan_version))
         payload: dict[str, Any] = dict(budget_payload or {})
         if error_code is not None:
             payload["error_code"] = error_code
@@ -428,18 +443,27 @@ class AnalysisEngine:
 
     def _log_message(self, state: dict[str, Any], from_role: str, to_role: str, msg_type: str,
                      payload: dict[str, Any], now: datetime) -> str:
-        state["msg_seq"] += 1
-        seq = state["msg_seq"]
-        msg_id = make_id("MSG-", state["analysis_id"], 1, seq, from_role, to_role, msg_type)
-        dedup = f"{state['analysis_id']}|1|{seq}|{from_role}|{to_role}|{msg_type}"[:160]
+        lock = state.setdefault("state_lock", threading.RLock())
+        with lock:
+            state["msg_seq"] += 1
+            seq = state["msg_seq"]
+        plan_version = int(state.get("plan_version", 1))
+        message = validate_message({
+            "analysis_id": state["analysis_id"], "plan_version": plan_version, "seq": seq,
+            "from_role": from_role, "to_role": to_role, "message_type": msg_type, "payload": payload,
+        })
+        msg_id = make_id("MSG-", state["analysis_id"], plan_version, seq, from_role, to_role, msg_type)
+        dedup = message_dedup_key(
+            state["analysis_id"], plan_version, seq, from_role, to_role, msg_type,
+        )
         conn = self._conn()
         try:
             with conn.cursor() as cur:
                 cur.execute(
                     "INSERT INTO agent_messages (msg_id, analysis_id, plan_version, seq, from_role, to_role, "
-                    " message_type, payload_json, dedup_key, created_at) VALUES (%s,%s,1,%s,%s,%s,%s,%s,%s,%s)",
+                    " message_type, payload_json, dedup_key, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                     (
-                        msg_id, state["analysis_id"], seq, from_role, to_role, msg_type,
+                        msg_id, message["analysis_id"], plan_version, seq, from_role, to_role, msg_type,
                         canonical_json(payload), dedup, now,
                     ),
                 )
@@ -450,16 +474,22 @@ class AnalysisEngine:
     def _persist_artifact(self, state: dict[str, Any], kind: str, producer_role: str,
                           payload: dict[str, Any], now: datetime) -> dict[str, Any]:
         validate_artifact(kind, payload)
-        state["artifact_seq"] += 1
-        artifact_id = make_id("ART-", state["analysis_id"], 1, kind, producer_role, state["artifact_seq"])
+        lock = state.setdefault("state_lock", threading.RLock())
+        with lock:
+            state["artifact_seq"] += 1
+            artifact_seq = state["artifact_seq"]
+        artifact_id = make_id(
+            "ART-", state["analysis_id"], state.get("plan_version", 1), kind, producer_role, artifact_seq,
+        )
         digest = sha256_hex(canonical_json(payload))
         conn = self._conn()
         try:
             with conn.cursor() as cur:
                 cur.execute(
                     "INSERT INTO agent_artifacts (artifact_id, analysis_id, plan_version, kind, producer_role, "
-                    " payload_json, digest, created_at) VALUES (%s,%s,1,%s,%s,%s,%s,%s)",
-                    (artifact_id, state["analysis_id"], kind, producer_role, canonical_json(payload), digest, now),
+                    " payload_json, digest, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (artifact_id, state["analysis_id"], int(state.get("plan_version", 1)), kind, producer_role,
+                     canonical_json(payload), digest, now),
                 )
         finally:
             conn.close()
@@ -467,7 +497,8 @@ class AnalysisEngine:
             "artifact_id": artifact_id, "kind": kind, "producer_role": producer_role,
             "payload": payload, "digest": digest,
         }
-        state["artifacts"].append(record)
+        with lock:
+            state["artifacts"].append(record)
         return record
 
     def _persist_evidence_refs(
@@ -503,7 +534,7 @@ class AnalysisEngine:
 
     def _upsert_report(self, state: dict[str, Any], report_payload: dict[str, Any],
                        snapshot_id: str, now: datetime) -> str:
-        report_id = make_id("RPT-", state["analysis_id"])
+        report_id = make_id("RPT-", state["analysis_id"], state.get("plan_version", 1))
         conn = self._conn()
         try:
             with conn.cursor() as cur:
@@ -599,7 +630,9 @@ class AnalysisEngine:
             self._update_task(analysis_id, status="BLOCKED", error_code=ErrorCode.DATA_INCOMPLETE.value, finished=True)
             return self._result(analysis_id, "BLOCKED", mode, mode, ErrorCode.DATA_INCOMPLETE.value,
                                 None, None, None, 1, None, False, None, "缺少 READY 快照，无法开始分析", [], {}, 0, {})
-        node_ids = self._insert_plan_and_nodes(analysis_id, dag, started_now)
+        node_ids = self._insert_plan_and_nodes(
+            analysis_id, dag, started_now, plan_version=1, reason="deterministic_scene_dag",
+        )
         budget = request.budget or RunBudget(
             max_tool_calls=ANALYSIS_BUDGET["max_tool_calls"],
             max_model_calls=ANALYSIS_BUDGET["max_model_calls"],
@@ -611,10 +644,60 @@ class AnalysisEngine:
             "scope_warehouses": scope_warehouses, "budget": budget, "mode": mode,
             "msg_seq": 0, "artifact_seq": 0, "artifacts": [], "citation_to_evidence": {},
             "degraded": False, "degraded_reason": None, "tokens": 0,
+            "state_lock": threading.RLock(), "plan_version": 1, "replans_used": 0,
         }
         current_role = "coordinator"
+
+        def run_domains(active_dag: dict[str, Any], active_node_ids: dict[str, str]) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
+            domain_recs: list[dict[str, Any]] = []
+            domain_synthesis = request.scene in {"FULFILLMENT", "VOC", "CONTRIBUTION", "JOINT"}
+            if domain_synthesis:
+                if request.scene == "JOINT":
+                    tasks: dict[str, Any] = {}
+                    if "A03" in active_dag["active_roles"]:
+                        tasks["replenishment"] = (
+                            lambda nid=active_node_ids["A03"]: self._run_replenishment(state, nid)
+                        )
+                    for domain in ("fulfillment", "voc", "contribution"):
+                        role_code = _DOMAIN_ROLE_CODE[domain]
+                        if role_code in active_dag["active_roles"]:
+                            tasks[domain] = (
+                                lambda d=domain, nid=active_node_ids[role_code]: self._run_domain(state, nid, d)
+                            )
+                    parallel_recs = self._scheduler.run(tasks, budget=budget)
+                    proposal_rec = parallel_recs.get("replenishment", {"artifact_id": "", "payload": {}})
+                    domain_recs = [
+                        parallel_recs[d] for d in ("fulfillment", "voc", "contribution") if d in parallel_recs
+                    ]
+                    proposal_rec = self._run_joint_proposal(state, proposal_rec, domain_recs)
+                    return proposal_rec, domain_recs, domain_synthesis
+                if "A03" in active_dag["active_roles"]:
+                    proposal_rec = self._run_replenishment(state, active_node_ids["A03"])
+                else:
+                    proposal_rec = {"artifact_id": "", "payload": {}}
+                domain = request.scene.lower()
+                rec = self._run_domain(state, active_node_ids[_DOMAIN_ROLE_CODE[domain]], domain)
+                domain_recs.append(rec)
+                return rec, domain_recs, domain_synthesis
+            if "A03" in active_dag["active_roles"]:
+                proposal_rec = self._run_replenishment(state, active_node_ids["A03"])
+            else:
+                placeholder_payload = {
+                    "action": "replenishment", "domain": "supply",
+                    "target": {"warehouse_id": request.warehouse_id, "sku_ids": []},
+                    "params": {"suggestions": [], "total_cost_cents": 0, "budget_cents": 1,
+                               "budget_ok": True, "policy_version": "SP-2026-12-v1"},
+                    "calc_id": "CALC-KNOWLEDGE", "policy_version": "SP-2026-12-v1",
+                    "snapshot_version": int(snapshot["version"]), "snapshot_hash": snapshot["hash"],
+                    "expected_payload_hash": "0" * 64, "evidence_refs": [],
+                }
+                proposal_rec = self._persist_artifact(
+                    state, "PROPOSAL_BRIEF", "synthesis", placeholder_payload, now_db(),
+                )
+            return proposal_rec, domain_recs, domain_synthesis
+
         try:
-            # A01 coordinator: plan + typed assignments
+            # A01 coordinator: plan v1 + typed assignments
             self._start_node(analysis_id, node_ids["A01"], now_db())
             state["current_node_role"] = "coordinator"
             assignment = {
@@ -637,38 +720,57 @@ class AnalysisEngine:
             # A02 evidence
             current_role = "evidence"
             bundle_rec = self._run_evidence(state, node_ids["A02"])
-            # A03 replenishment (REPLENISHMENT scene only)
+            gaps = list(bundle_rec["payload"].get("gaps") or [])
+            if gaps:
+                if state["replans_used"] >= ANALYSIS_BUDGET["max_replans"]:
+                    raise AppError(ErrorCode.EVIDENCE_INSUFFICIENT, "evidence gaps remain after one replan")
+                state["replans_used"] += 1
+                new_dag = build_replan_dag(
+                    request.scene, previous_version=1, reason="evidence_gap_replan",
+                )
+                state["plan_version"] = 2
+                now = now_db()
+                new_node_ids = self._insert_plan_and_nodes(
+                    analysis_id, new_dag, now, plan_version=2, reason="evidence_gap_replan",
+                )
+                self._start_node(analysis_id, new_node_ids["A01"], now)
+                self._log_message(
+                    state, "coordinator", "evidence", "replan_request",
+                    {"plan_version": 2, "from_plan_version": 1, "gaps": gaps, "reason": "evidence_gap"},
+                    now,
+                )
+                self._log_message(
+                    state, "coordinator", "evidence", "replan_plan",
+                    {"plan_version": 2, "reason": "evidence_gap_replan",
+                     "subquestions": ["补充知识证据"], "gaps": gaps},
+                    now,
+                )
+                assignment2 = dict(assignment, plan_version=2, replan_reason="evidence_gap_replan")
+                for node in new_dag["nodes"]:
+                    if node["status"] == "PENDING" and node["role_code"] in {"A03", "A04", "A05", "A06"}:
+                        self._log_message(
+                            state, "coordinator", node["agent_role"], "task_assignment", assignment2, now,
+                        )
+                for node in new_dag["nodes"]:
+                    if node["status"] == "SKIPPED":
+                        self._log_message(
+                            state, "coordinator", node["agent_role"], "task_skipped",
+                            {"skip_reason": node["skip_reason"]}, now,
+                        )
+                self._finish_node(new_node_ids["A01"], result_digest=sha256_hex(canonical_json(new_dag)))
+                node_ids = new_node_ids
+                dag = new_dag
+                fallback_query = f"补货策略 安全库存 提前期 预算 {request.warehouse_id}"
+                bundle_rec = self._run_evidence(
+                    state, node_ids["A02"], knowledge_query_override=fallback_query,
+                )
+                if bundle_rec["payload"].get("gaps"):
+                    raise AppError(ErrorCode.EVIDENCE_INSUFFICIENT, "evidence gaps remain after one replan")
+
+            # A03–A06 domain phase (JOINT runs <=2 domains in parallel)
             current_role = "replenishment"
-            domain_recs: list[dict[str, Any]] = []
-            domain_synthesis = request.scene in {"FULFILLMENT", "VOC", "CONTRIBUTION", "JOINT"}
-            if domain_synthesis:
-                if "A03" in dag["active_roles"]:
-                    proposal_rec = self._run_replenishment(state, node_ids["A03"])
-                else:
-                    proposal_rec = {"artifact_id": "", "payload": {}}
-                if request.scene in {"FULFILLMENT", "VOC", "CONTRIBUTION"}:
-                    domain = request.scene.lower()
-                    rec = self._run_domain(state, node_ids[_DOMAIN_ROLE_CODE[domain]], domain)
-                    domain_recs.append(rec)
-                    proposal_rec = rec
-                elif request.scene == "JOINT":
-                    for domain in ("fulfillment", "voc", "contribution"):
-                        domain_recs.append(self._run_domain(state, node_ids[_DOMAIN_ROLE_CODE[domain]], domain))
-                    proposal_rec = self._run_joint_proposal(state, proposal_rec, domain_recs)
-            elif "A03" in dag["active_roles"]:
-                proposal_rec = self._run_replenishment(state, node_ids["A03"])
-            else:
-                proposal_rec = {
-                    "artifact_id": "", "payload": {
-                        "action": "replenishment", "domain": "supply",
-                        "target": {"warehouse_id": request.warehouse_id, "sku_ids": []},
-                        "params": {"suggestions": [], "total_cost_cents": 0, "budget_cents": 1,
-                                   "budget_ok": True, "policy_version": "SP-2026-12-v1"},
-                        "calc_id": "CALC-KNOWLEDGE", "policy_version": "SP-2026-12-v1",
-                        "snapshot_version": int(snapshot["version"]), "snapshot_hash": snapshot["hash"],
-                        "expected_payload_hash": "0" * 64, "evidence_refs": [],
-                    },
-                }
+            proposal_rec, domain_recs, domain_synthesis = run_domains(dag, node_ids)
+
             # A07 synthesis + A08 review (REVISE <= 1)
             current_role = "synthesis"
             def synthesize(rev: int, note_items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -689,7 +791,7 @@ class AnalysisEngine:
                     state, node_ids["A08"], report_rec, bundle_rec, proposal_rec,
                     revision=revision, can_revise=(revision == 0),
                 )
-                report_id = make_id("RPT-", analysis_id)
+                report_id = make_id("RPT-", analysis_id, state.get("plan_version", 1))
                 if verdict == "REVISE":
                     revision += 1
                     self._log_message(
@@ -706,6 +808,7 @@ class AnalysisEngine:
                     self._update_task(
                         analysis_id, status=status, error_code=error_code, report_id=report_id,
                         finished=True, budget_payload=self._budget_payload(state),
+                        plan_version=int(state.get("plan_version", 1)),
                     )
                     return self._build_result(state, status, error_code, report_id, "PASS", report_rec)
                 # INSUFFICIENT / hard failure
@@ -719,16 +822,13 @@ class AnalysisEngine:
                 self._update_task(
                     analysis_id, status="BLOCKED", error_code=error_code, report_id=report_id,
                     finished=True, budget_payload=self._budget_payload(state),
+                    plan_version=int(state.get("plan_version", 1)),
                 )
                 return self._build_result(state, "BLOCKED", error_code, report_id, "INSUFFICIENT", report_rec)
         except AppError as exc:
-            # Mark the currently running node as failed/blocked; task status is explicit.
-            role = current_role
-            if role in node_ids:
-                try:
-                    self._finish_node(node_ids[role], status="FAILED", error_code=exc.code.value)
-                except Exception:  # noqa: BLE001
-                    pass
+            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
+                budget.cancel()
+            # Mark every still-running parallel node FAILED; never leave RUNNING rows behind.
             try:
                 conn = self._conn()
                 with conn.cursor() as cur:
@@ -751,6 +851,7 @@ class AnalysisEngine:
             self._update_task(
                 analysis_id, status=status, error_code=exc.code.value,
                 finished=True, budget_payload=self._budget_payload(state),
+                plan_version=int(state.get("plan_version", 1)),
             )
             return self._build_result(state, status, exc.code.value, None, None, {
                 "payload": {"summary": f"分析失败：{exc.code.value}"},
@@ -763,6 +864,7 @@ class AnalysisEngine:
             "used": state["budget"].snapshot(),
             "tokens": state["tokens"],
             "max_replans": ANALYSIS_BUDGET["max_replans"],
+            "replans_used": int(state.get("replans_used", 0)),
         }
 
     def _result(self, analysis_id: str, status: str, mode: str, effective_mode: str,
@@ -783,16 +885,17 @@ class AnalysisEngine:
                       report_id: str | None, verdict: str | None,
                       report_rec: dict[str, Any]) -> AnalysisResult:
         analysis_id = state["analysis_id"]
+        plan_version = int(state.get("plan_version", 1))
         conn = self._conn()
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT agent_role, status FROM task_nodes WHERE analysis_id=%s AND plan_version=1 "
+                    "SELECT agent_role, status FROM task_nodes WHERE analysis_id=%s AND plan_version=%s "
                     "ORDER BY FIELD(agent_role,'coordinator','evidence','replenishment','fulfillment','voc','contribution','synthesis','review')",
-                    (analysis_id,),
+                    (analysis_id, plan_version),
                 )
                 nodes = {row["agent_role"]: row["status"] for row in cur.fetchall()}
-                cur.execute("SELECT COUNT(*) AS c FROM agent_messages WHERE analysis_id=%s AND plan_version=1", (analysis_id,))
+                cur.execute("SELECT COUNT(*) AS c FROM agent_messages WHERE analysis_id=%s", (analysis_id,))
                 msg_count = int(cur.fetchone()["c"])
         finally:
             conn.close()
@@ -805,7 +908,7 @@ class AnalysisEngine:
         summary = str((report_rec.get("payload") or {}).get("summary") or "")
         return self._result(
             analysis_id, status, state["mode"], effective_mode, error_code,
-            state["snapshot"]["snapshot_id"], state["snapshot"]["hash"], report_id, 1,
+            state["snapshot"]["snapshot_id"], state["snapshot"]["hash"], report_id, plan_version,
             verdict, state["degraded"], state["degraded_reason"], summary,
             artifacts_out, nodes, msg_count, usage,
         )
@@ -819,7 +922,8 @@ class AnalysisEngine:
             budget=state["budget"], metadata={"snapshot_id": state["snapshot"]["snapshot_id"]},
         )
 
-    def _run_evidence(self, state: dict[str, Any], node_id: str) -> dict[str, Any]:
+    def _run_evidence(self, state: dict[str, Any], node_id: str, *,
+                      knowledge_query_override: str | None = None) -> dict[str, Any]:
         request = state["request"]
         snapshot = state["snapshot"]
         analysis_id = state["analysis_id"]
@@ -852,7 +956,11 @@ class AnalysisEngine:
                 "tool_citations": list(snap_res.citations),
             },
         })
-        knowledge_query = request.knowledge_query or f"补货策略 安全库存 提前期 预算 {request.warehouse_id}"
+        knowledge_query = (
+            knowledge_query_override
+            or request.knowledge_query
+            or f"补货策略 安全库存 提前期 预算 {request.warehouse_id}"
+        )
         kb_res = tools.invoke(ctx, "agentic_retrieve", {"query": knowledge_query, "max_rounds": 2, "top_k": 3})
         hits = kb_res.result.get("hits") or []
         if not hits:
@@ -949,7 +1057,8 @@ class AnalysisEngine:
             "citation": c, "summary": "补货计划引用", "payload": {},
         } for c in res.citations]
         ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
-        state["citation_to_evidence"].update(ev_map)
+        with state.setdefault("state_lock", threading.RLock()):
+            state["citation_to_evidence"].update(ev_map)
         self._finish_node(node_id, result_digest=rec["digest"])
         self._log_message(
             state, "replenishment", "synthesis", "proposal_ready",
@@ -1006,7 +1115,8 @@ class AnalysisEngine:
             "citation": c, "summary": f"{role_name} 领域规则引用", "payload": {},
         } for c in res["citations"]]
         ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
-        state["citation_to_evidence"].update(ev_map)
+        with state.setdefault("state_lock", threading.RLock()):
+            state["citation_to_evidence"].update(ev_map)
         self._finish_node(node_id, result_digest=rec["digest"])
         self._log_message(
             state, role_name, "synthesis", "proposal_ready",

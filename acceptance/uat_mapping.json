@@ -1,5 +1,5 @@
 {
-  "version": "v0.3-m6-uat",
+  "version": "v0.3-m7-uat",
   "frozen_at": "2026-12-28",
   "total": 36,
   "categories": [
@@ -552,7 +552,9 @@
       "scenario": "8 个工具和 6 个 Skill 按锁定版本运行；未知工具、schema 漂移、越权 Skill 及代码安装请求被拒绝；结果与审计一致",
       "planned_test_path": "tests/security/test_uat_30_tools_skills_lock.py",
       "evidence_path": "acceptance/evidence/UAT-30.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_30_tools_skills_lock.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-31",
@@ -584,7 +586,9 @@
       "scenario": "两租户同名用户偏好隔离、90 天上限、权限变化、撤销与缓存失效；模型不能写长时记忆，恢复任务不重复检索已满足缺口",
       "planned_test_path": "tests/security/test_uat_32_memory_preferences.py",
       "evidence_path": "acceptance/evidence/UAT-32.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_32_memory_preferences.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-33",
@@ -645,7 +649,7 @@
       "uat_id": "UAT-36",
       "requirement": "HUB-044",
       "category": "多 Agent",
-      "milestone": "M9",
+      "milestone": "M7",
       "test_layers": [
         "evals",
         "integration"
@@ -657,7 +661,9 @@
       "scenario": "10 个多域案例均完成计划、领域协作、证据汇合和审校轨迹；故障集验证证据冲突、Agent 超时、权限撤销、预算耗尽、消息重复和 Worker 恢复；不得重复外部动作或假报成功",
       "planned_test_path": "tests/e2e/test_uat_36_multiagent_collaboration.py",
       "evidence_path": "acceptance/evidence/UAT-36.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/e2e/test_uat_36_multiagent_collaboration.py",
+      "verified_at": "2026-12-29"
     }
   ],
   "updated_at": "2026-12-29"

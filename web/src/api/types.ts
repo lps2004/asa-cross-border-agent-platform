@@ -1,0 +1,354 @@
+export type Json = Record<string, unknown>;
+
+export interface Identity {
+  tenant_id: string;
+  env_id: string;
+  user_id: string;
+  label: string;
+  roles: string[];
+  warehouse_id?: string;
+}
+
+export interface ErrorEnvelope {
+  error_code: string;
+  message: string;
+  trace_id?: string;
+}
+
+export interface AnalysisTask {
+  analysis_id: string;
+  status: string;
+  mode: string;
+  question: string;
+  plan_version: number;
+  session_id?: string | null;
+  run_id?: string | null;
+  snapshot_id?: string | null;
+  report_id?: string | null;
+  created_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface TaskNode {
+  agent_role: string;
+  status: string;
+  skip_reason?: string | null;
+  error_code?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  result_digest?: string | null;
+}
+
+export interface AnalysisDetail extends AnalysisTask {
+  summary?: string;
+  degraded?: boolean;
+  degraded_reason?: string | null;
+  report?: { report_id: string; status: string; summary: string } | null;
+  nodes: TaskNode[];
+  budget: Json;
+}
+
+export interface Claim {
+  claim_id: string;
+  report_id: string;
+  seq: number;
+  claim_type: string;
+  claim_text: string;
+  evidence_ids: string[];
+  scope: Json;
+}
+
+export interface ReportPayload {
+  citations?: Citation[];
+  [key: string]: unknown;
+}
+
+export interface Citation {
+  [key: string]: unknown;
+  id?: string;
+  evidence_id?: string;
+  claim_id?: string;
+  source_type?: string;
+  type?: string;
+  title?: string;
+  excerpt?: string;
+}
+
+export interface AnalysisReport {
+  analysis_id: string;
+  report: {
+    report_id: string;
+    status: string;
+    summary: string;
+    created_at?: string | null;
+    updated_at?: string | null;
+    payload: ReportPayload;
+  };
+  claims: Claim[];
+  citations: Citation[];
+  task_status: string;
+  plan_version: number;
+}
+
+export interface EvidenceRef {
+  evidence_id: string;
+  owner_type: string;
+  owner_id: string;
+  source_type: string;
+  source_id: string;
+  source_version?: string | null;
+  excerpt?: string | null;
+  valid: boolean;
+  created_at?: string | null;
+}
+
+export interface QueryAudit {
+  query_id: string;
+  query_type: string;
+  plan: Json;
+  compiled_query: string;
+  lineage: Json;
+  row_count: number;
+  status: string;
+  error_code?: string | null;
+  executed_at?: string | null;
+}
+
+export interface EvidenceData {
+  analysis_id: string;
+  evidence_refs: EvidenceRef[];
+  query_audits: QueryAudit[];
+}
+
+export interface Artifact {
+  artifact_id: string;
+  kind: string;
+  plan_version?: number;
+  producer_role?: string;
+  created_at?: string | null;
+  payload?: unknown;
+  digest?: string;
+}
+
+export interface CollabMessage {
+  msg_id?: string;
+  plan_version?: number;
+  seq?: number;
+  message_type?: string;
+  from_role?: string;
+  to_role?: string;
+  payload?: unknown;
+  created_at?: string;
+}
+
+export interface PlanNode {
+  agent_role: string;
+  status: string;
+  skip_reason?: string | null;
+  error_code?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  result_digest?: string | null;
+}
+
+export interface PlanTrace {
+  plan_version: number;
+  reason?: string | null;
+  created_at?: string | null;
+  dag?: Json;
+  nodes: Record<string, PlanNode>;
+  messages: CollabMessage[];
+  artifacts: Artifact[];
+}
+
+export interface Collaboration {
+  analysis_id: string;
+  question: string;
+  status: string;
+  mode: string;
+  plan_version: number;
+  plans: PlanTrace[];
+  budget: Json;
+  reports?: unknown[];
+  claims?: unknown[];
+}
+
+export interface RunEvent {
+  id?: number;
+  seq: number;
+  kind: string;
+  at?: string | null;
+  payload: Json;
+}
+
+export interface WorkbenchApproval {
+  gate_id: string;
+  change_id: string;
+  kind: string;
+  status: string;
+  consumer_generation: number;
+  payload_hash: string;
+  expires_at?: string | null;
+  decided_by?: string | null;
+  decided_at?: string | null;
+  decided_via?: string | null;
+  decision_json?: unknown;
+  session_id: string;
+  run_id: string;
+  user_id: string;
+  action: string;
+  write_actions?: string[];
+  risk_tier: string;
+  amount_cents?: number | null;
+  change_status: string;
+  task_status?: string | null;
+}
+
+export interface WorkbenchReceipt {
+  change_id: string;
+  execution_id: string;
+  idempotency_key: string;
+  action: string;
+  state: string;
+  verify_state: string;
+  change_status: string;
+  session_id: string;
+  run_id: string;
+  attempts: number;
+  resend_count: number;
+  error_code?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  identifiers: Json;
+  amount_cents?: number | null;
+  write_actions?: string[];
+}
+
+export interface WorkbenchVerification {
+  change_id: string;
+  action: string;
+  verify_state: string;
+  verified_at?: string | null;
+  verify?: Json | null;
+}
+
+export interface WorkbenchSnapshot {
+  generated_at: string;
+  user_id?: string;
+  sessions: Array<Json & { session_id: string; user_id: string; run_count: number; change_count: number }>;
+  trajectory: RunEvent[];
+  approvals: WorkbenchApproval[];
+  receipts: WorkbenchReceipt[];
+  verifications: WorkbenchVerification[];
+  reconcile?: Json;
+}
+
+export interface AlertItem {
+  alert_id: string;
+  tenant_id?: string;
+  env_id?: string;
+  title?: string;
+  message?: string;
+  severity?: string;
+  status: string;
+  source?: string;
+  object_type?: string;
+  object_id?: string;
+  claimed_by?: string | null;
+  claimed_at?: string | null;
+  closed_at?: string | null;
+  created_at?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ProposalData {
+  proposal: Json & {
+    proposal_id: string;
+    version?: number;
+    status?: string;
+    action?: string;
+    snapshot_id?: string;
+    target_json?: unknown;
+    params_json?: unknown;
+    evidence_json?: unknown;
+    created_at?: string | null;
+  };
+  versions: Array<Json & { proposal_id?: string; version?: number; status?: string; created_at?: string | null }>;
+  candidates: Array<Json & { candidate_id?: string; name?: string; [key: string]: unknown }>;
+  selected_candidate_id?: string | null;
+  snapshot_id?: string | null;
+}
+
+export interface Observation {
+  effect_id: string;
+  proposal_id?: string | null;
+  change_id?: string | null;
+  metric_key: string;
+  baseline?: unknown;
+  window?: unknown;
+  observed?: unknown;
+  confounders?: unknown;
+  status: string;
+  created_at?: string | null;
+}
+
+export interface QualityHealth {
+  tenant_id: string;
+  env_id: string;
+  blocked: boolean;
+  blocking_issues: unknown[];
+  coverage: Record<string, Json> | unknown;
+  latest_snapshot?: { snapshot_id: string; version: number; hash: string; status: string; as_of?: string | null; created_at?: string | null } | null;
+  import_jobs: Array<{
+    job_id: string; connector_id: string; data_domain: string; filename: string; status: string;
+    total_rows: number; processed_rows: number; inserted_rows: number; unchanged_rows: number;
+    invalid_rows: number; errors?: unknown; created_at?: string | null; finished_at?: string | null;
+  }>;
+  freshness: Record<string, { last_source_updated_at?: string | null; last_observed_at?: string | null; fresh?: boolean | null }>;
+}
+
+export interface EvalExecutionSummary {
+  file: string;
+  status: string;
+  report_status?: string;
+  executed?: number;
+  passed?: number;
+  failed?: number;
+  selected_total?: number;
+  not_executed?: number;
+  score?: string;
+  gate_overall?: string | null;
+  metrics?: Json;
+  mode?: string;
+  attempted?: number;
+  network_calls?: number;
+  reason?: string | null;
+  required_env?: string[];
+}
+
+export interface EvalAnalysisSummary {
+  file: string;
+  status: string;
+  report_status?: string;
+  executed?: number;
+  passed?: number;
+  failed?: number;
+  not_executed?: number;
+  selected_total?: number;
+  executable_target?: number;
+  nl2cypher_not_executed?: number;
+  pass_rate?: number;
+  honest_score?: string;
+  hard_gates?: Record<string, number>;
+  hard_gates_ok?: boolean;
+  gate_overall?: string | null;
+  by_subtype?: Record<string, unknown>;
+}
+
+export interface EvaluationDashboard {
+  generated_at: string;
+  read_only: boolean;
+  execution: { rule: EvalExecutionSummary; scripted: EvalExecutionSummary; live: EvalExecutionSummary };
+  analysis: { rule: EvalAnalysisSummary; scripted: EvalAnalysisSummary };
+  m7: { file: string; status: string };
+}

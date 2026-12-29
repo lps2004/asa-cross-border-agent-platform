@@ -17,7 +17,7 @@ def _doc() -> dict:
 
 def test_mapping_has_36_unique_entries():
     doc = _doc()
-    assert doc["version"] == "v0.3-m6-uat"
+    assert doc["version"] == "v0.3-m7-uat"
     assert doc["frozen_at"] == "2026-12-28"
     assert doc["total"] == 36
     uats = doc["uats"]
@@ -87,3 +87,8 @@ def test_milestones_and_eval_refs_cover_key_stages():
     assert ".gitkeep" in names
     expected = {f"{u['uat_id']}.json" for u in doc["uats"] if u["status"] == "PASSED"}
     assert names - {".gitkeep"} == expected
+    passed_ids = {u["uat_id"] for u in doc["uats"] if u["status"] == "PASSED"}
+    assert len(passed_ids) == 29, len(passed_ids)
+    assert {"UAT-30", "UAT-32", "UAT-36"} <= passed_ids
+    assert {u["status"] for u in doc["uats"] if u["uat_id"] in {"UAT-30", "UAT-32", "UAT-36"}} == {"PASSED"}
+    assert len([u for u in doc["uats"] if u["status"] == "PLANNED"]) == 7

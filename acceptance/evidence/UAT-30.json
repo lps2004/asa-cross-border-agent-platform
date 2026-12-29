@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-30",
+  "status": "PASSED",
+  "requirement": "HUB-037—038",
+  "scenario": "8 个工具和 6 个 Skill 按锁定版本运行；未知工具、schema 漂移、越权 Skill 及代码安装请求被拒绝；结果与审计一致",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_30_tools_skills_lock.py",
+  "test_file": "tests/security/test_uat_30_tools_skills_lock.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "3 passed in 28.22s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M7-T11 executed locally against canonical test fixtures; 8 core tools run at 1.0.0 with matching audit rows, 6 skills hash-locked, schema drift/unknown/write-skill/install fields rejected."
+}

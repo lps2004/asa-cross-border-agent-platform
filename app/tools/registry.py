@@ -8,6 +8,7 @@ from typing import Any
 
 from app.domain.errors import AppError, ErrorCode
 from app.infrastructure.db import business_connect
+from app.infrastructure.util import canonical_json, sha256_hex
 from app.tools.definitions import CORE_TOOL_SPECS
 from app.tools.models import ToolSpec
 
@@ -89,6 +90,45 @@ class ToolRegistry:
                 return self._row_to_spec(row) if row else None
         finally:
             conn.close()
+
+    @staticmethod
+    def spec_lock_digest(spec: ToolSpec) -> str:
+        payload = {
+            "tool_name": spec.tool_name,
+            "version": spec.version,
+            "kind": spec.kind,
+            "allowed_roles": list(spec.allowed_roles),
+            "schema": spec.schema,
+            "timeout_ms": int(spec.timeout_ms),
+            "status": spec.status,
+        }
+        return sha256_hex(canonical_json(payload))
+
+    def assert_locked(
+        self, names: tuple[str, ...] | list[str] | None = None,
+        specs: tuple[ToolSpec, ...] | list[ToolSpec] | None = None,
+    ) -> dict[str, str]:
+        """Verify registered tools match the canonical locked version/schema digest."""
+        canonical = {s.tool_name: s for s in (specs if specs is not None else CORE_TOOL_SPECS)}
+        selected = list(names) if names is not None else list(canonical)
+        locked: dict[str, str] = {}
+        for name in selected:
+            expected = canonical.get(name)
+            if expected is None:
+                raise AppError(ErrorCode.INVALID_ARGUMENT, f"unknown canonical tool: {name}")
+            actual = self.resolve(name)
+            if (
+                actual is None
+                or actual.version != expected.version
+                or actual.status != "ACTIVE"
+                or self.spec_lock_digest(actual) != self.spec_lock_digest(expected)
+            ):
+                raise AppError(
+                    ErrorCode.ARTIFACT_INVALID,
+                    f"tool schema/version drift detected: {name}",
+                )
+            locked[name] = actual.version
+        return locked
 
     def list_all(self) -> list[ToolSpec]:
         conn = self._connect()

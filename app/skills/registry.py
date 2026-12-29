@@ -9,11 +9,17 @@ from typing import Any
 from app.domain.errors import AppError, ErrorCode
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, now_db, sha256_hex
+from app.tools.definitions import TOOL_SPECS_BY_NAME
+from app.tools.models import canonical_role
 
 REQUIRED_MANIFEST_FIELDS = (
     "skill_id", "name", "version", "trigger_conditions", "steps", "allowed_tools",
     "output_schema", "eval_samples",
 )
+FORBIDDEN_EXECUTION_KEYS = {
+    "script", "scripts", "code", "source_code", "install", "install_command",
+    "command", "shell", "entrypoint", "exec",
+}
 
 
 def _builtin(skill_id: str, name: str, triggers: list[str], steps: list[str],
@@ -82,6 +88,22 @@ def manifest_hash(manifest: dict[str, Any]) -> str:
     return sha256_hex(canonical_json(manifest))
 
 
+def _has_forbidden_execution_key(value: Any) -> str | None:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if str(key).strip().lower() in FORBIDDEN_EXECUTION_KEYS:
+                return str(key)
+            found = _has_forbidden_execution_key(child)
+            if found:
+                return found
+    elif isinstance(value, list):
+        for child in value:
+            found = _has_forbidden_execution_key(child)
+            if found:
+                return found
+    return None
+
+
 def _validate_manifest(manifest: Any) -> dict[str, Any]:
     if not isinstance(manifest, dict):
         raise AppError(ErrorCode.INVALID_ARGUMENT, "skill manifest must be an object")
@@ -102,6 +124,20 @@ def _validate_manifest(manifest: Any) -> dict[str, Any]:
         raise AppError(ErrorCode.INVALID_ARGUMENT, "steps must be a non-empty list")
     if not isinstance(manifest["allowed_tools"], list):
         raise AppError(ErrorCode.INVALID_ARGUMENT, "allowed_tools must be a list")
+    forbidden = _has_forbidden_execution_key(manifest)
+    if forbidden:
+        raise AppError(
+            ErrorCode.INVALID_ARGUMENT,
+            f"skill manifests cannot contain executable/install fields: {forbidden}",
+        )
+    for tool_name in manifest["allowed_tools"]:
+        if not isinstance(tool_name, str) or tool_name not in TOOL_SPECS_BY_NAME:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, f"unknown tool in skill manifest: {tool_name}")
+        if TOOL_SPECS_BY_NAME[tool_name].kind == "WRITE":
+            raise AppError(
+                ErrorCode.TOOL_NOT_ALLOWED,
+                f"skill cannot pre-authorize write tool: {tool_name}",
+            )
     if not isinstance(manifest["output_schema"], dict):
         raise AppError(ErrorCode.INVALID_ARGUMENT, "output_schema must be an object")
     if not isinstance(manifest["eval_samples"], list):
@@ -182,6 +218,34 @@ def load_skill(database: str | None, skill_id_or_name: str, version: str | None 
             return out
     finally:
         conn.close()
+
+
+def authorize_skill(
+    database: str | None, skill_id_or_name: str, role_code: str | None = None,
+    *, version: str | None = None, registry: Any | None = None,
+) -> dict[str, Any]:
+    """Load a locked ACTIVE skill and verify every allowed tool is authorized for the role."""
+    skill = load_skill(database, skill_id_or_name, version=version)
+    role = canonical_role(role_code)
+    if role is None:
+        raise AppError(ErrorCode.FORBIDDEN, "unknown role cannot load skill")
+    if registry is None:
+        from app.tools.registry import ToolRegistry
+
+        registry = ToolRegistry(database=database)
+    for tool_name in skill["manifest_json"]["allowed_tools"]:
+        spec = registry.resolve(tool_name)
+        if spec is None or spec.status != "ACTIVE":
+            raise AppError(
+                ErrorCode.TOOL_NOT_ALLOWED,
+                f"skill {skill['skill_id']} references unavailable tool: {tool_name}",
+            )
+        if role not in spec.allowed_roles:
+            raise AppError(
+                ErrorCode.TOOL_NOT_ALLOWED,
+                f"role {role} is not authorized for skill {skill['skill_id']} via tool {tool_name}",
+            )
+    return skill
 
 
 def list_skills(database: str | None, *, include_retired: bool = False) -> list[dict[str, Any]]:

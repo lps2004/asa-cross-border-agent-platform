@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-36",
+  "status": "PASSED",
+  "requirement": "HUB-044",
+  "scenario": "10 个多域案例均完成计划、领域协作、证据汇合和审校轨迹；故障集验证证据冲突、Agent 超时、权限撤销、预算耗尽、消息重复和 Worker 恢复；不得重复外部动作或假报成功",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/e2e/test_uat_36_multiagent_collaboration.py",
+  "test_file": "tests/e2e/test_uat_36_multiagent_collaboration.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 36.93s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M7-T11 executed locally against canonical test fixtures; 10 JOINT cases complete with full A01-A08 trace; 6 real fault scenarios stop explicitly with 0 fake success/unauthorized/duplicate external actions."
+}

@@ -350,6 +350,12 @@ def build_report(suite: str, mode: str, out_path: Path | None = None, database: 
         from evals.analysis_runner import build_analysis_report
 
         return build_analysis_report(mode, database=database, out_path=out_path)
+    if suite == "m7":
+        if mode == "live":
+            raise SystemExit("M7 multi-agent live mode is BLOCKED (missing ASA_LLM_API_KEY); use --mode rule|scripted")
+        from evals.m7_multiagent_runner import build_m7_report
+
+        return build_m7_report(database=database)
     if suite == "execution":
         if mode not in ("rule", "scripted"):
             raise SystemExit("execution baseline supports --mode rule|scripted only")
@@ -439,6 +445,11 @@ def write_report(report: dict[str, Any], md_path: Path) -> tuple[Path, Path, Pat
         return write_analysis_report(report, md_path)
     if report["meta"]["suite"] == "execution":
         return _write_execution_report(report, md_path)
+    if report["meta"]["suite"] == "m7":
+        from evals.m7_multiagent_runner import write_m7_report
+
+        m7_md, m7_json = write_m7_report(report, md_path)
+        return m7_md, m7_json, m7_json
     md_path.parent.mkdir(parents=True, exist_ok=True)
     json_path = md_path.with_suffix(".json")
     TRACE_DIR.mkdir(parents=True, exist_ok=True)
@@ -506,11 +517,11 @@ def write_report(report: dict[str, Any], md_path: Path) -> tuple[Path, Path, Pat
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ASA evaluation runner (M2 rule-core baseline)")
-    parser.add_argument("--suite", choices=("supply", "aftersales", "multiagent", "analysis", "all", "golden", "execution"), default="supply")
+    parser.add_argument("--suite", choices=("supply", "aftersales", "multiagent", "analysis", "execution", "m7", "all", "golden"), default="supply")
     parser.add_argument("--mode", choices=("rule", "scripted", "live"), default="rule")
     parser.add_argument("--out", default=None)
     parser.add_argument("--strict", action="store_true", help="exit 1 when dataset suite is not executed/failed")
-    parser.add_argument("--database", default=None, help="optional target database override for analysis suite")
+    parser.add_argument("--database", default=None, help="optional target database override for analysis/m7 suites")
     args = parser.parse_args(argv)
     out_path = Path(args.out) if args.out else None
     if out_path is not None and not out_path.is_absolute():
@@ -518,9 +529,26 @@ def main(argv: list[str] | None = None) -> int:
     suite = "supply" if args.suite == "golden" else args.suite
     if suite == "analysis" and args.mode == "live":
         raise SystemExit("analysis live mode is BLOCKED (missing ASA_LLM_API_KEY); use --mode rule|scripted")
+    if suite == "m7":
+        if args.mode == "live":
+            raise SystemExit("M7 multi-agent live mode is BLOCKED (missing ASA_LLM_API_KEY); use --mode rule|scripted")
+        if args.database is None:
+            args.database = "asa_intel_test"
+        if out_path is None:
+            out_path = ROOT / "evals" / "reports" / "m7_multiagent_v1.md"
     report = build_report(suite, args.mode, out_path, database=args.database)
     write_path = out_path or (ROOT / report["artifacts"]["markdown"])
     md_path, json_path, trace_path = write_report(report, write_path)
+    if suite == "m7":
+        print(json.dumps({
+            "markdown": str(md_path), "json": str(json_path), "manifest_ok": report["meta"]["manifest_ok"],
+            "summary": report["summary"], "gate": report["gate"],
+        }, ensure_ascii=False))
+        if not report["meta"]["manifest_ok"]:
+            return 1
+        if args.strict and report["gate"]["overall"] != "PASS":
+            return 1
+        return 0
     if suite == "analysis":
         print(json.dumps({
             "markdown": str(md_path), "json": str(json_path), "manifest_ok": report["meta"]["manifest_ok"],

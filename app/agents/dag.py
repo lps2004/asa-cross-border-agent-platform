@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agents.budget import ANALYSIS_BUDGET
 from app.domain.errors import AppError, ErrorCode
 
 ANALYSIS_ROLES = ("A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08")
@@ -19,15 +20,6 @@ DB_ROLE_BY_CODE = {
 }
 ROLE_CODE_BY_DB = {v: k for k, v in DB_ROLE_BY_CODE.items()}
 DOMAIN_ROLES = ("A03", "A04", "A05", "A06")
-ANALYSIS_BUDGET = {
-    "max_tool_calls": 32,
-    "max_model_calls": 16,
-    "timeout_s": 120.0,
-    "max_parallel_domains": 2,
-    "max_replans": 1,
-    "max_revise": 1,
-    "max_retrieval_rounds": 2,
-}
 SCENE_ACTIVE_ROLES: dict[str, tuple[str, ...]] = {
     "REPLENISHMENT": ("A01", "A02", "A03", "A07", "A08"),
     "FULFILLMENT": ("A01", "A02", "A04", "A07", "A08"),
@@ -79,14 +71,25 @@ def build_dag(scene: str = "REPLENISHMENT") -> dict[str, Any]:
     return dag
 
 
+def build_replan_dag(scene: str, *, previous_version: int = 1, reason: str = "evidence_gap_replan") -> dict[str, Any]:
+    """Build a new deterministic plan version (<=1 replan, so only version 2 is valid)."""
+    if previous_version != 1:
+        raise AppError(ErrorCode.PLAN_INVALID, "at most one replan is allowed")
+    dag = build_dag(scene)
+    dag["plan_version"] = 2
+    dag["reason"] = reason
+    validate_dag(dag)
+    return dag
+
+
 def validate_dag(dag: Any) -> dict[str, Any]:
     if not isinstance(dag, dict):
         raise AppError(ErrorCode.PLAN_INVALID, "dag must be an object")
     scene = dag.get("scene")
     if scene not in SCENE_ACTIVE_ROLES:
         raise AppError(ErrorCode.PLAN_INVALID, f"unsupported analysis scene: {scene}")
-    if dag.get("plan_version") != 1:
-        raise AppError(ErrorCode.PLAN_INVALID, "plan_version must be 1")
+    if dag.get("plan_version") not in (1, 2):
+        raise AppError(ErrorCode.PLAN_INVALID, "plan_version must be 1 or 2")
     nodes = dag.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise AppError(ErrorCode.PLAN_INVALID, "dag nodes are required")

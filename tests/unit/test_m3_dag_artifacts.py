@@ -58,7 +58,7 @@ def test_build_knowledge_dag_skips_replenishment_domain():
     lambda d: (d["nodes"][3].update(status="PENDING", skip_reason=None),
                d["nodes"][4].update(status="PENDING", skip_reason=None)),  # >2 active domain roles
     lambda d: d.update(scene="OTHER"),                           # unsupported scene
-    lambda d: d.update(plan_version=2),
+    lambda d: d.update(plan_version=0),
 ])
 def test_validate_dag_rejects_invalid_graphs(mutate):
     dag = build_dag("REPLENISHMENT")
