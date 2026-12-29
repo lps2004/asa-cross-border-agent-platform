@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-04",
+  "status": "PASSED",
+  "requirement": "HUB-005—007",
+  "scenario": "版本 3 后到版本 2 不覆盖当前；未知源状态保留原值并阻断相关分析",
+  "command": "python -m pytest -q tests/integration/test_uat_04_versioning_unknown_state.py",
+  "test_file": "tests/integration/test_uat_04_versioning_unknown_state.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "3 passed in 2.55s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

@@ -7,6 +7,15 @@ from datetime import datetime
 from app.infrastructure.util import canonical_json
 
 METRIC_VERSION = "v1"
+SUPPLY_RULE_VERSION = "SP-2026-12-v1"
+AFTERSALES_RULE_VERSION = "RP-2026-12-v1"
+METRIC_LAYER_VERSION = METRIC_VERSION
+# Snapshot source identities are derived from these versions; mutate only in tests.
+RULE_VERSIONS: dict[str, str] = {
+    "supply": SUPPLY_RULE_VERSION,
+    "aftersales": AFTERSALES_RULE_VERSION,
+    "metric_layer": METRIC_LAYER_VERSION,
+}
 
 METRIC_DEFINITIONS: tuple[dict, ...] = (
     {

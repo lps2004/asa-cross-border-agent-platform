@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.domain.errors import AppError, ErrorCode
+from app.governance.audit import append_intel_audit
 from app.infrastructure.intel_db import intel_connect
 from app.infrastructure.util import canonical_json, format_db_iso, make_id, now_db
 
@@ -18,6 +19,9 @@ ENTITY_DOMAINS = {
     "inventory": "inventory",
     "order": "orders",
     "customer": "customers",
+    "shop": "shops",
+    "warehouse": "warehouses",
+    "finance_fee": "finance",
 }
 
 
@@ -100,6 +104,35 @@ def validate_entity(entity_type: str, payload: Any) -> Finding | None:
         if not _non_empty_str(payload.get("display_name")):
             return Finding("MISSING", "HIGH", ("missing/invalid display_name",))
         return None
+
+    if entity_type == "shop":
+        missing = []
+        for key in ("shop_id", "shop_name", "channel"):
+            if not _non_empty_str(payload.get(key)):
+                missing.append(f"missing/invalid {key}")
+        if "active" in payload and not isinstance(payload.get("active"), bool):
+            missing.append("invalid active")
+        return Finding("MISSING", "HIGH", tuple(missing)) if missing else None
+
+    if entity_type == "warehouse":
+        missing = []
+        for key in ("warehouse_id", "name"):
+            if not _non_empty_str(payload.get(key)):
+                missing.append(f"missing/invalid {key}")
+        if "active" in payload and not isinstance(payload.get("active"), bool):
+            missing.append("invalid active")
+        if "capacity_units" in payload and (not _is_int(payload.get("capacity_units")) or payload.get("capacity_units") < 0):
+            missing.append("invalid capacity_units")
+        return Finding("MISSING", "HIGH", tuple(missing)) if missing else None
+
+    if entity_type == "finance_fee":
+        missing = []
+        for key in ("fee_id", "order_no", "fee_type", "currency"):
+            if not _non_empty_str(payload.get(key)):
+                missing.append(f"missing/invalid {key}")
+        if not _is_int(payload.get("amount_cents")) or payload.get("amount_cents") < 0:
+            missing.append("missing/invalid amount_cents")
+        return Finding("MISSING", "HIGH", tuple(missing)) if missing else None
 
     return Finding("UNKNOWN", "HIGH", (f"unknown entity_type: {entity_type}",))
 
@@ -220,18 +253,28 @@ class QualityService:
             result.append(item)
         return result
 
-    def resolve_issue(self, issue_id: str, tenant_id: str | None = None, env_id: str | None = None, resolved_at: datetime | None = None) -> dict[str, Any]:
+    def resolve_issue(
+        self,
+        issue_id: str,
+        tenant_id: str | None = None,
+        env_id: str | None = None,
+        resolved_at: datetime | None = None,
+        *,
+        actor: str = "system",
+        role_code: str | None = None,
+        trace_id: str | None = None,
+    ) -> dict[str, Any]:
         conn = intel_connect(self.database, autocommit=False)
         try:
             with conn.cursor() as cur:
                 cur.execute("SELECT * FROM quality_issues WHERE issue_id=%s", (issue_id,))
                 row = cur.fetchone()
                 if row is None:
-                    raise AppError(ErrorCode.NOT_FOUND, f"quality issue not found: {issue_id}")
+                    raise AppError(ErrorCode.NOT_FOUND, "quality issue not found")
                 if tenant_id is not None and row["tenant_id"] != tenant_id:
-                    raise AppError(ErrorCode.FORBIDDEN, "quality issue tenant mismatch")
+                    raise AppError(ErrorCode.NOT_FOUND, "quality issue not found")
                 if env_id is not None and row["env_id"] != env_id:
-                    raise AppError(ErrorCode.FORBIDDEN, "quality issue env mismatch")
+                    raise AppError(ErrorCode.NOT_FOUND, "quality issue not found")
                 ts = resolved_at or now_db()
                 cur.execute(
                     "UPDATE quality_issues SET status='RESOLVED', resolved_at=%s WHERE issue_id=%s",
@@ -239,6 +282,17 @@ class QualityService:
                 )
                 cur.execute("SELECT * FROM quality_issues WHERE issue_id=%s", (issue_id,))
                 updated = dict(cur.fetchone())
+                append_intel_audit(
+                    conn, actor=actor, role_code=role_code, action="quality_issue_resolved",
+                    target=issue_id,
+                    detail={
+                        "tenant_id": row["tenant_id"], "env_id": row["env_id"],
+                        "data_domain": row["data_domain"], "entity_type": row["entity_type"],
+                        "entity_id": row["entity_id"], "issue_type": row["issue_type"],
+                        "previous_status": row["status"], "status": "RESOLVED",
+                    },
+                    trace_id=trace_id,
+                )
             conn.commit()
         except Exception:
             conn.rollback()
@@ -248,6 +302,147 @@ class QualityService:
         if isinstance(updated.get("detail_json"), str):
             updated["detail_json"] = json.loads(updated["detail_json"])
         return updated
+
+    def scan_freshness(
+        self,
+        tenant_id: str,
+        env_id: str,
+        *,
+        data_domain: str | None = None,
+        as_of: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Scan latest raw facts for staleness (>48h by source_updated_at) and isolate STALE issues."""
+        ref = as_of or now_db()
+        domains = {v: k for k, v in ENTITY_DOMAINS.items()}
+        if data_domain:
+            if data_domain not in domains:
+                raise AppError(ErrorCode.INVALID_ARGUMENT, f"unknown data_domain: {data_domain}")
+            entity_types = [domains[data_domain]]
+            domain_map = {domains[data_domain]: data_domain}
+        else:
+            entity_types = list(ENTITY_DOMAINS)
+            domain_map = dict(ENTITY_DOMAINS)
+        sql = """
+            SELECT r.* FROM raw_records r
+            JOIN (
+                SELECT connector_id, entity_type, external_id, MAX(version) AS max_version
+                FROM raw_records WHERE tenant_id=%s AND env_id=%s
+                GROUP BY connector_id, entity_type, external_id
+            ) lv ON lv.connector_id=r.connector_id AND lv.entity_type=r.entity_type
+                 AND lv.external_id=r.external_id AND lv.max_version=r.version
+            WHERE r.tenant_id=%s AND r.env_id=%s
+        """
+        params: list[Any] = [tenant_id, env_id, tenant_id, env_id]
+        if len(entity_types) == 1:
+            sql += " AND r.entity_type=%s"
+            params.append(entity_types[0])
+        conn = intel_connect(self.database, autocommit=False)
+        scanned = 0
+        stale = 0
+        issue_ids: list[str] = []
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                rows = cur.fetchall()
+                for raw in rows:
+                    if raw["entity_type"] not in ENTITY_DOMAINS:
+                        continue
+                    scanned += 1
+                    if not is_stale(raw["source_updated_at"], ref):
+                        continue
+                    stale += 1
+                    dom = domain_map[raw["entity_type"]]
+                    issue_id, _ = insert_issue(
+                        cur,
+                        tenant_id=tenant_id, env_id=env_id, data_domain=dom,
+                        entity_type=raw["entity_type"], entity_id=raw["external_id"],
+                        issue_type="STALE", severity="HIGH", status="ISOLATED",
+                        detail={
+                            "reason": "SOURCE_STALE_SCAN", "raw_id": raw["raw_id"],
+                            "source_updated_at": format_db_iso(raw["source_updated_at"]),
+                            "as_of": format_db_iso(ref), "max_age_hours": DEFAULT_STALE_HOURS,
+                        },
+                        detected_at=ref, raw_id=raw["raw_id"],
+                    )
+                    issue_ids.append(issue_id)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return {"scanned": scanned, "stale": stale, "issue_ids": sorted(set(issue_ids))}
+
+    def coverage_report(
+        self,
+        tenant_id: str,
+        env_id: str,
+        data_domain: str | None = None,
+        *,
+        as_of: datetime | None = None,
+        expected_ids: list[str] | tuple[str, ...] | None = None,
+    ) -> dict[str, Any]:
+        """Per-domain coverage over canonical IDs; missing IDs are never zero-filled."""
+        ref = as_of or now_db()
+        domains = {v: k for k, v in ENTITY_DOMAINS.items()}
+        if data_domain is not None and data_domain not in domains:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, f"unknown data_domain: {data_domain}")
+        if expected_ids is not None and data_domain is None:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "expected_ids requires data_domain")
+        target_domains = [data_domain] if data_domain else sorted(set(ENTITY_DOMAINS.values()))
+        result: dict[str, Any] = {}
+        conn = intel_connect(self.database, autocommit=True)
+        try:
+            with conn.cursor() as cur:
+                for dom in target_domains:
+                    entity_type = domains[dom]
+                    if expected_ids is not None:
+                        expected = sorted({str(x) for x in expected_ids if str(x).strip()})
+                    else:
+                        cur.execute(
+                            """SELECT DISTINCT canonical_id FROM entity_maps
+                               WHERE tenant_id=%s AND env_id=%s AND entity_type=%s AND status='ACTIVE'""",
+                            (tenant_id, env_id, entity_type),
+                        )
+                        expected = sorted({r["canonical_id"] for r in cur.fetchall()})
+                    cur.execute(
+                        """SELECT p.canonical_id, r.source_updated_at, r.observed_at, p.projected_at, p.projection_id
+                           FROM standard_projections p JOIN raw_records r ON r.raw_id=p.raw_id
+                           WHERE p.tenant_id=%s AND p.env_id=%s AND p.entity_type=%s
+                           ORDER BY COALESCE(r.source_updated_at, r.observed_at, p.projected_at),
+                                     r.observed_at, p.projected_at, p.projection_id""",
+                        (tenant_id, env_id, entity_type),
+                    )
+                    latest: dict[str, dict[str, Any]] = {}
+                    for row in cur.fetchall():
+                        latest[row["canonical_id"]] = dict(row)
+                    covered_set = set(latest)
+                    covered_in_expected = [cid for cid in expected if cid in covered_set]
+                    missing = sorted(set(expected) - covered_set)
+                    stale_ids = sorted(
+                        cid for cid in covered_in_expected
+                        if is_stale(latest[cid]["source_updated_at"], ref)
+                    )
+                    latest_rows = [latest[cid] for cid in covered_in_expected]
+                    source_times = [r["source_updated_at"] for r in latest_rows if r["source_updated_at"] is not None]
+                    observed_times = [r["observed_at"] for r in latest_rows if r["observed_at"] is not None]
+                    expected_count = len(expected)
+                    covered_count = len(covered_in_expected)
+                    report = {
+                        "data_domain": dom,
+                        "expected_count": expected_count,
+                        "covered_count": covered_count,
+                        "coverage_rate": round(covered_count / expected_count, 6) if expected_count else 0.0,
+                        "missing_ids": missing,
+                        "stale_ids": stale_ids,
+                        "fresh": bool(covered_count > 0 and not stale_ids),
+                        "last_source_updated_at": format_db_iso(max(source_times)) if source_times else None,
+                        "last_observed_at": format_db_iso(max(observed_times)) if observed_times else None,
+                    }
+                    result[dom] = report
+        finally:
+            conn.close()
+        return result[data_domain] if data_domain else result
 
     def blocking_issues(self, tenant_id: str, env_id: str) -> list[dict[str, Any]]:
         return self.list_issues(tenant_id, env_id, statuses=("OPEN", "ISOLATED"))

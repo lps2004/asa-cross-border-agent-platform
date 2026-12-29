@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-03",
+  "status": "PASSED",
+  "requirement": "HUB-004",
+  "scenario": "重复事件返回原结果；同 ID 换内容隔离，伪签名拒绝",
+  "command": "python -m pytest -q tests/security/test_uat_03_webhook_dedup_signature.py",
+  "test_file": "tests/security/test_uat_03_webhook_dedup_signature.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "3 passed in 1.86s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

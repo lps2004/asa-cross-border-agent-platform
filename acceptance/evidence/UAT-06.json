@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-06",
+  "status": "PASSED",
+  "requirement": "HUB-008—009",
+  "scenario": "WMS 观测时间新但事实时间旧，补货仍判过期；旧报告保留原快照",
+  "command": "python -m pytest -q tests/integration/test_uat_06_freshness_snapshot_retention.py",
+  "test_file": "tests/integration/test_uat_06_freshness_snapshot_retention.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 1.68s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

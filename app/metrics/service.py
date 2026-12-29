@@ -19,14 +19,32 @@ from app.infrastructure.util import (
     parse_iso_to_db,
     sha256_hex,
 )
-from app.metrics.definitions import METRIC_VERSION, ensure_metric_definitions
-from app.quality.service import ENTITY_DOMAINS
+from app.metrics.definitions import METRIC_VERSION, RULE_VERSIONS, ensure_metric_definitions
+from app.quality.service import ENTITY_DOMAINS, QualityService
 
 QUANT = Decimal("0.000001")
 
 
 def _quantize(value: Any) -> Decimal:
     return Decimal(str(value)).quantize(QUANT)
+
+
+def rule_version_sources() -> list[dict[str, str]]:
+    """Rule and metric-layer version rows included in snapshot sources and hash."""
+    entries = (
+        ("supply", f"supply:{RULE_VERSIONS['supply']}", str(RULE_VERSIONS["supply"])),
+        ("aftersales", f"aftersales:{RULE_VERSIONS['aftersales']}", str(RULE_VERSIONS["aftersales"])),
+        ("metric_layer", f"metric_layer:{RULE_VERSIONS['metric_layer']}", str(RULE_VERSIONS["metric_layer"])),
+    )
+    return [
+        {
+            "source_type": "METRIC",
+            "source_id": source_id,
+            "source_version": version,
+            "hash": sha256_hex(canonical_json({"rule": name, "version": version})),
+        }
+        for name, source_id, version in entries
+    ]
 
 
 def compute_snapshot_hash(
@@ -91,7 +109,9 @@ class SnapshotService:
             JOIN raw_records r ON r.raw_id=p.raw_id
             JOIN connectors c ON c.connector_id=r.connector_id
             WHERE p.tenant_id=%s AND p.env_id=%s
-            ORDER BY p.entity_type, p.canonical_id, r.observed_at DESC, r.version DESC,
+            ORDER BY p.entity_type, p.canonical_id,
+                     COALESCE(r.source_updated_at, r.observed_at, p.projected_at) DESC,
+                     r.observed_at DESC, r.version DESC,
                      p.projected_at DESC, p.projection_id DESC
             """,
             (tenant_id, env_id),
@@ -135,6 +155,7 @@ class SnapshotService:
         *,
         version: int | None = None,
         created_at: datetime | None = None,
+        require_coverage: bool = False,
     ) -> dict[str, Any]:
         as_of_db = parse_iso_to_db(as_of) if not isinstance(as_of, datetime) else as_of.replace(tzinfo=None)
         if as_of_db is None:
@@ -143,6 +164,14 @@ class SnapshotService:
             if not isinstance(version, int) or isinstance(version, bool) or version < 1:
                 raise AppError(ErrorCode.INVALID_ARGUMENT, "version must be >= 1")
         ts = created_at or now_db()
+        coverage = QualityService(self.database).coverage_report(tenant_id, env_id, as_of=as_of_db)
+        if require_coverage:
+            for dom, rep in coverage.items():
+                if rep["expected_count"] > 0 and (rep["coverage_rate"] < 1.0 or not rep["fresh"]):
+                    raise AppError(
+                        ErrorCode.QUALITY_BLOCKED,
+                        f"coverage/freshness gate failed for {dom}: coverage={rep['coverage_rate']} fresh={rep['fresh']}",
+                    )
         conn = intel_connect(self.database, autocommit=False)
         try:
             with conn.cursor() as cur:
@@ -181,7 +210,7 @@ class SnapshotService:
 
                 snapshot_id = make_id("SNP-", tenant_id, env_id, version)
                 as_of_iso = format_db_iso(as_of_db)
-                sources: list[dict[str, str]] = []
+                sources: list[dict[str, str]] = rule_version_sources()
                 metrics: list[dict[str, Any]] = []
                 inventory_lineage: list[dict[str, Any]] = []
                 total_available = Decimal("0")
@@ -315,6 +344,20 @@ class SnapshotService:
         finally:
             conn.close()
 
+        freshness = {
+            "as_of": as_of_iso,
+            "fresh": all(not rep["stale_ids"] for rep in coverage.values()),
+            "stale_domains": sorted(dom for dom, rep in coverage.items() if rep["stale_ids"]),
+            "domains": {
+                dom: {
+                    "fresh": rep["fresh"],
+                    "stale_ids": rep["stale_ids"],
+                    "last_source_updated_at": rep["last_source_updated_at"],
+                    "last_observed_at": rep["last_observed_at"],
+                }
+                for dom, rep in coverage.items()
+            },
+        }
         return {
             "snapshot_id": snapshot_id,
             "tenant_id": tenant_id,
@@ -325,6 +368,8 @@ class SnapshotService:
             "status": "READY",
             "source_count": len(sources),
             "metric_count": len(metrics),
+            "coverage": coverage,
+            "freshness": freshness,
         }
 
     def get_snapshot(self, snapshot_id: str) -> dict[str, Any]:
@@ -355,7 +400,13 @@ class SnapshotService:
             conn.close()
         return [dict(r) for r in rows]
 
-    def load_metrics(self, snapshot_id: str, metric_key: str | None = None) -> list[dict[str, Any]]:
+    def load_metrics(
+        self,
+        snapshot_id: str,
+        metric_key: str | None = None,
+        *,
+        role_code: str | None = None,
+    ) -> list[dict[str, Any]]:
         sql = "SELECT * FROM metric_values WHERE snapshot_id=%s"
         params: list[Any] = [snapshot_id]
         if metric_key:
@@ -367,6 +418,20 @@ class SnapshotService:
             with conn.cursor() as cur:
                 cur.execute(sql, params)
                 rows = cur.fetchall()
+                if role_code and rows:
+                    keys = sorted({r["metric_key"] for r in rows})
+                    placeholders = ",".join(["%s"] * len(keys))
+                    cur.execute(
+                        f"SELECT metric_key, definition_json FROM metric_definitions WHERE metric_key IN ({placeholders}) AND active=1",
+                        keys,
+                    )
+                    allowed = {}
+                    for d in cur.fetchall():
+                        definition = json.loads(d["definition_json"]) if isinstance(d["definition_json"], str) else d["definition_json"]
+                        allowed[d["metric_key"]] = set(definition.get("allowed_roles", []))
+                    for key in keys:
+                        if role_code not in allowed.get(key, set()):
+                            raise AppError(ErrorCode.ROLE_VIOLATION, f"role {role_code} cannot load metric {key}")
         finally:
             conn.close()
         result = []

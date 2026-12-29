@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-22",
+  "status": "PASSED",
+  "requirement": "HUB-027",
+  "scenario": "源系统没有幂等与查询能力，拒绝启用相应写动作，不能以人工无限重试替代",
+  "command": "python -m pytest -q tests/contract/test_uat_22_connector_write_capability.py",
+  "test_file": "tests/contract/test_uat_22_connector_write_capability.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "2 passed in 1.71s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-24",
+  "status": "PASSED",
+  "requirement": "HUB-030—031",
+  "scenario": "管理员、Worker 及模型工具都不能越租户；日志无连接器密钥和客户明文",
+  "command": "python -m pytest -q tests/security/test_uat_24_tenant_and_log_redaction.py",
+  "test_file": "tests/security/test_uat_24_tenant_and_log_redaction.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "5 passed in 1.62s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

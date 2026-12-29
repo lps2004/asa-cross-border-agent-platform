@@ -1,37 +1,34 @@
 # -*- coding: utf-8 -*-
-"""Connector capability matrix and entity/domain mapping (docs/03 §3.1)."""
+"""Connector capability matrix and entity/domain mapping (docs/03 §3.1, M5)."""
 from __future__ import annotations
 
 from copy import deepcopy
 
 from app.domain.enums import ConnectorKind
 
-# M1: ERP/OMS/WMS/CRM implemented in the sandbox; FINANCE/CHANNEL are explicit placeholders.
+
+def _caps(kind: str, read_domains: list[str], *, webhook: bool = False) -> dict:
+    return {
+        "kind": kind,
+        "implemented": True,
+        "read_domains": read_domains,
+        "write_actions": [],
+        "receipt_query": False,
+        "webhook": webhook,
+        "import": True,
+        "auth_scope": ["tenant", "env"],
+    }
+
+
+# M5: all six connector families are readable in the local sandbox. Write/receipt
+# capabilities are deliberately not claimed until a real adapter exists.
 CONNECTOR_CAPABILITIES: dict[str, dict] = {
-    ConnectorKind.ERP.value: {
-        "kind": "ERP", "implemented": True, "read_domains": ["catalog"],
-        "write_actions": [], "receipt_query": False, "webhook": False,
-    },
-    ConnectorKind.OMS.value: {
-        "kind": "OMS", "implemented": True, "read_domains": ["orders"],
-        "write_actions": [], "receipt_query": False, "webhook": False,
-    },
-    ConnectorKind.WMS.value: {
-        "kind": "WMS", "implemented": True, "read_domains": ["inventory"],
-        "write_actions": [], "receipt_query": False, "webhook": False,
-    },
-    ConnectorKind.CRM.value: {
-        "kind": "CRM", "implemented": True, "read_domains": ["customers"],
-        "write_actions": [], "receipt_query": False, "webhook": False,
-    },
-    ConnectorKind.FINANCE.value: {
-        "kind": "FINANCE", "implemented": False, "read_domains": [],
-        "write_actions": [], "receipt_query": False, "webhook": False,
-    },
-    ConnectorKind.CHANNEL.value: {
-        "kind": "CHANNEL", "implemented": False, "read_domains": [],
-        "write_actions": [], "receipt_query": False, "webhook": False,
-    },
+    ConnectorKind.ERP.value: _caps("ERP", ["catalog"]),
+    ConnectorKind.OMS.value: _caps("OMS", ["orders"], webhook=True),
+    ConnectorKind.WMS.value: _caps("WMS", ["inventory", "warehouses"]),
+    ConnectorKind.CRM.value: _caps("CRM", ["customers"]),
+    ConnectorKind.FINANCE.value: _caps("FINANCE", ["finance"]),
+    ConnectorKind.CHANNEL.value: _caps("CHANNEL", ["shops"], webhook=True),
 }
 
 DATA_DOMAIN_ENTITY: dict[str, str] = {
@@ -39,6 +36,9 @@ DATA_DOMAIN_ENTITY: dict[str, str] = {
     "inventory": "inventory",
     "orders": "order",
     "customers": "customer",
+    "warehouses": "warehouse",
+    "shops": "shop",
+    "finance": "finance_fee",
 }
 ENTITY_DATA_DOMAIN: dict[str, str] = {v: k for k, v in DATA_DOMAIN_ENTITY.items()}
 SEEDED_KINDS: tuple[str, ...] = tuple(CONNECTOR_CAPABILITIES)

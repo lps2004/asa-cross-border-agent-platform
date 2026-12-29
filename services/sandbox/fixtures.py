@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Deterministic sandbox fixtures for four implemented domains (two tenants/envs)."""
+"""Deterministic sandbox fixtures for all six connector families (two tenants/envs)."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -7,6 +7,10 @@ from copy import deepcopy
 from app.fixtures import synthetic as F
 
 AS_OF = "2026-12-28T12:00:00+08:00"
+SCENARIOS: tuple[str, ...] = (
+    "BASELINE", "STALE_WMS", "MISSING_FEE", "PERMISSION_REVOKED", "DUPLICATE_EVENT",
+)
+SCENARIO_HEADER = "X-ASA-Sandbox-Scenario"
 ALLOWED_SCOPES: dict[str, tuple[str, ...]] = {
     "TNT-000001": ("ENV-000001", "ENV-000002"),
     "TNT-000002": ("ENV-000003", "ENV-000004"),
@@ -16,6 +20,9 @@ DOMAIN_SOURCE_UPDATED_AT: dict[str, str] = {
     "inventory": "2026-12-28T10:00:00+08:00",
     "orders": "2026-12-27T20:00:00+08:00",
     "customers": "2026-12-27T16:00:00+08:00",
+    "warehouses": "2026-12-28T09:00:00+08:00",
+    "shops": "2026-12-28T09:30:00+08:00",
+    "finance": "2026-12-28T08:00:00+08:00",
 }
 
 
@@ -95,6 +102,46 @@ def _records_for(domain: str) -> list[dict]:
                     "region_code": F.REGIONS[(idx - 1) % len(F.REGIONS)][0],
                 },
             ))
+    elif domain == "warehouses":
+        for idx, wh in enumerate(F.WAREHOUSES, start=1):
+            raw_records.append((
+                "warehouse",
+                f"WMS-WH-{idx}",
+                {
+                    "warehouse_id": wh,
+                    "name": f"合成仓库 {idx}",
+                    "region_code": F.REGIONS[(idx - 1) % len(F.REGIONS)][0],
+                    "active": True,
+                    "capacity_units": 10000 * idx,
+                },
+            ))
+    elif domain == "shops":
+        for idx, shop in enumerate(("SHOP-US-01", "SHOP-DE-01"), start=1):
+            raw_records.append((
+                "shop",
+                f"CHN-{shop}",
+                {
+                    "shop_id": shop,
+                    "shop_name": f"合成店铺 {idx}",
+                    "channel": "MARKETPLACE",
+                    "region_code": F.REGIONS[(idx - 1) % len(F.REGIONS)][0],
+                    "active": True,
+                },
+            ))
+    elif domain == "finance":
+        for idx, order in enumerate(F.ORDERS[:4], start=1):
+            raw_records.append((
+                "finance_fee",
+                f"FIN-{order['order_no']}",
+                {
+                    "fee_id": f"FIN-{idx:04d}",
+                    "order_no": order["order_no"],
+                    "fee_type": "COMMISSION",
+                    "amount_cents": 100 * idx,
+                    "currency": "USD",
+                    "status": "POSTED",
+                },
+            ))
     else:
         raise KeyError(domain)
 
@@ -114,9 +161,24 @@ def _records_for(domain: str) -> list[dict]:
 
 
 _DOMAIN_FIXTURES: dict[str, list[dict]] = {
-    domain: _records_for(domain) for domain in ("catalog", "inventory", "orders", "customers")
+    domain: _records_for(domain) for domain in (
+        "catalog", "inventory", "orders", "customers", "warehouses", "shops", "finance"
+    )
 }
 
 
-def domain_records(domain: str) -> list[dict]:
-    return deepcopy(_DOMAIN_FIXTURES[domain])
+def domain_records(domain: str, scenario: str = "BASELINE") -> list[dict]:
+    scenario = (scenario or "BASELINE").upper()
+    if scenario not in SCENARIOS:
+        raise KeyError(scenario)
+    records = deepcopy(_DOMAIN_FIXTURES[domain])
+    if scenario == "STALE_WMS" and domain == "inventory":
+        for record in records:
+            record["source_updated_at"] = "2026-12-20T10:00:00+08:00"
+    elif scenario == "MISSING_FEE" and domain == "finance":
+        records = records[:2]
+    elif scenario == "DUPLICATE_EVENT" and domain == "orders" and records:
+        dup = deepcopy(records[0])
+        dup["cursor"] = str(len(records) + 1)
+        records.append(dup)
+    return records

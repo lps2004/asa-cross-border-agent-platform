@@ -210,7 +210,15 @@ class KnowledgeService:
         role_code: str | None,
         user_id: str | None,
         scope_warehouses: Iterable[str] | None,
+        tenant_id: str | None = None,
+        env_id: str | None = None,
+        scope_shops: Iterable[str] | None = None,
+        scope_customers: Iterable[str] | None = None,
     ) -> bool:
+        if scope.get("tenant_id") not in (None, "") and tenant_id is not None and scope["tenant_id"] != tenant_id:
+            return False
+        if scope.get("env_id") not in (None, "") and env_id is not None and scope["env_id"] != env_id:
+            return False
         roles = scope.get("roles")
         if isinstance(roles, list) and roles:
             if role_code not in roles:
@@ -219,11 +227,16 @@ class KnowledgeService:
         if isinstance(users, list) and users:
             if user_id not in users:
                 return False
-        warehouses = scope.get("warehouses")
-        if isinstance(warehouses, list) and warehouses:
-            caller = set(scope_warehouses or [])
-            if not caller.intersection(set(str(w) for w in warehouses)):
-                return False
+        for dimension, caller_values, caller_scope in (
+            ("warehouses", scope_warehouses, "warehouses"),
+            ("shops", scope_shops, "shops"),
+            ("customers", scope_customers, "customers"),
+        ):
+            allowed = scope.get(caller_scope)
+            if isinstance(allowed, list) and allowed:
+                caller = set(caller_values or [])
+                if not caller.intersection(set(str(w) for w in allowed)):
+                    return False
         return True
 
     @staticmethod
@@ -269,6 +282,8 @@ class KnowledgeService:
         role_code: str | None = None,
         user_id: str | None = None,
         scope_warehouses: Iterable[str] | None = None,
+        scope_shops: Iterable[str] | None = None,
+        scope_customers: Iterable[str] | None = None,
         top_k: int = 5,
         retrieval_mode: str | None = None,
     ) -> list[dict[str, Any]]:
@@ -317,7 +332,9 @@ class KnowledgeService:
             if isinstance(scope, str):
                 scope = json.loads(scope)
             if not self._scope_allows(
-                scope or {}, role_code=role_code, user_id=user_id, scope_warehouses=scope_warehouses,
+                scope or {}, role_code=role_code, user_id=user_id,
+                scope_warehouses=scope_warehouses, tenant_id=tenant_id, env_id=env_id,
+                scope_shops=scope_shops, scope_customers=scope_customers,
             ):
                 continue
             candidates.append({
@@ -350,6 +367,8 @@ class KnowledgeService:
         role_code: str | None = None,
         user_id: str | None = None,
         scope_warehouses: Iterable[str] | None = None,
+        scope_shops: Iterable[str] | None = None,
+        scope_customers: Iterable[str] | None = None,
         top_k: int = 5,
         max_rounds: int = 2,
         retrieval_mode: str | None = None,
@@ -359,8 +378,8 @@ class KnowledgeService:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "max_rounds must be 1 or 2")
         kwargs = dict(
             tenant_id=tenant_id, env_id=env_id, as_of=as_of, role_code=role_code,
-            user_id=user_id, scope_warehouses=scope_warehouses, top_k=top_k,
-            retrieval_mode=retrieval_mode,
+            user_id=user_id, scope_warehouses=scope_warehouses, scope_shops=scope_shops,
+            scope_customers=scope_customers, top_k=top_k, retrieval_mode=retrieval_mode,
         )
         hits = self.search(query, **kwargs)
         if hits:

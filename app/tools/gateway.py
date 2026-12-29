@@ -11,6 +11,7 @@ from typing import Any, Callable
 import jsonschema
 
 from app.domain.errors import AppError, ErrorCode
+from app.governance.audit import is_sensitive_key, sanitize_audit
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, sha256_hex
 from app.tools.models import ToolContext, ToolOutput, ToolResult, canonical_role
@@ -22,7 +23,7 @@ MAX_AUDIT_STRING = 120
 
 
 def _sanitize(value: Any, key: str | None = None, depth: int = 0) -> Any:
-    if key and any(part in key.lower() for part in _SENSITIVE_KEY_PARTS):
+    if key is not None and is_sensitive_key(key):
         return "[REDACTED]"
     if depth > 4:
         return "[TRUNCATED]"
@@ -31,7 +32,8 @@ def _sanitize(value: Any, key: str | None = None, depth: int = 0) -> Any:
     if isinstance(value, (list, tuple)):
         return [_sanitize(v, None, depth + 1) for v in list(value)[:10]]
     if isinstance(value, str):
-        return value if len(value) <= MAX_AUDIT_STRING else value[:MAX_AUDIT_STRING] + "..."
+        clean = sanitize_audit(value)
+        return clean if len(clean) <= MAX_AUDIT_STRING else clean[:MAX_AUDIT_STRING] + "..."
     if isinstance(value, (int, float, bool)) or value is None:
         return value
     return str(value)[:MAX_AUDIT_STRING]
@@ -70,7 +72,7 @@ class ToolGateway:
                     "VALUES (%s,%s,%s,%s,%s,%s,%s)",
                     (
                         now, actor, (role_code or "")[:16] or None, action[:64], target[:120],
-                        canonical_json(detail), (ctx.trace_id or None),
+                        canonical_json(sanitize_audit(detail)), (ctx.trace_id or None),
                     ),
                 )
                 return int(cur.lastrowid)

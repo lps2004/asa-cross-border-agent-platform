@@ -43,6 +43,11 @@ class ConnectorService:
         if status not in ("ACTIVE", "DISABLED", "ERROR"):
             raise AppError(ErrorCode.INVALID_ARGUMENT, f"invalid connector status: {status}")
         caps = capabilities if capabilities is not None else capabilities_for(kind)
+        if caps.get("write_actions") and not caps.get("receipt_query"):
+            raise AppError(
+                ErrorCode.CONNECTOR_UNSUPPORTED,
+                "write_actions require receipt_query capability",
+            )
         conn = self._connect()
         try:
             with conn.cursor() as cur:
@@ -176,3 +181,47 @@ class ConnectorService:
             raise
         finally:
             conn.close()
+
+    def test_connection(self, connector_id: str, adapter: Any) -> dict[str, Any]:
+        """Delegate a connection probe without exposing secret_ref."""
+        connector = self.get(connector_id)
+        if connector is None:
+            raise AppError(ErrorCode.CONNECTOR_NOT_FOUND, f"connector not found: {connector_id}")
+        if str(connector["kind"]).upper() != str(getattr(adapter, "kind", "")).upper():
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "adapter kind does not match registered connector")
+        if connector["status"] != "ACTIVE":
+            raise AppError(ErrorCode.CONNECTOR_DISABLED, f"connector not active: {connector_id}")
+        probe = adapter.test_connection(connector["tenant_id"], connector["env_id"])
+        return {
+            "connector_id": connector_id,
+            "tenant_id": connector["tenant_id"],
+            "env_id": connector["env_id"],
+            "kind": connector["kind"],
+            "status": connector["status"],
+            "ok": bool(probe.get("ok")),
+            "kind_echo": probe.get("kind"),
+        }
+
+    def assert_capability(self, connector_id: str, capability: str, value: Any = None) -> dict[str, Any]:
+        """Fail closed when a connector does not declare the requested capability."""
+        connector = self.get(connector_id)
+        if connector is None:
+            raise AppError(ErrorCode.CONNECTOR_NOT_FOUND, f"connector not found: {connector_id}")
+        if connector["status"] != "ACTIVE":
+            raise AppError(ErrorCode.CONNECTOR_DISABLED, f"connector not active: {connector_id}")
+        caps = connector.get("capabilities_json") or {}
+        allowed = False
+        if capability == "read_domains":
+            allowed = bool(caps.get("implemented")) and value in caps.get("read_domains", [])
+        elif capability == "write_actions":
+            allowed = value in caps.get("write_actions", []) and bool(caps.get("receipt_query"))
+        elif capability in ("receipt_query", "webhook", "import"):
+            allowed = bool(caps.get(capability))
+        else:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, f"unknown capability: {capability}")
+        if not allowed:
+            raise AppError(
+                ErrorCode.CONNECTOR_UNSUPPORTED,
+                f"{connector['kind']} connector lacks capability {capability}={value!r}",
+            )
+        return caps

@@ -11,7 +11,7 @@ EXPECTED_COUNTS = {
     "control": (19, 0, 8),
     "supply": (17, 0, 12),
     "trade": (12, 1, 6),
-    "intel": (39, 0, 3),
+    "intel": (40, 0, 3),
 }
 
 

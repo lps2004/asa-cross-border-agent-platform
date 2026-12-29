@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-25",
+  "status": "PASSED",
+  "requirement": "HUB-033",
+  "scenario": "production 拒绝 sandbox 控制与测试数据；沙箱不能调用生产 URL",
+  "command": "python -m pytest -q tests/security/test_uat_25_sandbox_production_boundary.py",
+  "test_file": "tests/security/test_uat_25_sandbox_production_boundary.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "9 passed in 0.87s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

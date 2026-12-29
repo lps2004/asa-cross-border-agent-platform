@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.domain.errors import AppError, ErrorCode
+from app.governance.scope import ScopeContext, require_scope
 from app.infrastructure.db import business_connect
 from app.metrics.definitions import METRIC_DEFINITIONS, METRIC_VERSION
 
@@ -32,6 +33,12 @@ class QueryContext:
     env_id: str
     snapshot_id: str | None = None
     role_code: str | None = None
+    shop_id: str | None = None
+    warehouse_id: str | None = None
+    customer_id: str | None = None
+    allowed_shops: tuple[str, ...] | None = None
+    allowed_warehouses: tuple[str, ...] | None = None
+    allowed_customers: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +103,24 @@ def _select_metric(question_lower: str) -> str:
 def parse_query_plan(question: str, ctx: QueryContext) -> QueryPlan:
     if not isinstance(question, str) or not question.strip():
         raise AppError(ErrorCode.INVALID_ARGUMENT, "question is required")
+    scope = ScopeContext(
+        tenant_id=ctx.tenant_id,
+        env_id=ctx.env_id,
+        role_code=ctx.role_code,
+        shop_id=ctx.shop_id,
+        warehouse_id=ctx.warehouse_id,
+        customer_id=ctx.customer_id,
+        allowed_shops=ctx.allowed_shops,
+        allowed_warehouses=ctx.allowed_warehouses,
+        allowed_customers=ctx.allowed_customers,
+    )
+    require_scope(
+        scope, shop_id=ctx.shop_id, warehouse_id=ctx.warehouse_id, customer_id=ctx.customer_id,
+    )
+    # Metric snapshot rows only carry sku/dimension_key; fail closed on shop/warehouse/customer
+    # scope filters that cannot be pushed down into SQL instead of ignoring them.
+    if any((ctx.shop_id, ctx.warehouse_id, ctx.customer_id)):
+        raise AppError(ErrorCode.INVALID_ARGUMENT, "scope dimension filter is not supported by metric snapshot")
     q = question.strip()
     if FORBIDDEN_SQL_RE.search(q):
         raise AppError(ErrorCode.INVALID_ARGUMENT, "unsafe SQL-like keyword in question")

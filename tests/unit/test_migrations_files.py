@@ -12,6 +12,7 @@ MIGRATION_FILES = {
     "migrations/supply/0001_init.sql",
     "migrations/trade/0001_init.sql",
     "migrations/intel/0001_init.sql",
+    "migrations/intel/0002_m5_governance.sql",
 }
 
 
@@ -44,3 +45,14 @@ def test_control_ddl_has_v02_base_and_v03_alter_chain():
     assert "CREATE TABLE agent_runs" in control
     assert "CREATE TABLE delegations" in control
     assert "domain IN ('supply', 'aftersales')" in control
+
+
+def test_m5_import_jobs_migration_is_single_append_only_table():
+    sql = (ROOT / "migrations/intel/0002_m5_governance.sql").read_text(encoding="utf-8")
+    assert sql.count("CREATE TABLE ") == 1
+    assert "CREATE TABLE import_jobs" in sql
+    assert "scope_kind" in sql and "'import_only'" in sql
+    assert "uq_import_file" in sql
+    assert "fk_import_connector" in sql
+    for token in ("'PENDING'", "'RUNNING'", "'PARTIAL'", "'COMPLETED'", "'FAILED'"):
+        assert token in sql

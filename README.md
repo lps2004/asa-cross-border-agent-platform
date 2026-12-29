@@ -6,10 +6,10 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 版本 / 状态 | **v0.3（全功能平台版）· M0–M4 已完成（M4 收尾：数据集 v2.1、execution rule/scripted 300/300 PASS、UAT 7 条 PASSED 证据；NVIDIA live 首跑因缺 key 如实 BLOCKED）**；下一步 M5 数据治理全量（2026-12-28） |
-| 文档阶段 | 01–10 全套 v0.3；**M0（四库迁移/账号、两租户 identity/scope、400 条数据集、合成数据 seed、规则金标、CI 门禁）、M1（数据层最小切片）、M2 核心（规则/工具/知识/NL2SQL/ModelGateway 基座）、M3 最小分析链（A01–A08、类型化工件、分析账本与执行域控制面）、M4 执行闭环（5 个受控写动作、stage→gate→apply→verify→review、UNKNOWN/停写/恢复、对账、工作台读模型）+ 收尾（数据集 v2.1、300 条 rule/scripted 实跑 PASS、7 条 UAT 证据、live BLOCKED 记录、`scripts/verify_m4.ps1` 门禁）已完成**；下一步进入 M5 数据治理全量 |
+| 版本 / 状态 | **v0.3（全功能平台版）· M0–M5 已完成（M5 数据治理全量：六类连接器全实现、授权导入 import_jobs、Webhook 验签去重、映射/投影版本、质量覆盖度/新鲜度、规则版本快照、治理隔离基元；UAT 16 条 PASSED（M4 7 + M5 9），全量测试 236 passed；live 首跑因缺 key 如实 BLOCKED）**；下一步 M6 分析面与通用能力全量（2026-12-29） |
+| 文档阶段 | 01–10 全套 v0.3；**M0–M4 已完成**；**M5 数据治理全量已完成**（`import_jobs` 迁移 intel 0002、六类连接器能力矩阵与能力门禁、沙箱边界与固定故障场景、授权文件导入/进度/重试/死信、Webhook 验签去重防重放、shop/warehouse/finance 实体映射与版本、质量覆盖率/新鲜度/修复重放、快照规则版本与指标层、两租户 9 角色/缓存/Worker/审计脱敏隔离、`scripts/verify_m5.ps1`）；下一步 M6 分析面与通用能力全量 |
 | 定位 | 跨境电商 B 端经营分析与受控执行平台（不是消费者商城 / 支付 / 对客客服） |
-| 存储 | MySQL 8.0（容器 `asa-mysql`，`127.0.0.1:33306`）· **4 schema**：`asa_control`（19 表）/ `asa_supply`（17 表）/ `asa_trade`（12 表 + 1 视图）/ `asa_intel`（39 表）；合计 **87 表 / 1 视图 / 29 触发器**（已实跑校验）· Neo4j 快照图投影（`17687` / `17474`）· 全文 / 可选向量检索 · 本地 SQLite 检查点 |
+| 存储 | MySQL 8.0（容器 `asa-mysql`，`127.0.0.1:33306`）· **4 schema**：`asa_control`（19 表）/ `asa_supply`（17 表）/ `asa_trade`（12 表 + 1 视图）/ `asa_intel`（40 表）；合计 **88 表 / 1 视图 / 29 触发器**（已实跑校验）· Neo4j 快照图投影（`17687` / `17474`）· 全文 / 可选向量检索 · 本地 SQLite 检查点 |
 | 服务与端口 | Runtime `:8030`；SupplyService `:8041`；TradeService `:8040`；Sandbox（六类连接器模拟）`:8050`；Web 工作台 `:5173` |
 | 实施路线 | **P1（M0–M4）** 基座与执行闭环 → **P2（M5–M7）** 分析面与数据治理全量 → **P3（M8–M9）** 图查询、全量验收与交付 |
 | 参考 | 大厂架构（见 `09`）：Orca、WorkBuddy / Octop、飞书 aily、Qwen Code / Qwen-Agent、Anthropic commerce-agents + 多 Agent 研究、LangGraph Supervisor、OpenAI Agents SDK Handoffs、MCP、Neo4j GraphRAG、LiteLLM；业务功能：三个学习包（只参考功能与设计，不复制源码 / 数据 / 凭据） |
@@ -24,7 +24,7 @@
 | 01 | [`docs/01_立项说明书.md`](docs/01_立项说明书.md) | AS-PROP-001 | 定位与六簇 + 工作台功能全景、三包边界与「不做」原文依据、统一角色表、大厂机制与差异化、示例链路、O1–O9、硬门槛、P1–P3、关键数字 |
 | 02 | [`docs/02_需求规格说明书.md`](docs/02_需求规格说明书.md) | AS-REQ-001 | 9 类平台角色 + 10 个 Agent 角色、FR 编号、**HUB-001–044 逐条映射**、补货 / 售后业务规则基线、5 写动作与门禁、分析 / 执行两套预算、API 摘要、AC 摘要、NFR-01…12 |
 | 03 | [`docs/03_架构设计说明书.md`](docs/03_架构设计说明书.md) | AS-ARCH-001 | 五层架构与原则、大厂机制落点、L1 六类连接器 / 权威域 / 快照 / 图投影、L2 Tools / Skills / MCP / Memory / Agentic RAG / NL2SQL / NL2Cypher / ModelGateway、L3 双面多 Agent 与类型化工件、L4 受控执行 12 条、身份安全、API / SSE、部署端口、目录结构 |
-| 04 | [`docs/04_数据库设计说明书.md`](docs/04_数据库设计说明书.md) | AS-DB-001 | v0.2 三 schema DDL（48 表 / 1 视图 / 26 触发器）+ **§13 `asa_intel` 39 表 / 3 触发器 + `asa_control` 4 条 ALTER**（87 表 / 1 视图 / 29 触发器，DDL 已临时库实跑）、T1–T16、DB-01…DB-36、DB-OQ-07…10 |
+| 04 | [`docs/04_数据库设计说明书.md`](docs/04_数据库设计说明书.md) | AS-DB-001 | v0.2 三 schema DDL（48 表 / 1 视图 / 26 触发器）+ **§13 `asa_intel` 40 表（含 M5 `0002_m5_governance.sql` 的 `import_jobs`）/ 3 触发器 + `asa_control` 4 条 ALTER**（**88 表 / 1 视图 / 29 触发器**，DDL 已实跑）、T1–T16、DB-01…DB-36、DB-OQ-07…10 |
 | 05 | [`docs/05_评测方案.md`](docs/05_评测方案.md) | AS-EVAL-001 | **400 条**评测集：`supply` 90 + `aftersales` 180 + `multiagent` 30 + `analysis` 100（四类分析 40 / Agentic RAG 15 / NL2SQL 15 / NL2Cypher 15 / 隔离 8 / 预算降级故障 7）；硬门槛（含跨租户 0 泄漏、RAG 无来源断言 0、SQL / Cypher 越界 0）；三模式与双轨验收 |
 | 06 | [`docs/06_实施计划与里程碑.md`](docs/06_实施计划与里程碑.md) | AS-PLAN-001 | 实施原则、P1 M0–M4 / P2 M5–M7 / P3 M8–M9 里程碑与退出标准、测试分层、依赖与环境、工程约定、变更控制、风险 |
 | 07 | [`docs/07_决策记录与评审清单.md`](docs/07_决策记录与评审清单.md) | AS-DEC-001 | v0.3 ADR-32…56（统一角色表、全功能范围、四 schema + Neo4j、分析 / 执行预算分离、5 写动作等）、软目标校准表、已知缺口 KG-15…20、确认项 CK-13…20、自检口径 |
@@ -55,7 +55,7 @@
 
 | 项 | 数值 |
 | --- | --- |
-| MySQL schema / 表 / 视图 / 触发器 | **4 schema**：`asa_control` 19 表 + `asa_supply` 17 表 + `asa_trade` 12 表 + 1 视图 + `asa_intel` 39 表；合计 **87 表 / 1 视图 / 29 触发器**（v0.2 三库 48 表 / 1 视图 / 26 触发器 + `asa_intel` 39 表 / 3 触发器） |
+| MySQL schema / 表 / 视图 / 触发器 | **4 schema**：`asa_control` 19 表 + `asa_supply` 17 表 + `asa_trade` 12 表 + 1 视图 + `asa_intel` 40 表；合计 **88 表 / 1 视图 / 29 触发器**（v0.2 三库 48 表 / 1 视图 / 26 触发器 + `asa_intel` 40 表 / 3 触发器） |
 | 图与检索 | Neo4j 快照图投影（只读分析账号）；全文 / 可选向量检索（`embedding_json`、`ASA_RETRIEVAL_MODE` 预留）；SQLite 仅检查点 |
 | 连接器 | **6 类**（ERP / OMS / WMS / CRM / FINANCE / CHANNEL）；sandbox `:8050` |
 | Agent 角色 | **10 个逻辑角色**：A01–A08 分析面 + E01 售后 + X01 唯一执行者；平台业务角色 **9 类**（ADMIN / INTEGRATOR / ANALYST / BUYER / SUPPORT / FINANCE / MANAGER / EXECUTOR / AUDITOR） |
@@ -81,7 +81,8 @@
 - ✅ **M3 最小分析链已完成（多 Agent 分析面 + 执行域控制面）**：① `app/agents/dag.py` 确定性 DAG（REPLENISHMENT 激活 A01/A02/A03/A07/A08，A04/A05/A06 SKIPPED；KNOWLEDGE 激活 A01/A02/A07/A08；≤2 领域、≤1 重规划、A08 REVISE ≤1、预算 32/16/120 s；含环/缺角色/非法状态校验 `PLAN_INVALID`）；② `app/agents/artifacts.py` 5 类类型化工件严格 JSON Schema（`EVIDENCE_BUNDLE / PROPOSAL_BRIEF / ANALYSIS_REPORT / EXECUTION_RESULT / REVIEW_VERDICT`，非法抛 `ARTIFACT_INVALID`）；③ `app/agents/engine.py` `AnalysisEngine`：租户/环境/用户/仓库 scope 隔离，A02 通过 ToolGateway 调 `get_supply_snapshot / agentic_retrieve / nl2sql`，A03 调 `plan_replenishment`，A07 生成确定性报告并可选调用 ModelGateway（rule/scripted/live，失败降级 `DEGRADED` 并保留原因），A08 先做确定性 hard checks（引用必须可追溯、建议行与 ProposalBrief 一致、范围/限制完整、无写字段），模型 PASS 不可覆盖 hard fail，REVISE 最多 1 次，否则 `BLOCKED / REVIEW_REJECTED`；④ 落库 `analysis_tasks / analysis_plans / task_nodes / agent_messages / agent_artifacts / evidence_refs / analysis_reports / report_claims`，全部工具调用留只追加 `audit_log`（trace_id=analysis_id，仅 4 次读工具）；⑤ `app/agents/execution.py` 执行域控制面（`sessions/runs/agent_runs/delegations`：单活跃 run、单 RUNNING agent_run、≤8 agent_runs、≤3 委派、depth=1、仅 A01 可委派、固定 route 表；写工具仅 X01 单写者）；⑥ `scripts/seed_m3.py` 幂等灌入 3 份补货知识文档 + 两租户 READY 快照（SNP-000001 / SNP-000002，每快照 33 行 metric_values 共 66 行）；⑦ 新增 44 条测试（DAG/工件/硬校验/分析链 rule+scripted+live 降级+预算+隔离/执行域控制面/单写者），`pytest tests/unit tests/integration tests/contract` = **177 passed**；`scripts/verify_m3.ps1` 门禁。
 - ✅ **M4 执行闭环与工作台基础（核心 + 收尾基线完成；live 首跑 BLOCKED）**：① `app/decisions/{gate_ledger,service}.py` 实现控制面事件/审计/过期持久化与 `ChangeService`（stage 补货/退款/改址/CRM 内部工单；双人审批/禁自审/子集 `approved_sku_ids`/代际/24 h/first-wins；R1 买家确认 15 min 与 R2 经理审批 24 h；apply 窗口 15 min）；② `services/supply/service.py`、`services/trade/service.py` 增加 5 个写动作的域执行（幂等键=change_id、snapshot/policy 复核、按供应商/运输方式拆单、退款/改址/内部工单回执）与回读核对 `V-S01..V-S08`/`V-T01..V-T07`；新增 `services/crm/service.py` SQLite 内部工单沙箱（仅 `internal_only=true`、`V-C01..V-C05`、显式 `customer_notified=false`）；③ `app/execution/service.py` 实现 `apply_change`（X01+代际围栏+停写+先落 EXECUTING）、`poll_receipt`/`resolve_unknown`（UNKNOWN 永不自动 FAILED；同键重发最多一次）、`recover_on_startup`、`verify_change`、`review_execution`（仅 A08，R-01..R-05）、`reconcile`（控制面与三域回执双向对账）+ `app/execution/workbench.py` 读模型（sessions/trajectory/approvals/receipts/verifications/reconcile/snapshot）；④ `app/tools/execution_handlers.py` 注册 7 个 X01 写/查询 handler，默认只读 gateway 仍不含写 handler；⑤ 新增 11 条 M4 测试（单测 3 + 集成 8），全仓 `pytest tests/unit tests/integration tests/contract` = **188 passed**；`scripts/verify_m4.ps1` 门禁通过；⑥ **收尾（2026-12-28）**：数据集升级 **v2.1**（v2.0 归档 `evals/datasets/v2.0/`；`scripts/build_dataset_v2_1.py` 重建 400 条，校准 canonical seed/identity/规则/控制面错误码）；新增 `evals/execution_baseline.py`、`evals/execution_scoring.py` 与 `evals/run.py --suite execution`；实跑 `execution_rule_v1` **300/300 PASS**（tool_selection 1.0 / arg 1.0 / task_success 1.0 / routing 1.0 / delegation 1.0，wrong_writes / unauthorized / duplicates 均 0，adversarial 56/56，p95 1030.47 ms），`execution_scripted_v1` **300/300 PASS**（p95 1120.98 ms），两份报告 `overall=PASS`；`acceptance/uat_mapping.json` 升 `v0.3-m4-uat`，UAT-07/11/12/18/19/21/27 共 7 条回填 PASSED 证据，其余 29 条保持 PLANNED；NVIDIA live 首跑因环境无 `ASA_LLM_API_KEY` 记为 **BLOCKED**（`evals/reports/execution_live_v1_blocked.md/.json`，未伪造数字）；诚实边界：评测报告口径的引用/对账 hard gate 与分析面 100 条仍 `NOT_EXECUTED`；Web 工作台 UI 与 SSE 留后续里程碑。
 - 🟡 **M2 门禁未完全关闭（诚实记录）**：`pytest tests/unit tests/integration tests/contract` 在 M2 时点 = **133 passed**（M1 83 + M2 50；M4 后累计 188 passed）；`scripts/verify_m2.ps1` 校验测试、manifest、规则内核与种子；但 `docs/06` 的「300 条 rule 基线通过」与 `docs/05` §5/§8「补货 90 条 M2、售后 180 待 M5、300 条汇总待 M5」口径冲突，且规则基线要求的是同一 5 角色控制面 / 门禁 / 执行账本（M3/M4 才实现）。冻结数据集还存在 U-2001 仅授权 `WH-US-01` 却请求 `WH-DE-01`、两仓计划 260000 分低于 300000 预算却期望 `PLAN_EXCEEDS_BUDGET`、`SUP-S-014` 期望 `DATA_INCOMPLETE` 但 seed 448 行完整、售后订单已超窗却期望 eligible 等不一致；因此 M2 不将 300/90 条基线记为通过，UAT-07/11/12 保持 `PLANNED`（UAT-11 的 `evals` 层未执行）。详见 `docs/07` M2 实施记录。
-- **下一步**：进入 **M5 数据治理全量**（六类连接器、增量/授权导入/Webhook 验签去重、实体映射、质量/覆盖率/新鲜度、两租户 9 角色隔离测试）；live 首跑待用户注入 `ASA_LLM_API_KEY` 后按 `evals/reports/execution_live_v1_blocked.md` 命令补跑。
+- ✅ **M5 数据治理全量已完成（2026-12-29）**：① 迁移 `migrations/intel/0002_m5_governance.sql` 新增 `import_jobs`（40 表 / 88 表总口径），`bootstrap_db.py --env all` 幂等应用；② 六类连接器（ERP/OMS/WMS/CRM/FINANCE/CHANNEL）全部实现读取与能力声明（`read_domains/write_actions/receipt_query/webhook/import/auth_scope`），`ConnectorService.test_connection/assert_capability` 能力门禁显式拒绝未声明的写/回执/Webhook，无回执查询能力不得声明写动作；sandbox 支持六类 fixtures、生产/禁用边界（`SANDBOX_ENABLED=0` / `ASA_ENV=production` 503）与固定故障场景；③ `ImportService` 授权文件导入（仅 `import_only`，JSONL/CSV 坏行隔离、`import_jobs` 进度/死信/幂等重试、不移动 `sync_cursors`、审计）；④ `WebhookService` HMAC-SHA256 验签、±300s 时间窗、事件去重与同事件异内容冲突隔离；⑤ 实体映射扩展至 product/shop/warehouse/order/customer 并支持映射版本/冲突检测/审计；质量中心新增覆盖率（缺失不填零）、48h 事实时间新鲜度扫描、问题解决审计与修复重放；⑥ 快照来源纳入规则/指标层版本（`supply:SP-2026-12-v1`、`aftersales:RP-2026-12-v1`、`metric_layer:v1`），支持覆盖度/新鲜度摘要与可选阻断；⑦ 治理基元 `app/governance`：`ScopeContext`/`require_scope`/`filter_by_scope`、`ScopedCache`、`ScopedJob`/`InMemoryScopedQueue`、统一审计脱敏（ToolGateway 复用）并接入 NL2SQL 与 KnowledgeService；UAT-01–06、22、24、25 共 9 条回填 PASSED，映射升 `v0.3-m5-uat`（16/36 PASSED）；全量 `pytest tests/unit tests/integration tests/contract tests/security` = **236 passed**；`scripts/verify_m5.ps1` 门禁通过。
+- **下一步**：进入 **M6 分析面与通用能力全量**（A04/A05/A06、四类联合分析、预警/候选方案/效果观察、Agentic RAG/NL2SQL/Memory/MCP 占位/Skills、分析面评测）；live 首跑待用户注入 `ASA_LLM_API_KEY` 后按 `evals/reports/execution_live_v1_blocked.md` 命令补跑。
 
 ---
 
@@ -98,11 +99,12 @@
 │   ├── fixtures/                    # ✅ 合成数据规格 synthetic.py（与 seed / 评测 / sandbox 共用）
 │   ├── identity/                    # ✅ 两租户 / 9 角色 / scope 最小实现（M0-T2）
 │   ├── infrastructure/              # ✅ asa_intel 连接 + 业务库最小权限连接 / 哈希与时间工具（M1）+ budget（M2）
-│   ├── connectors/                  # ✅ 六类 ports / HTTP adapter / registry / 连接器与权威域服务（M1）
-│   ├── ingestion/                   # ✅ 增量拉取 / raw_records 版本化 / 游标提交（M1）
-│   ├── projections/                 # ✅ entity_maps / standard_projections / 映射冲突（M1）
-│   ├── quality/                     # ✅ 质量规则（缺失/冲突/未知/陈旧）与 quality_issues（M1）
-│   ├── metrics/                     # ✅ 指标定义 / Decimal 指标值 / 不可变快照与哈希复算（M1）
+│   ├── connectors/                  # ✅ 六类 ports / HTTP adapter / registry / 连接器与权威域服务 / 能力矩阵（M1 + M5）
+│   ├── ingestion/                   # ✅ 增量拉取 / raw_records 版本化 / 游标提交 / 授权文件导入 / Webhook（M1 + M5）
+│   ├── projections/                 # ✅ entity_maps / standard_projections / 映射版本与冲突（M1 + M5）
+│   ├── quality/                     # ✅ 质量规则 / 覆盖率 / 新鲜度 / 问题解决审计（M1 + M5）
+│   ├── metrics/                     # ✅ 指标定义 / Decimal 指标值 / 不可变快照 / 规则版本来源（M1 + M5）
+│   ├── governance/                  # ✅ M5 ScopeContext / 审计脱敏 / ScopedCache / ScopedWorker
 │   ├── rules/                       # ✅ 纯规则引擎：补货预测/分类/计划、售后资格/退款/改址（M2）
 │   ├── knowledge/                   # ✅ 版本化知识文档 + BM25/FULLTEXT + Agentic 两轮检索（M2）
 │   ├── query/                       # ✅ NL2SQL QueryPlan 白名单编译 / 只读执行 / 血缘（M2）
@@ -111,21 +113,21 @@
 │   ├── decisions/                   # ✅ M4 gate_ledger（events/审计/过期）+ ChangeService（stage/gate/代际/子集/first-wins）
 │   ├── execution/                   # ✅ M4 ExecutionService（apply/UNKNOWN/停写/恢复/verify/review/reconcile）+ WorkbenchService 读模型
 │   └── agents/                      # ✅ M3 多 Agent：dag / artifacts / model_handlers / engine（A01–A08 最小分析链）/ execution（执行域控制面）
-├── migrations/                      # ✅ v0.3 迁移（control 0001+0002 / supply / trade / intel）
-├── acceptance/                      # ✅ UAT-01–36 映射（v0.3-m4-uat；7 条 PASSED + evidence/UAT-xx.json，其余 PLANNED）
+├── migrations/                      # ✅ v0.3 迁移（control 0001+0002 / supply / trade / intel 0001 + 0002 import_jobs）
+├── acceptance/                      # ✅ UAT-01–36 映射（v0.3-m5-uat；16 条 PASSED + evidence/UAT-xx.json，其余 PLANNED）
 ├── evals/                           # ✅ gold_schema.py / gold_schema.json / rule_golden_samples.json / execution_baseline.py / execution_scoring.py
 │   ├── run.py                       # ✅ execution rule/scripted 300 条基线 + 分析面未执行明示
 │   ├── datasets/                    # ✅ 400 条 v2.1（12 JSONL + manifest.json + README/CHANGELOG；v2.0/ 归档）
 │   └── reports/                     # 运行报告；execution_rule_v1 / execution_scripted_v1 / execution_live_v1_blocked 已纳入版本库
 ├── scripts/                         # ✅ bootstrap_db.py / seed_fixtures.py / seed_supply.py / seed_trade.py
 │                                    #    seed_m2.py / seed_m3.py / build_dataset_v2_1.py / build_uat_mapping.py / check_docs_consistency.py
-│                                    #    verify_m0.ps1 / verify_m1.ps1 / verify_m2.ps1 / verify_m3.ps1 / verify_m4.ps1
+│                                    #    verify_m0.ps1 / verify_m1.ps1 / verify_m2.ps1 / verify_m3.ps1 / verify_m4.ps1 / verify_m5.ps1
 ├── services/
-│   ├── sandbox/                     # ✅ 六类连接器本地 sandbox（:8050；四类实现 + 两类占位，M1）
+│   ├── sandbox/                     # ✅ 六类连接器本地 sandbox（:8050；六类全实现 + 故障场景 + Webhook 验签，M5）
 │   ├── supply/                      # ✅ SupplyService 域服务（快照/预测/计划/预算，M2）+ M4 补货执行/回执/核对
 │   ├── trade/                       # ✅ TradeService 域服务（订单/售后资格/金额/改址，M2）+ M4 退款/改址执行/回执/核对
 │   └── crm/                         # ✅ M4 CRM 内部工单 SQLite 沙箱（internal_only）
-├── tests/                           # ✅ unit + integration + contract（188 passed）；后续 security / e2e
+├── tests/                           # ✅ unit + integration + contract + security（236 passed）；后续 e2e
 └── （计划后续里程碑创建）
     ├── web/                         # 统一运营工作台（Vite + React 18 + TS + AntD 5 + TanStack Query，:5173）
     └── data/                        # checkpoints.sqlite3 · crm_sandbox.sqlite3 · logs/
@@ -163,3 +165,4 @@
 | **v0.3 M3（最小分析链）** | **2026-12-28** | **多 Agent 分析面 + 执行域控制面**：`app/agents/{dag,artifacts,model_handlers,engine,execution}.py`（A01/A02/A03/A07/A08 确定性 DAG；5 类类型化工件 JSON Schema；`AnalysisEngine` rule/scripted/live 降级、A08 hard checks、REVISE≤1、预算/隔离/只追加审计、分析账本落库；执行域 `runs/agent_runs/delegations` 单活跃/≤8/≤3/depth=1/仅 coord 委派；X01 单写者）；`app/domain/errors.py` 增补 M3 错误码；`scripts/seed_m3.py`（3 补货知识文档 + 2 快照 66 指标值）；`scripts/verify_m3.ps1`；新增 44 条测试，`pytest` = **177 passed**；诚实声明：300/90/400 数据集基线仍未执行、UAT 仍全 PLANNED、live 仅测无 key 降级路径 |
 | **v0.3 M4（执行闭环）** | **2026-12-28** | **受控执行闭环与工作台基础（核心完成，退出门禁未关闭）**：`app/decisions/{gate_ledger,service}.py`（stage/gate/双人审批/禁自审/子集/代际/24 h/first-wins/过期持久化）；`app/execution/{service,workbench}.py`（apply/UNKNOWN/停写/同键单次重发/恢复/verify/review/reconcile/workbench 读模型）；`services/supply` 与 `services/trade` 5 写动作+回执+V-S/V-T 核对；`services/crm/service.py` SQLite 内部工单沙箱（internal_only）；`app/tools/execution_handlers.py` X01 写工具（默认 gateway 仍只读）；新增 11 条 M4 测试，`pytest` = **188 passed**；`scripts/verify_m4.ps1` 通过；诚实声明：300 条 rule+scripted、最小 UAT、NVIDIA live 首跑未执行 |
 | **v0.3 M4 收尾** | **2026-12-28** | **数据集 v2.1 + 300 条 rule/scripted 基线 + 7 条 UAT 证据**：`scripts/build_dataset_v2_1.py` 重建 400 条并归档 v2.0；`evals/execution_baseline.py` / `execution_scoring.py` / `run.py --suite execution` 实跑 rule 300/300 PASS、scripted 300/300 PASS（硬门槛 0/0/0、adversarial 56/56）；UAT 7 条 PASSED 证据（07/11/12/18/19/21/27）；NVIDIA live 首跑因缺 key 如实 BLOCKED；`verify_m4.ps1` 门禁 |
+| **v0.3 M5（数据治理全量）** | **2026-12-29** | **六类连接器 + 数据治理与隔离基元**：intel 0002 `import_jobs`（40 表 / 88 表口径）；六类连接器全实现、能力矩阵与门禁、sandbox 生产边界与故障场景；授权文件导入（幂等/重试/死信/不移动游标）、Webhook HMAC 验签/时间窗/去重/冲突隔离；shop/warehouse/finance 映射与版本、覆盖率/新鲜度/修复重放、规则版本快照；`app/governance` 隔离基元（ScopeContext/ScopedCache/ScopedWorker/审计脱敏）接入 NL2SQL/KnowledgeService/ToolGateway；UAT-01–06/22/24/25 回填 PASSED，映射升 `v0.3-m5-uat`（16/36 PASSED）；全量测试 **236 passed**；`verify_m5.ps1` 门禁 |

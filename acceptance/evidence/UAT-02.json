@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-02",
+  "status": "PASSED",
+  "requirement": "HUB-003—005",
+  "scenario": "同页拉取中断重跑，已接收事件只落一份；游标不越过未提交批次",
+  "command": "python -m pytest -q tests/integration/test_uat_02_pull_commit_cursor.py",
+  "test_file": "tests/integration/test_uat_02_pull_commit_cursor.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "2 passed in 1.25s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

@@ -10,6 +10,7 @@ from typing import Any
 from pymysql.err import IntegrityError
 
 from app.domain.errors import AppError, ErrorCode
+from app.governance.audit import append_intel_audit
 from app.infrastructure.intel_db import intel_connect
 from app.infrastructure.util import canonical_json, format_db_iso, make_id, now_db
 from app.quality.service import ENTITY_DOMAINS, insert_issue, is_stale, validate_entity
@@ -42,6 +43,8 @@ class ProjectionService:
     ) -> str:
         if not all(isinstance(v, str) and v.strip() for v in (tenant_id, env_id, entity_type, canonical_id, source_system, external_id, mapping_version)):
             raise AppError(ErrorCode.INVALID_ARGUMENT, "mapping fields must be non-empty strings")
+        if entity_type not in ENTITY_DOMAINS:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, f"unsupported mapping entity_type: {entity_type}")
         if len(canonical_id) > 64 or len(external_id) > 96 or len(source_system) > 24 or len(mapping_version) > 24:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "mapping field length exceeded")
         map_id = make_id("MAP-", tenant_id, env_id, entity_type, source_system, external_id, mapping_version)
@@ -115,6 +118,131 @@ class ProjectionService:
         finally:
             conn.close()
         return dict(row) if row else None
+
+
+    def list_mappings(
+        self,
+        tenant_id: str,
+        env_id: str,
+        *,
+        entity_type: str | None = None,
+        source_system: str | None = None,
+        canonical_id: str | None = None,
+        mapping_version: str | None = None,
+        statuses: tuple[str, ...] = ("ACTIVE",),
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM entity_maps WHERE tenant_id=%s AND env_id=%s"
+        params: list[Any] = [tenant_id, env_id]
+        if entity_type:
+            sql += " AND entity_type=%s"
+            params.append(entity_type)
+        if source_system:
+            sql += " AND source_system=%s"
+            params.append(source_system)
+        if canonical_id:
+            sql += " AND canonical_id=%s"
+            params.append(canonical_id)
+        if mapping_version:
+            sql += " AND mapping_version=%s"
+            params.append(mapping_version)
+        if statuses:
+            sql += " AND status IN (" + ",".join(["%s"] * len(statuses)) + ")"
+            params.extend(statuses)
+        sql += " ORDER BY entity_type, source_system, external_id, mapping_version"
+        conn = intel_connect(self.database, autocommit=True)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [dict(r) for r in rows]
+
+    def update_mapping(
+        self,
+        tenant_id: str,
+        env_id: str,
+        entity_type: str,
+        source_system: str,
+        external_id: str,
+        canonical_id: str,
+        mapping_version: str,
+        *,
+        actor: str = "system",
+        role_code: str | None = None,
+        trace_id: str | None = None,
+        created_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Write a new mapping version; old versions/projections stay immutable."""
+        if not all(isinstance(v, str) and v.strip() for v in (tenant_id, env_id, entity_type, source_system, external_id, canonical_id, mapping_version)):
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "mapping fields must be non-empty strings")
+        if entity_type not in ENTITY_DOMAINS:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, f"unsupported mapping entity_type: {entity_type}")
+        if len(canonical_id) > 64 or len(external_id) > 96 or len(source_system) > 24 or len(mapping_version) > 24:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "mapping field length exceeded")
+        map_id = make_id("MAP-", tenant_id, env_id, entity_type, source_system, external_id, mapping_version)
+        conn = intel_connect(self.database, autocommit=False)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT map_id, canonical_id, status FROM entity_maps
+                    WHERE tenant_id=%s AND env_id=%s AND entity_type=%s
+                      AND source_system=%s AND external_id=%s AND mapping_version=%s
+                    """,
+                    (tenant_id, env_id, entity_type, source_system, external_id, mapping_version),
+                )
+                existing = cur.fetchone()
+                if existing is not None:
+                    if existing["canonical_id"] == canonical_id and existing["status"] == "ACTIVE":
+                        return {"map_id": existing["map_id"], "mapping_version": mapping_version,
+                                "canonical_id": canonical_id, "idempotent": True}
+                    raise AppError(ErrorCode.MAPPING_CONFLICT, f"mapping version {mapping_version} already exists with another canonical_id")
+                cur.execute(
+                    """
+                    SELECT map_id, mapping_version, canonical_id FROM entity_maps
+                    WHERE tenant_id=%s AND env_id=%s AND entity_type=%s
+                      AND source_system=%s AND external_id=%s
+                    ORDER BY created_at, map_id
+                    """,
+                    (tenant_id, env_id, entity_type, source_system, external_id),
+                )
+                prior = [dict(r) for r in cur.fetchall()]
+                if not prior:
+                    raise AppError(ErrorCode.NOT_FOUND, "mapping source record not found for update")
+                cur.execute(
+                    """
+                    INSERT INTO entity_maps
+                      (map_id, tenant_id, env_id, entity_type, canonical_id,
+                       source_system, external_id, mapping_version, status, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'ACTIVE', %s)
+                    """,
+                    (map_id, tenant_id, env_id, entity_type, canonical_id,
+                     source_system, external_id, mapping_version, created_at or now_db()),
+                )
+                append_intel_audit(
+                    conn, actor=actor, role_code=role_code, action="mapping_updated", target=map_id,
+                    detail={
+                        "tenant_id": tenant_id, "env_id": env_id, "entity_type": entity_type,
+                        "source_system": source_system, "external_id": external_id,
+                        "canonical_id": canonical_id, "mapping_version": mapping_version,
+                        "previous_versions": [p["mapping_version"] for p in prior],
+                    },
+                    trace_id=trace_id,
+                )
+            conn.commit()
+        except AppError:
+            conn.rollback()
+            raise
+        except IntegrityError as exc:
+            conn.rollback()
+            raise AppError(ErrorCode.MAPPING_CONFLICT, f"mapping update conflict: {exc}") from exc
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return {"map_id": map_id, "mapping_version": mapping_version, "canonical_id": canonical_id, "idempotent": False}
 
     # -- projection -------------------------------------------------------
     def _project_raw_cur(

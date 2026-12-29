@@ -83,7 +83,7 @@ def test_full_inventory_snapshot_metrics_hash_and_replay(m1_db):
     snap = SnapshotService(m1_db)
     s1 = snap.build(T1, E1, AS_OF)
     assert s1["version"] == 1 and s1["status"] == "READY"
-    assert s1["source_count"] == 6  # 3 raw + 3 projection sources
+    assert s1["source_count"] == 9  # 3 raw + 3 projection + 3 rule/metric-version sources
     assert s1["metric_count"] == 7  # 3 on_hand + 3 available + 1 total
     assert len(s1["hash"]) == 64
     assert snap.get_snapshot(s1["snapshot_id"])["status"] == "READY"
@@ -104,7 +104,7 @@ def test_full_inventory_snapshot_metrics_hash_and_replay(m1_db):
     assert len(total["lineage_json"]["raw_ids"]) == 3
 
     sources = snap.load_sources(s1["snapshot_id"])
-    assert {s["source_type"] for s in sources} == {"RAW_RECORD", "PROJECTION"}
+    assert {s["source_type"] for s in sources} == {"RAW_RECORD", "PROJECTION", "METRIC"}
     assert all(len(s["hash"]) == 64 for s in sources)
 
     # Explicit duplicate version is rejected (service-level immutability).
@@ -179,7 +179,7 @@ def test_snapshot_quality_gate_blocks_isolated_and_missing_mapping_issues(m1_db)
     assert quality.is_blocked(T1, E1) is False
 
     result = snap.build(T1, E1, AS_OF)
-    assert result["source_count"] == 2 and result["metric_count"] == 3
+    assert result["source_count"] == 5 and result["metric_count"] == 3
     values = _metric_map(snap, result["snapshot_id"])
     assert values[("inventory_available_total", "")] == Decimal("12.000000")
     assert snap.verify_hash(result["snapshot_id"]) is True

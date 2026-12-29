@@ -36,6 +36,7 @@ MIGRATIONS: list[tuple[str, int, str]] = [
     ("supply", 1, "migrations/supply/0001_init.sql"),
     ("trade", 1, "migrations/trade/0001_init.sql"),
     ("intel", 1, "migrations/intel/0001_init.sql"),
+    ("intel", 2, "migrations/intel/0002_m5_governance.sql"),
 ]
 
 
@@ -86,7 +87,7 @@ def _migration_marker(schema_key: str, version: int, rel_path: str) -> str:
 
 def _is_applied(cur, schema_key: str, version: int, rel_path: str, target_db: str, control_db: str) -> bool:
     if schema_key == "intel":
-        # asa_intel intentionally has 39 business tables and no schema_migrations/meta;
+        # asa_intel intentionally has 40 business tables (39 base + import_jobs) and no schema_migrations/meta;
         # track its migration marker in the paired asa_control.meta table.
         cur.execute(
             "SELECT 1 FROM information_schema.tables "

@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-05",
+  "status": "PASSED",
+  "requirement": "HUB-006",
+  "scenario": "同名 SKU 跨租户不合并；映射冲突不按名称猜测",
+  "command": "python -m pytest -q tests/security/test_uat_05_entity_mapping_isolation.py",
+  "test_file": "tests/security/test_uat_05_entity_mapping_isolation.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "3 passed in 3.44s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}

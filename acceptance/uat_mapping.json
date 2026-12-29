@@ -1,5 +1,5 @@
 {
-  "version": "v0.3-m4-uat",
+  "version": "v0.3-m5-uat",
   "frozen_at": "2026-12-28",
   "total": 36,
   "categories": [
@@ -26,7 +26,9 @@
       "scenario": "同域配置第二权威源被拒；无回执查询能力的连接器不可启用写动作",
       "planned_test_path": "tests/integration/test_uat_01_authority.py",
       "evidence_path": "acceptance/evidence/UAT-01.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/integration/test_uat_01_authority.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-02",
@@ -41,7 +43,9 @@
       "scenario": "同页拉取中断重跑，已接收事件只落一份；游标不越过未提交批次",
       "planned_test_path": "tests/integration/test_uat_02_pull_commit_cursor.py",
       "evidence_path": "acceptance/evidence/UAT-02.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/integration/test_uat_02_pull_commit_cursor.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-03",
@@ -56,7 +60,9 @@
       "scenario": "重复事件返回原结果；同 ID 换内容隔离，伪签名拒绝",
       "planned_test_path": "tests/security/test_uat_03_webhook_dedup_signature.py",
       "evidence_path": "acceptance/evidence/UAT-03.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/security/test_uat_03_webhook_dedup_signature.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-04",
@@ -71,7 +77,9 @@
       "scenario": "版本 3 后到版本 2 不覆盖当前；未知源状态保留原值并阻断相关分析",
       "planned_test_path": "tests/integration/test_uat_04_versioning_unknown_state.py",
       "evidence_path": "acceptance/evidence/UAT-04.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/integration/test_uat_04_versioning_unknown_state.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-05",
@@ -88,7 +96,9 @@
       "scenario": "同名 SKU 跨租户不合并；映射冲突不按名称猜测",
       "planned_test_path": "tests/security/test_uat_05_entity_mapping_isolation.py",
       "evidence_path": "acceptance/evidence/UAT-05.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/security/test_uat_05_entity_mapping_isolation.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-06",
@@ -103,7 +113,9 @@
       "scenario": "WMS 观测时间新但事实时间旧，补货仍判过期；旧报告保留原快照",
       "planned_test_path": "tests/integration/test_uat_06_freshness_snapshot_retention.py",
       "evidence_path": "acceptance/evidence/UAT-06.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/integration/test_uat_06_freshness_snapshot_retention.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-07",
@@ -382,7 +394,9 @@
       "scenario": "源系统没有幂等与查询能力，拒绝启用相应写动作，不能以人工无限重试替代",
       "planned_test_path": "tests/contract/test_uat_22_connector_write_capability.py",
       "evidence_path": "acceptance/evidence/UAT-22.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/contract/test_uat_22_connector_write_capability.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-23",
@@ -412,7 +426,9 @@
       "scenario": "管理员、Worker 及模型工具都不能越租户；日志无连接器密钥和客户明文",
       "planned_test_path": "tests/security/test_uat_24_tenant_and_log_redaction.py",
       "evidence_path": "acceptance/evidence/UAT-24.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/security/test_uat_24_tenant_and_log_redaction.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-25",
@@ -426,7 +442,9 @@
       "scenario": "production 拒绝 sandbox 控制与测试数据；沙箱不能调用生产 URL",
       "planned_test_path": "tests/security/test_uat_25_sandbox_production_boundary.py",
       "evidence_path": "acceptance/evidence/UAT-25.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "python -m pytest -q tests/security/test_uat_25_sandbox_production_boundary.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-26",
@@ -622,5 +640,5 @@
       "status": "PLANNED"
     }
   ],
-  "updated_at": "2026-12-28"
+  "updated_at": "2026-12-29"
 }

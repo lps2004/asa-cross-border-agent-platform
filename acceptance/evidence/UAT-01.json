@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-01",
+  "status": "PASSED",
+  "requirement": "HUB-001—002",
+  "scenario": "同域配置第二权威源被拒；无回执查询能力的连接器不可启用写动作",
+  "command": "python -m pytest -q tests/integration/test_uat_01_authority.py",
+  "test_file": "tests/integration/test_uat_01_authority.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "2 passed in 0.90s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "Executed locally against canonical test fixtures; evidence recorded from real pytest run."
+}
