@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -42,10 +43,16 @@ def check_docs_exist_and_key_facts() -> None:
     for rel in REQUIRED_DOCS:
         _read(rel)
     readme = _read("README.md")
-    for token in ("v0.3", "400 条", "88 表 / 1 视图 / 29 触发器", "TNT-000001", "TNT-000002", "M0–M7", "29/36"):
+    for token in (
+        "v0.3", "400 条", "88 表 / 1 视图 / 29 触发器", "TNT-000001", "TNT-000002",
+        "M0–M8", "33/36", "Neo4j", "NL2Cypher", "v0.3-m8-uat",
+    ):
         assert token in readme, f"README missing {token!r}"
     docs05 = _read("docs/05_评测方案.md")
-    for token in ("v2.1", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44"):
+    for token in (
+        "v2.1", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44",
+        "graph_rule_v1", "graph_scripted_v1", "nl2cypher_20.jsonl", "nl2cypher_attacks_10.jsonl",
+    ):
         assert token in docs05, f"docs/05 missing {token!r}"
     docs07 = _read("docs/07_决策记录与评审清单.md")
     ck20 = [line for line in docs07.splitlines() if line.startswith("| CK-20 |")]
@@ -86,7 +93,7 @@ def check_dataset_manifest() -> None:
 
 def check_uat_mapping() -> None:
     mapping = json.loads((ROOT / "acceptance" / "uat_mapping.json").read_text(encoding="utf-8"))
-    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m7-uat"
+    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m8-uat"
     uats = mapping["uats"]
     assert [u["uat_id"] for u in uats] == [f"UAT-{i:02d}" for i in range(1, 37)]
     allowed_categories = set(mapping["categories"])
@@ -109,7 +116,9 @@ def check_uat_mapping() -> None:
             assert (ROOT / test_path).is_file(), test_path
     evidence_files = {p.name for p in (ROOT / "acceptance" / "evidence").iterdir()}
     assert evidence_files == {".gitkeep"} | passed, evidence_files
-    assert len(passed) == 29, len(passed)
+    assert len(passed) == 33, len(passed)
+    planned = {u["uat_id"] for u in uats if u["status"] == "PLANNED"}
+    assert planned == {"UAT-26", "UAT-28", "UAT-29"}, planned
 
 
 def check_rule_goldens_and_secret_hygiene() -> None:
@@ -118,13 +127,23 @@ def check_rule_goldens_and_secret_hygiene() -> None:
     assert [s["id"] for s in goldens["samples"]] == ["RG-01", "RG-02", "RG-03", "RG-04", "RG-05"]
     allowed_ext = {".py", ".md", ".json", ".jsonl", ".sql", ".toml", ".txt", ".example", ".ps1", ".gitignore"}
     skip_dirs = {".git", ".pytest_cache", "__pycache__", ".venv", "venv", "node_modules", "dist"}
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert ".env" in {line.strip() for line in gitignore}, ".env must be gitignored"
+    env_path = ROOT / ".env"
+    if env_path.exists():
+        # M8 local Neo4j credentials live in ignored .env; verify it is not tracked by git.
+        tracked = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", ".env"],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        assert tracked.returncode != 0, "real .env must not be committed/tracked: .env"
     for path in ROOT.rglob("*"):
         if not path.is_file():
             continue
         if any(part in skip_dirs for part in path.parts):
             continue
-        if path.name == ".env":
-            raise AssertionError(f"real .env must not be committed/present: {path}")
+        if path.name in {".env", ".env.local"}:
+            continue
         if path.suffix not in allowed_ext and path.name != ".gitignore":
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
@@ -139,7 +158,7 @@ def main() -> int:
     check_dataset_manifest()
     check_uat_mapping()
     check_rule_goldens_and_secret_hygiene()
-    print("DOCS CONSISTENCY OK: docs=11 dataset=400/12files uat=36 goldens=5")
+    print("DOCS CONSISTENCY OK: docs=11 dataset=400/12files uat=36(v0.3-m8-uat 33 passed) goldens=5 graph-docs=M8")
     return 0
 
 

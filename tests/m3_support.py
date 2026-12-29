@@ -22,6 +22,7 @@ M3_INTEL_TABLES = (
     "analysis_plans",
     "analysis_tasks",
     "metric_values",
+    "graph_projections",
     "snapshot_sources",
     "analysis_snapshots",
 )

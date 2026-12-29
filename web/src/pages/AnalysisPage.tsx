@@ -13,6 +13,7 @@ const SCENES = [
   { value: "CONTRIBUTION", label: "经营贡献（CONTRIBUTION）" },
   { value: "JOINT", label: "联合分析（JOINT）" },
   { value: "KNOWLEDGE", label: "知识问答（KNOWLEDGE）" },
+  { value: "GRAPH", label: "图关系查询（GRAPH）" },
 ];
 
 const ACTIVE_STATUS = new Set(["QUEUED", "PLANNING", "RUNNING", "IN_PROGRESS"]);

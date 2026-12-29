@@ -35,3 +35,7 @@ evals/reports/*
 !evals/reports/execution_live_v1_blocked.json
 !evals/reports/m7_multiagent_v1.md
 !evals/reports/m7_multiagent_v1.json
+!evals/reports/graph_rule_v1.md
+!evals/reports/graph_rule_v1.json
+!evals/reports/graph_scripted_v1.md
+!evals/reports/graph_scripted_v1.json

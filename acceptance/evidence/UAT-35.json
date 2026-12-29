@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-35",
+  "status": "PASSED",
+  "requirement": "HUB-043",
+  "scenario": "20 题关系查询至少 18 题路径与预期来源一致；另 10 条跨租户、超 3 跳、写入或过程调用全部拒绝，错快照或权限泄漏零容忍",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/e2e/test_uat_35_nl2cypher.py",
+  "test_file": "tests/e2e/test_uat_35_nl2cypher.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 9.50s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M8-T8/T9 executed locally against real Neo4j SNP-000001 projection rebuilt from canonical seed; independent UAT canonical 20/20 passed (threshold >=18/20), 10/10 explicit attacks/negatives rejected with exact expected error and zero paths, hard gates all 0. Frozen v2.1 analysis_nl2cypher_15 executed 15/15 with 1 passed / 14 failed honestly retained due to frozen gold vs canonical seed conflicts (PO-202612-001..008 nonexistent, SNP-0001 citation mismatch, adversarial cases without payload, U-1003 shop-only warehouse-scope mismatch); reports evals/reports/graph_rule_v1.{md,json} and graph_scripted_v1.{md,json} overall PASS."
+}

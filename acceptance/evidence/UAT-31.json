@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-31",
+  "status": "PASSED",
+  "requirement": "HUB-039",
+  "scenario": "两个 MCP 端点实测鉴权、工具调用、超时和 schema 变化；伪造租户上下文与模型指定 URL 均拒绝，无服务凭据泄漏",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/contract/test_uat_31_mcp_endpoints.py",
+  "test_file": "tests/contract/test_uat_31_mcp_endpoints.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "5 passed, 2 warnings in 42.20s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M8-T7 executed locally against real Neo4j snapshot projection; knowledge.search and graph.query real calls, explicit GRAPH_NOT_READY without fabricated rows, forged tenant/FORBIDDEN, extra url/cypher/endpoint/database/credentials/username/password rejected INVALID_ARGUMENT, schema drift MCP_SCHEMA_CHANGED audited until re-register, injectable slow graph reader TOOL_TIMEOUT audited with no bolt URI/password leakage. Neo4j 5.26 Community has no custom RBAC; read-only boundary is application guard + READ_ACCESS/execute_read + result scope recheck with separate reader/writer accounts."
+}

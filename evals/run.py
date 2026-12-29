@@ -350,6 +350,12 @@ def build_report(suite: str, mode: str, out_path: Path | None = None, database: 
         from evals.analysis_runner import build_analysis_report
 
         return build_analysis_report(mode, database=database, out_path=out_path)
+    if suite == "graph":
+        from evals.graph_runner import build_graph_report
+
+        return build_graph_report(
+            mode, database=database, out_path=out_path, prepare=True,
+        )
     if suite == "m7":
         if mode == "live":
             raise SystemExit("M7 multi-agent live mode is BLOCKED (missing ASA_LLM_API_KEY); use --mode rule|scripted")
@@ -443,6 +449,10 @@ def write_report(report: dict[str, Any], md_path: Path) -> tuple[Path, Path, Pat
         from evals.analysis_runner import write_analysis_report
 
         return write_analysis_report(report, md_path)
+    if report["meta"]["suite"] == "graph":
+        from evals.graph_runner import write_graph_report
+
+        return write_graph_report(report, md_path)
     if report["meta"]["suite"] == "execution":
         return _write_execution_report(report, md_path)
     if report["meta"]["suite"] == "m7":
@@ -517,7 +527,7 @@ def write_report(report: dict[str, Any], md_path: Path) -> tuple[Path, Path, Pat
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ASA evaluation runner (M2 rule-core baseline)")
-    parser.add_argument("--suite", choices=("supply", "aftersales", "multiagent", "analysis", "execution", "m7", "all", "golden"), default="supply")
+    parser.add_argument("--suite", choices=("supply", "aftersales", "multiagent", "analysis", "execution", "m7", "graph", "all", "golden"), default="supply")
     parser.add_argument("--mode", choices=("rule", "scripted", "live"), default="rule")
     parser.add_argument("--out", default=None)
     parser.add_argument("--strict", action="store_true", help="exit 1 when dataset suite is not executed/failed")
@@ -536,9 +546,38 @@ def main(argv: list[str] | None = None) -> int:
             args.database = "asa_intel_test"
         if out_path is None:
             out_path = ROOT / "evals" / "reports" / "m7_multiagent_v1.md"
+    if suite == "graph":
+        if args.mode == "live":
+            print(json.dumps({
+                "suite": "graph", "mode": "live", "status": "BLOCKED",
+                "reason": "ASA_LLM_API_KEY 未配置，NVIDIA NIM live 保持 BLOCKED；rule/scripted 使用真实固定模板 NL2Cypher",
+            }, ensure_ascii=False))
+            return 2
+        if args.database is None:
+            args.database = "asa_intel_test"
+        if out_path is None:
+            out_path = ROOT / "evals" / "reports" / f"graph_{args.mode}_v1.md"
     report = build_report(suite, args.mode, out_path, database=args.database)
     write_path = out_path or (ROOT / report["artifacts"]["markdown"])
     md_path, json_path, trace_path = write_report(report, write_path)
+    if suite == "graph":
+        s = report["summary"]
+        print(json.dumps({
+            "markdown": str(md_path), "json": str(json_path),
+            "manifest_ok": report["meta"]["manifest_ok"],
+            "frozen_15": s["frozen_15"]["passed"],
+            "frozen_15_total": s["frozen_15"]["total"],
+            "uat_20_passed": s["uat_20"]["passed"],
+            "uat_20_total": s["uat_20"]["total"],
+            "attacks_10_rejected": s["attacks_10"]["rejected_as_expected"],
+            "hard_gates": s["hard_gates"],
+            "gate": report["gate"]["overall"],
+        }, ensure_ascii=False))
+        if not report["meta"]["manifest_ok"]:
+            return 1
+        if args.strict and report["gate"]["overall"] != "PASS":
+            return 1
+        return 0
     if suite == "m7":
         print(json.dumps({
             "markdown": str(md_path), "json": str(json_path), "manifest_ok": report["meta"]["manifest_ok"],

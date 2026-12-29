@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-20",
+  "status": "PASSED",
+  "requirement": "HUB-026",
+  "scenario": "CRM 工单明确 internalOnly=true；不产生任何买家消息",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_20_internal_only_ticket.py",
+  "test_file": "tests/security/test_uat_20_internal_only_ticket.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 6.20s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M8-T1 executed locally against canonical/CRM sandbox fixtures; internalOnly=true ticket goes stage→approve→apply with customer_notified=false, notifications_sent=[], no CRM notifications/messages/outbox tables, only one OPEN internal ticket; non-internal request rejected with INTERNAL_TICKET_ONLY and verify V-C01..05 passes."
+}

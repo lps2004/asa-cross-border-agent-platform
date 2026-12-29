@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-23",
+  "status": "PASSED",
+  "requirement": "HUB-028—029",
+  "scenario": "草稿成功后业务仍待 ERP 审批；效果缺少观察期显示 PENDING_DATA",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests/integration/test_uat_23_receipt_vs_effect.py",
+  "test_file": "tests/integration/test_uat_23_receipt_vs_effect.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 6.05s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M8-T1 executed locally; after replenishment draft apply, purchase order and shipment order both remain DRAFT, effect record has no observed values and reports PENDING_DATA, observe with empty payload rejected INVALID_ARGUMENT; no fabricated success."
+}

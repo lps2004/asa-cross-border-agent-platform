@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.domain.errors import AppError, ErrorCode
 
-SCENES = ("REPLENISHMENT", "FULFILLMENT", "VOC", "CONTRIBUTION", "JOINT", "KNOWLEDGE")
+SCENES = ("REPLENISHMENT", "FULFILLMENT", "VOC", "CONTRIBUTION", "JOINT", "KNOWLEDGE", "GRAPH")
 DOMAIN_SCENES = ("FULFILLMENT", "VOC", "CONTRIBUTION")
 
 _KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -14,6 +14,7 @@ _KEYWORDS: dict[str, tuple[str, ...]] = {
     "REPLENISHMENT": ("补货", "断货", "库存", "安全库存", "replenish"),
     "KNOWLEDGE": ("退货政策", "知识库", "政策问答", "sop", "policy"),
     "JOINT": ("联合分析", "四类", "综合经营", "跨系统"),
+    "GRAPH": ("图查询", "关系路径", "多跳", "到供应商", "采购单关系", "关联哪些订单", "哪个仓库", "nl2cypher", "cypher", "graph query"),
 }
 
 
@@ -28,7 +29,8 @@ def route_scene(question: str, requested_scene: str | None = None) -> str:
     if not text:
         return "REPLENISHMENT"
     matched: list[str] = []
-    for scene in ("JOINT", "FULFILLMENT", "VOC", "CONTRIBUTION", "REPLENISHMENT", "KNOWLEDGE"):
+    # Graph relationship questions route to GRAPH before generic REPLENISHMENT keywords (inventory/库存).
+    for scene in ("JOINT", "GRAPH", "FULFILLMENT", "VOC", "CONTRIBUTION", "REPLENISHMENT", "KNOWLEDGE"):
         if any(k.lower() in text for k in _KEYWORDS[scene]):
             matched.append(scene)
     if "JOINT" in matched:
@@ -53,6 +55,7 @@ def route_from_case(case: dict) -> str:
         "nl2sql": "JOINT",
         "isolation": "JOINT",
         "resilience": "JOINT",
+        "nl2cypher": "GRAPH",
     }
     if subtype in mapping:
         return mapping[subtype]

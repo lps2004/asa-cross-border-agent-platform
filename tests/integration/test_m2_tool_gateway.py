@@ -109,8 +109,14 @@ def test_whitelist_role_violation_unknown_and_missing_handler_are_audited(gatewa
     assert row["action"] == "role_violation" and row["detail"]["reason"] == "unknown_tool"
 
     trace4 = uuid4().hex
+    # M8 registers a real nl2cypher handler; omit it to exercise the missing-handler path.
+    partial = type(gateway)(
+        gateway.registry,
+        {k: v for k, v in gateway.handlers.items() if k != "nl2cypher"},
+        audit_database=db,
+    )
     with pytest.raises(AppError) as err:
-        gateway.invoke(_ctx("A01", trace=trace4), "nl2cypher", {"question": "x"})
+        partial.invoke(_ctx("A01", trace=trace4), "nl2cypher", {"question": "x"})
     assert err.value.code == ErrorCode.TOOL_NOT_AVAILABLE
     assert _audit_rows(trace4, db)[-1]["action"] == "tool_unavailable"
 

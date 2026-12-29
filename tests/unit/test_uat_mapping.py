@@ -17,8 +17,8 @@ def _doc() -> dict:
 
 def test_mapping_has_36_unique_entries():
     doc = _doc()
-    assert doc["version"] == "v0.3-m7-uat"
-    assert doc["frozen_at"] == "2026-12-28"
+    assert doc["version"] == "v0.3-m8-uat"
+    assert doc["frozen_at"] == "2026-12-29"
     assert doc["total"] == 36
     uats = doc["uats"]
     assert len(uats) == 36
@@ -88,7 +88,8 @@ def test_milestones_and_eval_refs_cover_key_stages():
     expected = {f"{u['uat_id']}.json" for u in doc["uats"] if u["status"] == "PASSED"}
     assert names - {".gitkeep"} == expected
     passed_ids = {u["uat_id"] for u in doc["uats"] if u["status"] == "PASSED"}
-    assert len(passed_ids) == 29, len(passed_ids)
-    assert {"UAT-30", "UAT-32", "UAT-36"} <= passed_ids
-    assert {u["status"] for u in doc["uats"] if u["uat_id"] in {"UAT-30", "UAT-32", "UAT-36"}} == {"PASSED"}
-    assert len([u for u in doc["uats"] if u["status"] == "PLANNED"]) == 7
+    assert len(passed_ids) == 33, len(passed_ids)
+    assert {"UAT-20", "UAT-23", "UAT-30", "UAT-31", "UAT-32", "UAT-35", "UAT-36"} <= passed_ids
+    assert {u["status"] for u in doc["uats"] if u["uat_id"] in {"UAT-20", "UAT-23", "UAT-31", "UAT-35"}} == {"PASSED"}
+    assert {u["uat_id"] for u in doc["uats"] if u["status"] == "PLANNED"} == {"UAT-26", "UAT-28", "UAT-29"}
+    assert len([u for u in doc["uats"] if u["status"] == "PLANNED"]) == 3

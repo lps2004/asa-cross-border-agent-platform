@@ -6,8 +6,10 @@ import os
 from typing import Any
 
 from app.domain.errors import AppError, ErrorCode
+from app.graph.projection import current_snapshot as current_graph_snapshot
 from app.knowledge import KnowledgeService
-from app.query.nl2sql import NL2SQLService, QueryContext
+from app.query.nl2cypher import NL2CypherService, QueryContext as GraphQueryContext
+from app.query.nl2sql import NL2SQLService, QueryContext as SQLQueryContext
 from app.tools.gateway import Handler
 from app.tools.models import ToolContext, ToolOutput, canonical_role
 from services.supply.service import SupplyService
@@ -31,11 +33,13 @@ def build_default_handlers(
     trade: TradeService | None = None,
     knowledge: KnowledgeService | None = None,
     nl2sql: NL2SQLService | None = None,
+    nl2cypher: NL2CypherService | None = None,
 ) -> dict[str, Handler]:
     supply_svc = supply or SupplyService()
     trade_svc = trade or TradeService()
     knowledge_svc = knowledge or KnowledgeService()
     nl2sql_svc = nl2sql or NL2SQLService()
+    nl2cypher_svc = nl2cypher or NL2CypherService()
 
     def get_supply_snapshot(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
         _require_warehouse(ctx, args["warehouse_id"])
@@ -128,12 +132,37 @@ def build_default_handlers(
         snapshot_id = args.get("snapshot_id") or ctx.metadata.get("snapshot_id")
         result = nl2sql_svc.execute(
             args["question"],
-            QueryContext(
+            SQLQueryContext(
                 tenant_id=ctx.tenant_id, env_id=ctx.env_id,
                 snapshot_id=snapshot_id, role_code=canonical_role(ctx.role_code),
             ),
         )
         data = result.to_dict()
+        citations = tuple(data.pop("citations", []))
+        return ToolOutput(result=data, citations=citations)
+
+    def nl2cypher_tool(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
+        snapshot_id = ctx.metadata.get("snapshot_id")
+        if not snapshot_id:
+            snap = current_graph_snapshot(ctx.tenant_id, ctx.env_id, database=nl2cypher_svc.database)
+            snapshot_id = snap["snapshot_id"] if snap else ""
+        data = nl2cypher_svc.run(
+            args["question"],
+            GraphQueryContext(
+                tenant_id=ctx.tenant_id, env_id=ctx.env_id, snapshot_id=snapshot_id,
+                allowed_warehouses=tuple(ctx.scope_warehouses) if ctx.scope_warehouses else None,
+                user_id=ctx.user_id, trace_id=ctx.trace_id,
+                analysis_id=ctx.metadata.get("analysis_id"),
+                limit=int(ctx.metadata.get("graph_limit", 10)),
+            ),
+        )
+        if data.get("status") != "EXECUTED":
+            code = data.get("error_code") or "TOOL_EXECUTION_FAILED"
+            try:
+                err_code = ErrorCode(code)
+            except ValueError:
+                err_code = ErrorCode.TOOL_EXECUTION_FAILED
+            raise AppError(err_code, data.get("error") or "graph query rejected")
         citations = tuple(data.pop("citations", []))
         return ToolOutput(result=data, citations=citations)
 
@@ -147,4 +176,5 @@ def build_default_handlers(
         "search_knowledge": search_knowledge,
         "agentic_retrieve": agentic_retrieve,
         "nl2sql": nl2sql_tool,
+        "nl2cypher": nl2cypher_tool,
     }

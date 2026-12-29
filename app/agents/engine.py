@@ -31,6 +31,7 @@ from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, make_id, now_db, sha256_hex
 from app.intelligence.model_gateway import ModelConfig, ModelGateway
 from app.knowledge import KnowledgeService
+from app.query.nl2cypher import NL2CypherService
 from app.query.nl2sql import NL2SQLService
 from app.tools.gateway import ToolGateway
 from app.tools.handlers import build_default_handlers
@@ -266,6 +267,7 @@ class AnalysisEngine:
                 trade=TradeServiceProxy(self._sibling_database("trade")),
                 knowledge=KnowledgeService(database=self.database),
                 nl2sql=NL2SQLService(database=self.database),
+                nl2cypher=NL2CypherService(database=self.database),
             )
             self._tool_gateway = ToolGateway(registry, handlers, audit_database=self.database)
         return self._tool_gateway
@@ -533,7 +535,8 @@ class AnalysisEngine:
         return mapping
 
     def _upsert_report(self, state: dict[str, Any], report_payload: dict[str, Any],
-                       snapshot_id: str, now: datetime) -> str:
+                       snapshot_id: str, now: datetime,
+                       graph_fact_citations: list[str] | None = None) -> str:
         report_id = make_id("RPT-", state["analysis_id"], state.get("plan_version", 1))
         conn = self._conn()
         try:
@@ -590,6 +593,11 @@ class AnalysisEngine:
                         f"{metric['metric_key']}={metric['value']} {metric['unit']}。",
                         [ev] if ev else all_ev,
                     )
+                if graph_fact_citations is not None:
+                    for idx, fact in enumerate(report_payload["facts"]):
+                        cite = graph_fact_citations[idx] if idx < len(graph_fact_citations) else ""
+                        ev = citation_to_ev.get(cite)
+                        insert_claim("FACT", fact, [ev] if ev else all_ev)
                 for hyp in report_payload["hypotheses"]:
                     insert_claim("HYPOTHESIS", hyp, all_ev)
                 for limitation in report_payload["limitations"]:
@@ -844,6 +852,10 @@ class AnalysisEngine:
             if exc.code in {
                 ErrorCode.DATA_INCOMPLETE, ErrorCode.EVIDENCE_INSUFFICIENT,
                 ErrorCode.REVIEW_REJECTED, ErrorCode.OBJECT_NOT_FOUND,
+                ErrorCode.GRAPH_NOT_READY, ErrorCode.NO_PATH_FOUND,
+                ErrorCode.GRAPH_HOP_LIMIT, ErrorCode.CYPHER_WRITE_FORBIDDEN,
+                ErrorCode.CYPHER_FUNCTION_NOT_ALLOWED, ErrorCode.CYPHER_INVALID,
+                ErrorCode.CROSS_TENANT_FORBIDDEN, ErrorCode.SNAPSHOT_MISMATCH,
             }:
                 status = "BLOCKED"
             if exc.code == ErrorCode.BUDGET_EXHAUSTED:
@@ -919,7 +931,8 @@ class AnalysisEngine:
             role_code=role_code, tenant_id=request.tenant_id, env_id=request.env_id,
             user_id=request.user_id, run_id=state["analysis_id"], trace_id=state["analysis_id"],
             scope_warehouses=state["scope_warehouses"], as_of=request.as_of,
-            budget=state["budget"], metadata={"snapshot_id": state["snapshot"]["snapshot_id"]},
+            budget=state["budget"],
+            metadata={"snapshot_id": state["snapshot"]["snapshot_id"], "analysis_id": state["analysis_id"]},
         )
 
     def _run_evidence(self, state: dict[str, Any], node_id: str, *,
@@ -959,11 +972,12 @@ class AnalysisEngine:
         knowledge_query = (
             knowledge_query_override
             or request.knowledge_query
-            or f"补货策略 安全库存 提前期 预算 {request.warehouse_id}"
+            or (request.question if request.scene == "GRAPH"
+                else f"补货策略 安全库存 提前期 预算 {request.warehouse_id}")
         )
         kb_res = tools.invoke(ctx, "agentic_retrieve", {"query": knowledge_query, "max_rounds": 2, "top_k": 3})
         hits = kb_res.result.get("hits") or []
-        if not hits:
+        if not hits and request.scene != "GRAPH":
             gaps.append("KNOWLEDGE_NO_HIT")
         for hit in hits[:3]:
             items.append({
@@ -988,6 +1002,23 @@ class AnalysisEngine:
             "summary": f"库存可用总数指标查询返回 {len(rows)} 行",
             "payload": {"rows": rows, "lineage": sql_data.get("lineage") or {}},
         })
+        if request.scene == "GRAPH":
+            graph_res = tools.invoke(ctx, "nl2cypher", {"question": request.question})
+            graph_data = graph_res.result
+            for path in graph_data.get("paths") or []:
+                ids = " -> ".join(str(n.get("id")) for n in path.get("nodes") or [])
+                items.append({
+                    "type": "GRAPH",
+                    "source_id": str(path["citation"]),
+                    "source_version": f"v{snapshot['version']}",
+                    "citation": str(path["citation"]),
+                    "summary": f"图路径（{path.get('hops', 0)} 跳）：{ids}"[:500],
+                    "payload": {
+                        "path": path, "plan": graph_data.get("plan"),
+                        "lineage": graph_data.get("lineage") or {},
+                        "tool_citations": list(graph_res.citations),
+                    },
+                })
         bundle = {
             "items": items,
             "gaps": gaps,
@@ -1379,6 +1410,28 @@ class AnalysisEngine:
         )
         if not suggestions:
             base_summary = f"{request.warehouse_id} 当前没有需要补货的 SKU。"
+        title = f"{request.warehouse_id} 补货分析报告"
+        fact_citations: list[str] = []
+        if request.scene == "GRAPH":
+            graph_items = [it for it in bundle["items"] if it.get("type") == "GRAPH"]
+            fact_citations = [it["citation"] for it in graph_items]
+            fact_citations = [it["citation"] for it in graph_items]
+            graph_facts = [
+                f"图路径 {it['citation']}：{it.get('summary') or ''}（来源表："
+                f"{', '.join(str(n.get('source', {}).get('table')) for n in ((it.get('payload') or {}).get('path') or {}).get('nodes', []))}）。"
+                for it in graph_items
+            ]
+            facts = graph_facts or ["图查询未返回可用路径。"]
+            hypotheses = ["若同一快照的派生图投影未变化，图路径与来源引用保持有效。"]
+            limitations = [
+                "仅基于同一 READY 快照的派生 Neo4j 图投影，图结果不是独立事实源。",
+                "只读图查询，不执行任何写入、审批或外部平台操作。",
+            ]
+            base_summary = (
+                f"{request.warehouse_id} 图关系查询返回 {len(graph_items)} 条来源路径，"
+                f"路径均带快照与来源表引用。"
+            )
+            title = f"{request.warehouse_id} 图关系分析报告"
         revision_notes = [str(n.get("message") or n.get("code")) for n in notes]
         if revision:
             base_summary = f"{base_summary}（修订 {revision}：已处理审校意见）"
@@ -1408,7 +1461,7 @@ class AnalysisEngine:
             state["degraded_reason"] = exc.code.value
             summary = base_summary
         report_payload = {
-            "title": f"{request.warehouse_id} 补货分析报告",
+            "title": title,
             "summary": summary,
             "facts": facts,
             "hypotheses": hypotheses,
@@ -1430,7 +1483,10 @@ class AnalysisEngine:
             "revision_notes": revision_notes,
         }
         rec = self._persist_artifact(state, "ANALYSIS_REPORT", "synthesis", report_payload, now)
-        report_id = self._upsert_report(state, report_payload, snapshot["snapshot_id"], now)
+        report_id = self._upsert_report(
+            state, report_payload, snapshot["snapshot_id"], now,
+            graph_fact_citations=fact_citations if request.scene == "GRAPH" else None,
+        )
         self._finish_node(node_id, result_digest=rec["digest"])
         msg_type = "revision_submitted" if revision > 0 else "review_request"
         self._log_message(

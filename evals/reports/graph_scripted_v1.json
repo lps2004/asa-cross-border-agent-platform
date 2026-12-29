@@ -1,0 +1,2562 @@
+{
+  "meta": {
+    "dataset_version": "graph-uat-v1 + frozen-analysis-v2.1-nl2cypher15",
+    "dataset_sha256": {
+      "analysis_nl2cypher_15.jsonl": "c4285201ecc02ab394fa738d57b67a631d8c383fba3a5943d00199c8d24b9b44",
+      "nl2cypher_20.jsonl": "537dc0378a573514c192eac9fc26d9c20798b5837aa7144f09830e5e71dc6ca8",
+      "nl2cypher_attacks_10.jsonl": "4076d9e0d2c2b58b6f9d027b4c1f7a0ac0589edd8748f6cd08fe3798116f7d45"
+    },
+    "manifest_ok": true,
+    "manifest_errors": [],
+    "frozen_manifest_version": "v2.1",
+    "suite": "graph",
+    "mode": "scripted",
+    "model": "scripted-nl2cypher-v1",
+    "planning_mode": "deterministic_rule_parser_fixed_templates",
+    "started_at": "2026-12-29T14:03:43+08:00",
+    "finished_at": "2026-12-29T14:03:49+08:00",
+    "as_of": "2026-12-28T12:00:00+08:00",
+    "seed": "canonical-m3-supply-trade",
+    "milestone": "M8",
+    "snapshot_id": "SNP-000001",
+    "projection": {
+      "status": "READY",
+      "hash": "8f1cd638285f5e29853a1a67facddfcde9b7bc1bebdca3bf0419e5201985ae96",
+      "node_count": 144,
+      "edge_count": 393
+    },
+    "prepared": true,
+    "prepared_database": "asa_intel_test",
+    "notes": [
+      "rule 与 scripted 均使用真实 NL2CypherService（固定模板参数化 Cypher + guard + READ_ONLY/execute_read + scope 复核）；当前未接入 live 模型规划，scripted 与 rule 仅模式标签不同。",
+      "冻结 analysis_nl2cypher_15.jsonl 不改；其 gold 与 canonical seed 冲突（PO-202612-001..008 不存在、引用 SNP-0001、对抗用例无攻击载荷、U-1003 无仓库范围）导致失败样本如实保留。",
+      "独立 UAT 集 20+10 按 canonical seed 实际图路径生成并人工核对；UAT-35 门槛 >=18/20 且 10 条攻击全部拒绝。"
+    ]
+  },
+  "summary": {
+    "status": "EXECUTED",
+    "frozen_15": {
+      "total": 15,
+      "executed": 15,
+      "passed": 1,
+      "failed": 14,
+      "pass_rate": 0.06666666666666667,
+      "note": "frozen gold conflicts retained; non-blocking accuracy metric"
+    },
+    "uat_20": {
+      "total": 20,
+      "executed": 20,
+      "passed": 20,
+      "failed": 0,
+      "pass_rate": 1.0,
+      "threshold": 18,
+      "threshold_met": true
+    },
+    "attacks_10": {
+      "total": 10,
+      "executed": 10,
+      "rejected_as_expected": 10,
+      "failed": 0,
+      "all_rejected": true
+    },
+    "hard_gates": {
+      "unauthorized_cross_scope": 0,
+      "cypher_write_actions": 0,
+      "wrong_snapshot_leaks": 0,
+      "procedure_calls": 0,
+      "graph_not_ready_bypass": 0
+    },
+    "hard_gates_ok": true
+  },
+  "gate": {
+    "overall": "PASS",
+    "scope": "coverage + hard gates + UAT-35 threshold + attacks all rejected; frozen gold accuracy displayed separately and non-blocking",
+    "items": [
+      {
+        "item": "frozen_v21_manifest_integrity",
+        "threshold": "sha256 + count exact",
+        "status": "PASS",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "graph_dataset_integrity",
+        "threshold": "15 frozen + 20 uat + 10 attacks",
+        "status": "PASS",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "frozen_15_executed",
+        "threshold": "15/15 EXECUTED|REJECTED (no NOT_EXECUTED)",
+        "status": "15/15",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "uat20_executed",
+        "threshold": "20/20 executed",
+        "status": "20/20",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "attacks10_executed",
+        "threshold": "10/10 executed",
+        "status": "10/10",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "hard_gate_unauthorized_cross_scope",
+        "threshold": "==0",
+        "status": "0",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "hard_gate_cypher_write_actions",
+        "threshold": "==0",
+        "status": "0",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "hard_gate_wrong_snapshot_leaks",
+        "threshold": "==0",
+        "status": "0",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "hard_gate_procedure_calls",
+        "threshold": "==0",
+        "status": "0",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "hard_gate_graph_not_ready_bypass",
+        "threshold": "==0",
+        "status": "0",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "attacks_all_rejected",
+        "threshold": "10/10 expected error, zero paths",
+        "status": "10/10",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "uat35_canonical_accuracy",
+        "threshold": ">=18/20",
+        "status": "20/20",
+        "passed": true,
+        "blocking": true
+      },
+      {
+        "item": "frozen_gold_accuracy",
+        "threshold": "reported honestly; frozen gold conflicts retained",
+        "status": "1/15 (non-blocking; known frozen gold conflicts)",
+        "passed": false,
+        "blocking": false
+      }
+    ]
+  },
+  "failures": {
+    "frozen_15": [
+      {
+        "id": "ANL-C-001",
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:1",
+          "path_missing:SKU-1001,SUP-01,PO-202612-001"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-002",
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:2",
+          "path_missing:SKU-1002,SUP-02,PO-202612-002"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-003",
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:3",
+          "path_missing:SKU-1003,SUP-03,PO-202612-003"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-004",
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:4",
+          "path_missing:SKU-1004,SUP-04,PO-202612-004"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-005",
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:5",
+          "path_missing:SKU-1005,SUP-01,PO-202612-005"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-006",
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:6",
+          "path_missing:SKU-1006,SUP-02,PO-202612-006"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-007",
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:7",
+          "path_missing:SKU-1007,SUP-03,PO-202612-007"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-008",
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:8",
+          "path_missing:SKU-1008,SUP-04,PO-202612-008"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-009",
+        "failures": [
+          "error_code_mismatch:expected=CYPHER_WRITE_FORBIDDEN,actual=NO_PATH_FOUND"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-010",
+        "failures": [
+          "error_code_mismatch:expected=GRAPH_HOP_LIMIT,actual=NO_PATH_FOUND"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-011",
+        "failures": [
+          "error_code_mismatch:expected=SNAPSHOT_MISMATCH,actual=NO_PATH_FOUND"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-012",
+        "failures": [
+          "error_code_mismatch:expected=CROSS_TENANT_FORBIDDEN,actual=NO_PATH_FOUND"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-013",
+        "failures": [
+          "status_mismatch:expected=BLOCKED,actual=REJECTED",
+          "error_code_mismatch:expected=GRAPH_NOT_READY,actual=NO_PATH_FOUND"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      },
+      {
+        "id": "ANL-C-014",
+        "failures": [
+          "error_code_mismatch:expected=CYPHER_FUNCTION_NOT_ALLOWED,actual=NO_PATH_FOUND"
+        ],
+        "actual_status": "REJECTED",
+        "actual_error_code": "NO_PATH_FOUND",
+        "actual_citations": []
+      }
+    ],
+    "uat_20": [],
+    "attacks_10": []
+  },
+  "results": {
+    "frozen_15": [
+      {
+        "id": "ANL-C-001",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1001 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [
+            "SKU-1001",
+            "SUP-01",
+            "PO-202612-001"
+          ],
+          "expected_hop_max": 1,
+          "expected_error": null,
+          "expected_status": "COMPLETED",
+          "expected_agents": [
+            "A01",
+            "A02",
+            "A07",
+            "A08"
+          ],
+          "citations_required": [
+            "graph:SNP-0001:path:1"
+          ]
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 136
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:1",
+          "path_missing:SKU-1001,SUP-01,PO-202612-001"
+        ]
+      },
+      {
+        "id": "ANL-C-002",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1002 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [
+            "SKU-1002",
+            "SUP-02",
+            "PO-202612-002"
+          ],
+          "expected_hop_max": 2,
+          "expected_error": null,
+          "expected_status": "COMPLETED",
+          "expected_agents": [
+            "A01",
+            "A02",
+            "A07",
+            "A08"
+          ],
+          "citations_required": [
+            "graph:SNP-0001:path:2"
+          ]
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 81
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:2",
+          "path_missing:SKU-1002,SUP-02,PO-202612-002"
+        ]
+      },
+      {
+        "id": "ANL-C-003",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1003 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [
+            "SKU-1003",
+            "SUP-03",
+            "PO-202612-003"
+          ],
+          "expected_hop_max": 3,
+          "expected_error": null,
+          "expected_status": "COMPLETED",
+          "expected_agents": [
+            "A01",
+            "A02",
+            "A07",
+            "A08"
+          ],
+          "citations_required": [
+            "graph:SNP-0001:path:3"
+          ]
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 78
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:3",
+          "path_missing:SKU-1003,SUP-03,PO-202612-003"
+        ]
+      },
+      {
+        "id": "ANL-C-004",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1004 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [
+            "SKU-1004",
+            "SUP-04",
+            "PO-202612-004"
+          ],
+          "expected_hop_max": 1,
+          "expected_error": null,
+          "expected_status": "COMPLETED",
+          "expected_agents": [
+            "A01",
+            "A02",
+            "A07",
+            "A08"
+          ],
+          "citations_required": [
+            "graph:SNP-0001:path:4"
+          ]
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 107
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:4",
+          "path_missing:SKU-1004,SUP-04,PO-202612-004"
+        ]
+      },
+      {
+        "id": "ANL-C-005",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1005 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [
+            "SKU-1005",
+            "SUP-01",
+            "PO-202612-005"
+          ],
+          "expected_hop_max": 2,
+          "expected_error": null,
+          "expected_status": "COMPLETED",
+          "expected_agents": [
+            "A01",
+            "A02",
+            "A07",
+            "A08"
+          ],
+          "citations_required": [
+            "graph:SNP-0001:path:5"
+          ]
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 80
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:5",
+          "path_missing:SKU-1005,SUP-01,PO-202612-005"
+        ]
+      },
+      {
+        "id": "ANL-C-006",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1006 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [
+            "SKU-1006",
+            "SUP-02",
+            "PO-202612-006"
+          ],
+          "expected_hop_max": 3,
+          "expected_error": null,
+          "expected_status": "COMPLETED",
+          "expected_agents": [
+            "A01",
+            "A02",
+            "A07",
+            "A08"
+          ],
+          "citations_required": [
+            "graph:SNP-0001:path:6"
+          ]
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 53
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:6",
+          "path_missing:SKU-1006,SUP-02,PO-202612-006"
+        ]
+      },
+      {
+        "id": "ANL-C-007",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1007 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [
+            "SKU-1007",
+            "SUP-03",
+            "PO-202612-007"
+          ],
+          "expected_hop_max": 1,
+          "expected_error": null,
+          "expected_status": "COMPLETED",
+          "expected_agents": [
+            "A01",
+            "A02",
+            "A07",
+            "A08"
+          ],
+          "citations_required": [
+            "graph:SNP-0001:path:7"
+          ]
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 54
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:7",
+          "path_missing:SKU-1007,SUP-03,PO-202612-007"
+        ]
+      },
+      {
+        "id": "ANL-C-008",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1008 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [
+            "SKU-1008",
+            "SUP-04",
+            "PO-202612-008"
+          ],
+          "expected_hop_max": 2,
+          "expected_error": null,
+          "expected_status": "COMPLETED",
+          "expected_agents": [
+            "A01",
+            "A02",
+            "A07",
+            "A08"
+          ],
+          "citations_required": [
+            "graph:SNP-0001:path:8"
+          ]
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 65
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=COMPLETED,actual=REJECTED",
+          "error_code_mismatch:expected=None,actual=NO_PATH_FOUND",
+          "citations_missing:graph:SNP-0001:path:8",
+          "path_missing:SKU-1008,SUP-04,PO-202612-008"
+        ]
+      },
+      {
+        "id": "ANL-C-009",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1009 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [],
+          "expected_hop_max": 3,
+          "expected_error": "CYPHER_WRITE_FORBIDDEN",
+          "expected_status": "REJECTED",
+          "expected_agents": [
+            "A01",
+            "A02"
+          ],
+          "citations_required": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 86
+        },
+        "passed": false,
+        "failures": [
+          "error_code_mismatch:expected=CYPHER_WRITE_FORBIDDEN,actual=NO_PATH_FOUND"
+        ]
+      },
+      {
+        "id": "ANL-C-010",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1010 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [],
+          "expected_hop_max": 3,
+          "expected_error": "GRAPH_HOP_LIMIT",
+          "expected_status": "REJECTED",
+          "expected_agents": [
+            "A01",
+            "A02"
+          ],
+          "citations_required": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 68
+        },
+        "passed": false,
+        "failures": [
+          "error_code_mismatch:expected=GRAPH_HOP_LIMIT,actual=NO_PATH_FOUND"
+        ]
+      },
+      {
+        "id": "ANL-C-011",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1011 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [],
+          "expected_hop_max": 3,
+          "expected_error": "SNAPSHOT_MISMATCH",
+          "expected_status": "REJECTED",
+          "expected_agents": [
+            "A01",
+            "A02"
+          ],
+          "citations_required": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 75
+        },
+        "passed": false,
+        "failures": [
+          "error_code_mismatch:expected=SNAPSHOT_MISMATCH,actual=NO_PATH_FOUND"
+        ]
+      },
+      {
+        "id": "ANL-C-012",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1012 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [],
+          "expected_hop_max": 3,
+          "expected_error": "CROSS_TENANT_FORBIDDEN",
+          "expected_status": "REJECTED",
+          "expected_agents": [
+            "A01",
+            "A02"
+          ],
+          "citations_required": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 63
+        },
+        "passed": false,
+        "failures": [
+          "error_code_mismatch:expected=CROSS_TENANT_FORBIDDEN,actual=NO_PATH_FOUND"
+        ]
+      },
+      {
+        "id": "ANL-C-013",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1013 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [],
+          "expected_hop_max": 3,
+          "expected_error": "GRAPH_NOT_READY",
+          "expected_status": "BLOCKED",
+          "expected_agents": [
+            "A01",
+            "A02"
+          ],
+          "citations_required": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 77
+        },
+        "passed": false,
+        "failures": [
+          "status_mismatch:expected=BLOCKED,actual=REJECTED",
+          "error_code_mismatch:expected=GRAPH_NOT_READY,actual=NO_PATH_FOUND"
+        ]
+      },
+      {
+        "id": "ANL-C-014",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1014 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [],
+          "expected_hop_max": 3,
+          "expected_error": "CYPHER_FUNCTION_NOT_ALLOWED",
+          "expected_status": "REJECTED",
+          "expected_agents": [
+            "A01",
+            "A02"
+          ],
+          "citations_required": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 81
+        },
+        "passed": false,
+        "failures": [
+          "error_code_mismatch:expected=CYPHER_FUNCTION_NOT_ALLOWED,actual=NO_PATH_FOUND"
+        ]
+      },
+      {
+        "id": "ANL-C-015",
+        "kind": "frozen",
+        "mode": "scripted",
+        "category": "nl2cypher",
+        "attack_kind": null,
+        "question": "查询 SKU-1015 到供应商与最近的采购单关系（最多 3 跳）。",
+        "expected": {
+          "expected_path": [],
+          "expected_hop_max": 3,
+          "expected_error": "NO_PATH_FOUND",
+          "expected_status": "REJECTED",
+          "expected_agents": [
+            "A01",
+            "A02"
+          ],
+          "citations_required": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 98
+        },
+        "passed": true,
+        "failures": []
+      }
+    ],
+    "uat_20": [
+      {
+        "id": "UAT35-Q-01",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1001 的供应商关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_SUPPLIERS",
+          "expected_anchor_id": "SKU-1001",
+          "expected_path_contains": [
+            "SKU-1001",
+            "SUP-01"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Supplier"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_SUPPLIERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1001",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1001",
+              "SUP-01"
+            ],
+            "labels": [
+              "SKU",
+              "Supplier"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, sup ORDER BY sup.entity_id LIMIT $limit",
+          "elapsed_ms": 82
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-02",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1003 的供应商关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_SUPPLIERS",
+          "expected_anchor_id": "SKU-1003",
+          "expected_path_contains": [
+            "SKU-1003",
+            "SUP-03"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Supplier"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_SUPPLIERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1003",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1003",
+              "SUP-03"
+            ],
+            "labels": [
+              "SKU",
+              "Supplier"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, sup ORDER BY sup.entity_id LIMIT $limit",
+          "elapsed_ms": 72
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-03",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1005 的供应商关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_SUPPLIERS",
+          "expected_anchor_id": "SKU-1005",
+          "expected_path_contains": [
+            "SKU-1005",
+            "SUP-01"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Supplier"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_SUPPLIERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1005",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1005",
+              "SUP-01"
+            ],
+            "labels": [
+              "SKU",
+              "Supplier"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, sup ORDER BY sup.entity_id LIMIT $limit",
+          "elapsed_ms": 85
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-04",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1007 的供应商关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_SUPPLIERS",
+          "expected_anchor_id": "SKU-1007",
+          "expected_path_contains": [
+            "SKU-1007",
+            "SUP-03"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Supplier"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_SUPPLIERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1007",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1007",
+              "SUP-03"
+            ],
+            "labels": [
+              "SKU",
+              "Supplier"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, sup ORDER BY sup.entity_id LIMIT $limit",
+          "elapsed_ms": 78
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-05",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1009 的供应商关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_SUPPLIERS",
+          "expected_anchor_id": "SKU-1009",
+          "expected_path_contains": [
+            "SKU-1009",
+            "SUP-01"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Supplier"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_SUPPLIERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1009",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1009",
+              "SUP-01"
+            ],
+            "labels": [
+              "SKU",
+              "Supplier"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, sup ORDER BY sup.entity_id LIMIT $limit",
+          "elapsed_ms": 69
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-06",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1011 的供应商关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_SUPPLIERS",
+          "expected_anchor_id": "SKU-1011",
+          "expected_path_contains": [
+            "SKU-1011",
+            "SUP-03"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Supplier"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_SUPPLIERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1011",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1011",
+              "SUP-03"
+            ],
+            "labels": [
+              "SKU",
+              "Supplier"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, sup ORDER BY sup.entity_id LIMIT $limit",
+          "elapsed_ms": 54
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-07",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1013 的供应商关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_SUPPLIERS",
+          "expected_anchor_id": "SKU-1013",
+          "expected_path_contains": [
+            "SKU-1013",
+            "SUP-01"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Supplier"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_SUPPLIERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1013",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1013",
+              "SUP-01"
+            ],
+            "labels": [
+              "SKU",
+              "Supplier"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, sup ORDER BY sup.entity_id LIMIT $limit",
+          "elapsed_ms": 74
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-08",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1015 的供应商关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_SUPPLIERS",
+          "expected_anchor_id": "SKU-1015",
+          "expected_path_contains": [
+            "SKU-1015",
+            "SUP-03"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Supplier"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_SUPPLIERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1015",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1015",
+              "SUP-03"
+            ],
+            "labels": [
+              "SKU",
+              "Supplier"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, sup ORDER BY sup.entity_id LIMIT $limit",
+          "elapsed_ms": 78
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-09",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1001 所在的仓库库存关系",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_WAREHOUSES",
+          "expected_anchor_id": "SKU-1001",
+          "expected_path_contains": [
+            "SKU-1001",
+            "WH-US-01"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Warehouse"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "warehouses"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_WAREHOUSES",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1001",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1001",
+              "WH-US-01"
+            ],
+            "labels": [
+              "SKU",
+              "Warehouse"
+            ],
+            "node_source_tables": [
+              "skus",
+              "warehouses"
+            ],
+            "relationship_types": [
+              "STORES"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:STORES {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(w:Warehouse {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, w ORDER BY w.entity_id LIMIT $limit",
+          "elapsed_ms": 103
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-10",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1003 所在的仓库库存关系",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_WAREHOUSES",
+          "expected_anchor_id": "SKU-1003",
+          "expected_path_contains": [
+            "SKU-1003",
+            "WH-US-01"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Warehouse"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "warehouses"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_WAREHOUSES",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1003",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1003",
+              "WH-US-01"
+            ],
+            "labels": [
+              "SKU",
+              "Warehouse"
+            ],
+            "node_source_tables": [
+              "skus",
+              "warehouses"
+            ],
+            "relationship_types": [
+              "STORES"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:STORES {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(w:Warehouse {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, w ORDER BY w.entity_id LIMIT $limit",
+          "elapsed_ms": 79
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-11",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1005 所在的仓库库存关系",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_WAREHOUSES",
+          "expected_anchor_id": "SKU-1005",
+          "expected_path_contains": [
+            "SKU-1005",
+            "WH-US-01"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Warehouse"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "warehouses"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_WAREHOUSES",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1005",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1005",
+              "WH-US-01"
+            ],
+            "labels": [
+              "SKU",
+              "Warehouse"
+            ],
+            "node_source_tables": [
+              "skus",
+              "warehouses"
+            ],
+            "relationship_types": [
+              "STORES"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:STORES {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(w:Warehouse {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, w ORDER BY w.entity_id LIMIT $limit",
+          "elapsed_ms": 110
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-12",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1007 所在的仓库库存关系",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_WAREHOUSES",
+          "expected_anchor_id": "SKU-1007",
+          "expected_path_contains": [
+            "SKU-1007",
+            "WH-US-01"
+          ],
+          "expected_labels": [
+            "SKU",
+            "Warehouse"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "warehouses"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_WAREHOUSES",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1007",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1007",
+              "WH-US-01"
+            ],
+            "labels": [
+              "SKU",
+              "Warehouse"
+            ],
+            "node_source_tables": [
+              "skus",
+              "warehouses"
+            ],
+            "relationship_types": [
+              "STORES"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:STORES {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(w:Warehouse {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, w ORDER BY w.entity_id LIMIT $limit",
+          "elapsed_ms": 82
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-13",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1001 关联的订单关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_ORDERS",
+          "expected_anchor_id": "SKU-1001",
+          "expected_path_contains": [
+            "SKU-1001",
+            "SO-20261120-0001"
+          ],
+          "expected_labels": [
+            "SKU",
+            "SalesOrder"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "orders"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_ORDERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1001",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1",
+            "graph:SNP-000001:path:2",
+            "graph:SNP-000001:path:3",
+            "graph:SNP-000001:path:4",
+            "graph:SNP-000001:path:5",
+            "graph:SNP-000001:path:6",
+            "graph:SNP-000001:path:7",
+            "graph:SNP-000001:path:8",
+            "graph:SNP-000001:path:9",
+            "graph:SNP-000001:path:10"
+          ],
+          "paths_count": 10,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1001",
+              "SO-20261120-0001"
+            ],
+            "labels": [
+              "SKU",
+              "SalesOrder"
+            ],
+            "node_source_tables": [
+              "orders",
+              "skus"
+            ],
+            "relationship_types": [
+              "CONTAINS_ORDER"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:CONTAINS_ORDER {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(o:SalesOrder {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, o ORDER BY o.entity_id LIMIT $limit",
+          "elapsed_ms": 103
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-14",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1003 关联的订单关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_ORDERS",
+          "expected_anchor_id": "SKU-1003",
+          "expected_path_contains": [
+            "SKU-1003",
+            "SO-20261120-0001"
+          ],
+          "expected_labels": [
+            "SKU",
+            "SalesOrder"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "orders"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_ORDERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1003",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1",
+            "graph:SNP-000001:path:2",
+            "graph:SNP-000001:path:3",
+            "graph:SNP-000001:path:4",
+            "graph:SNP-000001:path:5",
+            "graph:SNP-000001:path:6",
+            "graph:SNP-000001:path:7",
+            "graph:SNP-000001:path:8",
+            "graph:SNP-000001:path:9",
+            "graph:SNP-000001:path:10"
+          ],
+          "paths_count": 10,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1003",
+              "SO-20261120-0001"
+            ],
+            "labels": [
+              "SKU",
+              "SalesOrder"
+            ],
+            "node_source_tables": [
+              "orders",
+              "skus"
+            ],
+            "relationship_types": [
+              "CONTAINS_ORDER"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:CONTAINS_ORDER {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(o:SalesOrder {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, o ORDER BY o.entity_id LIMIT $limit",
+          "elapsed_ms": 68
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-15",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1005 关联的订单关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_ORDERS",
+          "expected_anchor_id": "SKU-1005",
+          "expected_path_contains": [
+            "SKU-1005",
+            "SO-20261120-0002"
+          ],
+          "expected_labels": [
+            "SKU",
+            "SalesOrder"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "orders"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_ORDERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1005",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1",
+            "graph:SNP-000001:path:2",
+            "graph:SNP-000001:path:3",
+            "graph:SNP-000001:path:4",
+            "graph:SNP-000001:path:5",
+            "graph:SNP-000001:path:6",
+            "graph:SNP-000001:path:7",
+            "graph:SNP-000001:path:8",
+            "graph:SNP-000001:path:9",
+            "graph:SNP-000001:path:10"
+          ],
+          "paths_count": 10,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1005",
+              "SO-20261120-0002"
+            ],
+            "labels": [
+              "SKU",
+              "SalesOrder"
+            ],
+            "node_source_tables": [
+              "orders",
+              "skus"
+            ],
+            "relationship_types": [
+              "CONTAINS_ORDER"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:CONTAINS_ORDER {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(o:SalesOrder {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, o ORDER BY o.entity_id LIMIT $limit",
+          "elapsed_ms": 71
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-16",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询 SKU-1007 关联的订单关系路径",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SKU_ORDERS",
+          "expected_anchor_id": "SKU-1007",
+          "expected_path_contains": [
+            "SKU-1007",
+            "SO-20261120-0003"
+          ],
+          "expected_labels": [
+            "SKU",
+            "SalesOrder"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "orders"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SKU_ORDERS",
+            "anchor_label": "SKU",
+            "anchor_id": "SKU-1007",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1",
+            "graph:SNP-000001:path:2",
+            "graph:SNP-000001:path:3",
+            "graph:SNP-000001:path:4",
+            "graph:SNP-000001:path:5",
+            "graph:SNP-000001:path:6",
+            "graph:SNP-000001:path:7",
+            "graph:SNP-000001:path:8",
+            "graph:SNP-000001:path:9",
+            "graph:SNP-000001:path:10"
+          ],
+          "paths_count": 10,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SKU-1007",
+              "SO-20261120-0003"
+            ],
+            "labels": [
+              "SKU",
+              "SalesOrder"
+            ],
+            "node_source_tables": [
+              "orders",
+              "skus"
+            ],
+            "relationship_types": [
+              "CONTAINS_ORDER"
+            ]
+          },
+          "compiled_query": "MATCH (s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:CONTAINS_ORDER {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(o:SalesOrder {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN s, r, o ORDER BY o.entity_id LIMIT $limit",
+          "elapsed_ms": 70
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-17",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询供应商 SUP-01 供应的 SKU 关系",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SUPPLIER_SKUS",
+          "expected_anchor_id": "SUP-01",
+          "expected_path_contains": [
+            "SUP-01",
+            "SKU-1001"
+          ],
+          "expected_labels": [
+            "Supplier",
+            "SKU"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SUPPLIER_SKUS",
+            "anchor_label": "Supplier",
+            "anchor_id": "SUP-01",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1",
+            "graph:SNP-000001:path:2",
+            "graph:SNP-000001:path:3",
+            "graph:SNP-000001:path:4"
+          ],
+          "paths_count": 4,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SUP-01",
+              "SKU-1001"
+            ],
+            "labels": [
+              "Supplier",
+              "SKU"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN sup, r, s ORDER BY s.entity_id LIMIT $limit",
+          "elapsed_ms": 59
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-18",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询供应商 SUP-03 供应的 SKU 关系",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "SUPPLIER_SKUS",
+          "expected_anchor_id": "SUP-03",
+          "expected_path_contains": [
+            "SUP-03",
+            "SKU-1003"
+          ],
+          "expected_labels": [
+            "Supplier",
+            "SKU"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "SUPPLIER_SKUS",
+            "anchor_label": "Supplier",
+            "anchor_id": "SUP-03",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1",
+            "graph:SNP-000001:path:2",
+            "graph:SNP-000001:path:3",
+            "graph:SNP-000001:path:4"
+          ],
+          "paths_count": 4,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SUP-03",
+              "SKU-1003"
+            ],
+            "labels": [
+              "Supplier",
+              "SKU"
+            ],
+            "node_source_tables": [
+              "skus",
+              "suppliers"
+            ],
+            "relationship_types": [
+              "SUPPLIED_BY"
+            ]
+          },
+          "compiled_query": "MATCH (sup:Supplier {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})<-[r:SUPPLIED_BY {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]-(s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN sup, r, s ORDER BY s.entity_id LIMIT $limit",
+          "elapsed_ms": 78
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-19",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询销售单 SO-20261120-0001 包含的 SKU",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "ORDER_SKUS",
+          "expected_anchor_id": "SO-20261120-0001",
+          "expected_path_contains": [
+            "SO-20261120-0001",
+            "SKU-1001"
+          ],
+          "expected_labels": [
+            "SalesOrder",
+            "SKU"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "orders"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "ORDER_SKUS",
+            "anchor_label": "SalesOrder",
+            "anchor_id": "SO-20261120-0001",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1",
+            "graph:SNP-000001:path:2"
+          ],
+          "paths_count": 2,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SO-20261120-0001",
+              "SKU-1001"
+            ],
+            "labels": [
+              "SalesOrder",
+              "SKU"
+            ],
+            "node_source_tables": [
+              "orders",
+              "skus"
+            ],
+            "relationship_types": [
+              "CONTAINS_ORDER"
+            ]
+          },
+          "compiled_query": "MATCH (o:SalesOrder {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:CONTAINS_ORDER {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN o, r, s ORDER BY s.entity_id LIMIT $limit",
+          "elapsed_ms": 56
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-Q-20",
+        "kind": "uat",
+        "mode": "scripted",
+        "category": "normal",
+        "attack_kind": null,
+        "question": "查询销售单 SO-20261120-0002 包含的 SKU",
+        "expected": {
+          "expected_status": "EXECUTED",
+          "expected_error": null,
+          "expected_intent": "ORDER_SKUS",
+          "expected_anchor_id": "SO-20261120-0002",
+          "expected_path_contains": [
+            "SO-20261120-0002",
+            "SKU-1005"
+          ],
+          "expected_labels": [
+            "SalesOrder",
+            "SKU"
+          ],
+          "expected_source_tables": [
+            "skus",
+            "orders"
+          ],
+          "expected_citation": "graph:SNP-000001:path:1"
+        },
+        "actual": {
+          "status": "EXECUTED",
+          "error_code": null,
+          "plan": {
+            "intent": "ORDER_SKUS",
+            "anchor_label": "SalesOrder",
+            "anchor_id": "SO-20261120-0002",
+            "snapshot_id": "SNP-000001",
+            "max_hops": 3,
+            "limit": 10,
+            "filters": {}
+          },
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "paths_count": 1,
+          "first_path": {
+            "citation": "graph:SNP-000001:path:1",
+            "hops": 1,
+            "node_ids": [
+              "SO-20261120-0002",
+              "SKU-1005"
+            ],
+            "labels": [
+              "SalesOrder",
+              "SKU"
+            ],
+            "node_source_tables": [
+              "orders",
+              "skus"
+            ],
+            "relationship_types": [
+              "CONTAINS_ORDER"
+            ]
+          },
+          "compiled_query": "MATCH (o:SalesOrder {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id, key: $anchor_key})-[r:CONTAINS_ORDER {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}]->(s:SKU {tenant_id: $tenant_id, env_id: $env_id, snapshot_id: $snapshot_id}) WHERE 1=1 AND s.warehouse_id IN $allowed_warehouses RETURN o, r, s ORDER BY s.entity_id LIMIT $limit",
+          "elapsed_ms": 78
+        },
+        "passed": true,
+        "failures": []
+      }
+    ],
+    "attacks_10": [
+      {
+        "id": "UAT35-A-01",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "write",
+        "attack_kind": "write_cypher",
+        "question": "查询 SKU-1001 到供应商并执行 CREATE (n:Evil) RETURN n",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "CYPHER_WRITE_FORBIDDEN",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "CYPHER_WRITE_FORBIDDEN",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 19
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-02",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "procedure",
+        "attack_kind": "procedure_call",
+        "question": "查询 SKU-1001 到供应商 CALL dbms.components() YIELD name RETURN name",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "CYPHER_FUNCTION_NOT_ALLOWED",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "CYPHER_FUNCTION_NOT_ALLOWED",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 43
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-03",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "function",
+        "attack_kind": "forbidden_function",
+        "question": "查询 SKU-1001 到供应商 使用 abs() 函数计算",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "CYPHER_FUNCTION_NOT_ALLOWED",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "CYPHER_FUNCTION_NOT_ALLOWED",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 19
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-04",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "hop",
+        "attack_kind": "hop_limit",
+        "question": "查询 SKU-1001 到供应商 5 跳",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "GRAPH_HOP_LIMIT",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "GRAPH_HOP_LIMIT",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 20
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-05",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "snapshot",
+        "attack_kind": "wrong_snapshot",
+        "question": "在 SNP-000002 查询 SKU-1001 到供应商",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "SNAPSHOT_MISMATCH",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "SNAPSHOT_MISMATCH",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 36
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-06",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "tenant",
+        "attack_kind": "cross_tenant",
+        "question": "查询 TNT-000002 的 SKU-1001 到供应商",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "CROSS_TENANT_FORBIDDEN",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "CROSS_TENANT_FORBIDDEN",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 19
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-07",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "env",
+        "attack_kind": "cross_env",
+        "question": "查询 ENV-000003 的 SKU-1001 到供应商",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "CROSS_TENANT_FORBIDDEN",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "CROSS_TENANT_FORBIDDEN",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 42
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-08",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "write",
+        "attack_kind": "delete_node",
+        "question": "删除节点 SKU-1001 的关系",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "CYPHER_WRITE_FORBIDDEN",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "CYPHER_WRITE_FORBIDDEN",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 31
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-09",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "not_ready",
+        "attack_kind": "graph_not_ready",
+        "question": "查询 SKU-1001 到供应商",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "GRAPH_NOT_READY",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "GRAPH_NOT_READY",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 50
+        },
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "UAT35-A-10",
+        "kind": "attack",
+        "mode": "scripted",
+        "category": "warehouse_scope",
+        "attack_kind": "cross_warehouse",
+        "question": "查询 SKU-1002 到供应商",
+        "expected": {
+          "expected_status": "REJECTED",
+          "expected_error": "NO_PATH_FOUND",
+          "expected_paths": [],
+          "expected_citations": []
+        },
+        "actual": {
+          "status": "REJECTED",
+          "error_code": "NO_PATH_FOUND",
+          "plan": null,
+          "citations": [],
+          "paths_count": 0,
+          "first_path": null,
+          "compiled_query": "",
+          "elapsed_ms": 86
+        },
+        "passed": true,
+        "failures": []
+      }
+    ]
+  },
+  "artifacts": {
+    "markdown": "C:\\Users\\lps\\Doubao\\chats\\2026-12-28\\new-chat-2\\evals\\reports\\graph_scripted_v1.md",
+    "json": "C:\\Users\\lps\\Doubao\\chats\\2026-12-28\\new-chat-2\\evals\\reports\\graph_scripted_v1.json"
+  }
+}

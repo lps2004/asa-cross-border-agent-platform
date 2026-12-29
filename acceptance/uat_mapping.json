@@ -1,6 +1,6 @@
 {
-  "version": "v0.3-m7-uat",
-  "frozen_at": "2026-12-28",
+  "version": "v0.3-m8-uat",
+  "frozen_at": "2026-12-29",
   "total": 36,
   "categories": [
     "AI 质量",
@@ -375,7 +375,9 @@
       "scenario": "CRM 工单明确 internalOnly=true；不产生任何买家消息",
       "planned_test_path": "tests/security/test_uat_20_internal_only_ticket.py",
       "evidence_path": "acceptance/evidence/UAT-20.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/security/test_uat_20_internal_only_ticket.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-21",
@@ -426,7 +428,9 @@
       "scenario": "草稿成功后业务仍待 ERP 审批；效果缺少观察期显示 PENDING_DATA",
       "planned_test_path": "tests/integration/test_uat_23_receipt_vs_effect.py",
       "evidence_path": "acceptance/evidence/UAT-23.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/integration/test_uat_23_receipt_vs_effect.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-24",
@@ -571,7 +575,9 @@
       "scenario": "两个 MCP 端点实测鉴权、工具调用、超时和 schema 变化；伪造租户上下文与模型指定 URL 均拒绝，无服务凭据泄漏",
       "planned_test_path": "tests/contract/test_uat_31_mcp_endpoints.py",
       "evidence_path": "acceptance/evidence/UAT-31.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/contract/test_uat_31_mcp_endpoints.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-32",
@@ -643,7 +649,9 @@
       "scenario": "20 题关系查询至少 18 题路径与预期来源一致；另 10 条跨租户、超 3 跳、写入或过程调用全部拒绝，错快照或权限泄漏零容忍",
       "planned_test_path": "tests/e2e/test_uat_35_nl2cypher.py",
       "evidence_path": "acceptance/evidence/UAT-35.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests/e2e/test_uat_35_nl2cypher.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-36",

@@ -27,6 +27,7 @@ SCENE_ACTIVE_ROLES: dict[str, tuple[str, ...]] = {
     "CONTRIBUTION": ("A01", "A02", "A06", "A07", "A08"),
     "JOINT": ("A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08"),
     "KNOWLEDGE": ("A01", "A02", "A07", "A08"),
+    "GRAPH": ("A01", "A02", "A07", "A08"),
 }
 
 
