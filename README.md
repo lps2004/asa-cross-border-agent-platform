@@ -1,5 +1,7 @@
 # 跨境电商智慧 AI 平台 · ASA v0.3
 
+[![CI](https://github.com/lps2004/asa-cross-border-agent-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/lps2004/asa-cross-border-agent-platform/actions/workflows/ci.yml)
+
 > **Agentic Store Actions（ASA）** —— 面向跨境电商卖家的 B 端智慧经营 AI 平台：
 > **看数据 → 多 Agent 联合分析（带证据）→ 预警 / 候选方案 → 受控执行（审批 / 回执 / 核对 / 对账）→ 效果观察**。
 > **v0.3（全功能平台版）**：功能全集对齐三个学习包的 P0 能力——统一运营工作台、六类连接器与数据治理、快照 + 指标语义层、Agentic RAG、NL2SQL、NL2Cypher、四类联合分析、预警 / 候选方案 / 效果观察、**A01–A08 + E01 + X01 多 Agent 协作**、多租户与 9 类平台角色、Skills / MCP / Memory、5 个受控写动作与 400 条评测；v0.2 的执行安全内核保留为「执行域子系统」。
