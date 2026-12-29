@@ -10,6 +10,7 @@ export default defineConfig({
           const path = id.replace(/\\/g, "/");
           if (!path.includes("/node_modules/")) return undefined;
           if (path.includes("/node_modules/@tanstack/")) return "query-vendor";
+          if (path.includes("/node_modules/@ant-design/")) return "antd-vendor";
           if (
             path.includes("/node_modules/react/")
             || path.includes("/node_modules/react-dom/")

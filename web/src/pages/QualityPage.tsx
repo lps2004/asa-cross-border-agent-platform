@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Descriptions, Empty, Progress, Row, Space, Statistic, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Descriptions, Empty, Progress, Row, Space, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
-import { api, emptyDash, fmtTime, formatError } from "../api/client";
+import { api, emptyDash, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
+import {
+  dataDomainLabel, entityTypeLabel, friendlyStatusLabel, importStatusDisplay,
+  issueStatusDisplay, issueTypeLabel, qualitySummary, severityDisplay,
+} from "../presentation";
 
 interface CoverageRow {
   data_domain: string;
@@ -19,12 +23,32 @@ function issueRows(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
 }
 
+function JsonDetails({ value }: { value: unknown }) {
+  if (value === null || value === undefined) return <span className="muted">—</span>;
+  if (typeof value !== "object") return <span>{String(value)}</span>;
+  if (Object.keys(value as Record<string, unknown>).length === 0) return <span className="muted">—</span>;
+  return (
+    <details className="tech-details" style={{ marginTop: 0 }}>
+      <summary>查看明细</summary>
+      <div className="code-block">{JSON.stringify(value, null, 2)}</div>
+    </details>
+  );
+}
+
 export default function QualityPage() {
-  const health = useQuery({ queryKey: ["quality"], queryFn: api.quality, refetchInterval: 30000 });
+  const identity = loadIdentity()!;
+  const health = useQuery({ queryKey: ["quality", ...identityScope(identity)], queryFn: api.quality, refetchInterval: 30000 });
   const data = health.data;
   const coverage = data && data.coverage && typeof data.coverage === "object" ? (data.coverage as Record<string, CoverageRow>) : {};
   const coverageRows = Object.entries(coverage).map(([domain, row]) => ({ ...row, data_domain: row.data_domain ?? domain }));
   const issues = issueRows(data?.blocking_issues);
+  const summary = data ? qualitySummary({
+    blocked: data.blocked,
+    issues,
+    coverageRows,
+    latestSnapshot: data.latest_snapshot,
+  }) : null;
+  const latestImport = data?.import_jobs[0] ?? null;
 
   return (
     <div>
@@ -39,14 +63,61 @@ export default function QualityPage() {
       {health.isError && <Alert type="error" showIcon className="alert-banner" message="数据健康读模型加载失败" description={formatError(health.error)} />}
       {!data && health.isLoading && <Card loading />}
 
-      {data && (
+      {data && summary && (
         <div className="stack">
           <Alert
             type={data.blocked ? "error" : "success"}
             showIcon
-            message={data.blocked ? `质量门禁：存在 ${issues.length} 个阻断项（OPEN / ISOLATED）` : "质量门禁：当前无阻断项"}
-            description={`租户 ${data.tenant_id} · 环境 ${data.env_id} · 只读聚合（QualityService.coverage_report / blocking_issues）`}
+            message={data.blocked ? `质量门禁：存在 ${issues.length} 个阻断项（待处理 / 已隔离）` : "质量门禁：当前无阻断项"}
+            description={`租户 ${data.tenant_id} · 环境 ${data.env_id} · 只读聚合展示（缺失字段不补 0、不伪造健康）`}
           />
+
+          <div className="kpi-grid evaluation-summary-grid">
+            <Card size="small" className="summary-card">
+              <div className="kpi-label">质量门禁</div>
+              <div className="kpi-value" style={{ color: data.blocked ? "#cf1322" : "#389e0d" }}>{data.blocked ? "存在阻断" : "正常"}</div>
+              <div className="kpi-label">阻断项 {summary.issueCount} 个</div>
+              <div className="summary-card-footer">
+                <Tag color={data.blocked ? "red" : "green"}>{data.blocked ? "已阻断" : "通过"}</Tag>
+                <span className="identity-meta">待处理 {summary.openIssues} · 已隔离 {summary.isolatedIssues}</span>
+              </div>
+            </Card>
+            <Card size="small" className="summary-card">
+              <div className="kpi-label">已登记数据域</div>
+              <div className="kpi-value">{summary.registeredDomains} / {summary.totalDomains}</div>
+              <div className="kpi-label">有权威实体登记的数据域</div>
+              <div className="summary-card-footer">
+                <Tag color={summary.registeredDomains > 0 ? "blue" : "default"}>{summary.registeredDomains > 0 ? "已登记" : "未登记"}</Tag>
+                <span className="identity-meta">覆盖率明细见下表</span>
+              </div>
+            </Card>
+            <Card size="small" className="summary-card">
+              <div className="kpi-label">最新分析快照</div>
+              <div className="kpi-value">{summary.snapshotVersion !== null ? `v${summary.snapshotVersion}` : "—"}</div>
+              <div className="kpi-label">{data.latest_snapshot ? `快照状态：${friendlyStatusLabel(data.latest_snapshot.status)}` : "当前环境尚无分析快照"}</div>
+              <div className="summary-card-footer">
+                {data.latest_snapshot ? (
+                  <>
+                    <Tag color={data.latest_snapshot.status === "ACTIVE" ? "green" : "default"}>{friendlyStatusLabel(data.latest_snapshot.status)}</Tag>
+                    <span className="identity-meta">数据截止 {fmtTime(data.latest_snapshot.as_of)}</span>
+                  </>
+                ) : <span className="identity-meta">不显示版本 0</span>}
+              </div>
+            </Card>
+            <Card size="small" className="summary-card">
+              <div className="kpi-label">最近导入任务</div>
+              <div className="kpi-value">{data.import_jobs.length}</div>
+              <div className="kpi-label">{latestImport ? `最近：${importStatusDisplay(latestImport.status).label} · ${latestImport.filename}` : "当前环境暂无导入任务"}</div>
+              <div className="summary-card-footer">
+                {latestImport ? (
+                  <>
+                    <Tag color={importStatusDisplay(latestImport.status).color}>{importStatusDisplay(latestImport.status).label}</Tag>
+                    <span className="identity-meta">已处理 {latestImport.processed_rows} / {latestImport.total_rows}</span>
+                  </>
+                ) : <span className="identity-meta">只读展示</span>}
+              </div>
+            </Card>
+          </div>
 
           <Row gutter={16}>
             <Col xs={24} lg={14}>
@@ -57,10 +128,10 @@ export default function QualityPage() {
                   <Descriptions size="small" column={1} bordered>
                     <Descriptions.Item label="快照 ID"><span className="mono">{data.latest_snapshot.snapshot_id}</span></Descriptions.Item>
                     <Descriptions.Item label="版本"><Tag color="blue">v{data.latest_snapshot.version}</Tag></Descriptions.Item>
-                    <Descriptions.Item label="状态"><Tag color={data.latest_snapshot.status === "ACTIVE" ? "green" : "default"}>{data.latest_snapshot.status}</Tag></Descriptions.Item>
-                    <Descriptions.Item label="as_of">{fmtTime(data.latest_snapshot.as_of)}</Descriptions.Item>
+                    <Descriptions.Item label="状态"><Tag color={data.latest_snapshot.status === "ACTIVE" ? "green" : "default"}>{friendlyStatusLabel(data.latest_snapshot.status)}</Tag></Descriptions.Item>
+                    <Descriptions.Item label="数据截止时间">{fmtTime(data.latest_snapshot.as_of)}</Descriptions.Item>
                     <Descriptions.Item label="创建时间">{fmtTime(data.latest_snapshot.created_at)}</Descriptions.Item>
-                    <Descriptions.Item label="hash"><span className="mono break">{data.latest_snapshot.hash}</span></Descriptions.Item>
+                    <Descriptions.Item label="内容哈希"><span className="mono break">{data.latest_snapshot.hash}</span></Descriptions.Item>
                   </Descriptions>
                 )}
               </Card>
@@ -77,7 +148,7 @@ export default function QualityPage() {
                         <div key={domain} className="metric-row">
                           <Space size={6}>
                             <Tag color={unregistered ? "default" : f.fresh ? "green" : f.fresh === false ? "red" : "default"}>{unregistered ? "未登记" : f.fresh ? "新鲜" : f.fresh === false ? "过期" : "未知"}</Tag>
-                            <strong>{domain}</strong>
+                            <strong title={domain}>{dataDomainLabel(domain)}</strong>
                           </Space>
                           <span className="mono">源更新 {fmtTime(f.last_source_updated_at)} · 观测 {fmtTime(f.last_observed_at)}</span>
                         </div>
@@ -89,7 +160,7 @@ export default function QualityPage() {
             </Col>
           </Row>
 
-          <Card size="small" title="数据域覆盖率（来自 coverage_report）">
+          <Card size="small" title="数据域覆盖率">
             {coverageRows.length === 0 ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="覆盖率报告为空（不显示为 100%）" />
             ) : (
@@ -100,7 +171,7 @@ export default function QualityPage() {
                 pagination={false}
                 scroll={{ x: 1250 }}
                 columns={[
-                  { title: "数据域", dataIndex: "data_domain", width: 140, render: (v: string) => <Tag color="geekblue">{v}</Tag> },
+                  { title: "数据域", dataIndex: "data_domain", width: 140, render: (v: string) => <Tag color="geekblue" title={v}>{dataDomainLabel(v)}</Tag> },
                   {
                     title: "覆盖率", width: 220,
                     render: (_: unknown, r: CoverageRow) => r.expected_count === 0 ? (
@@ -124,7 +195,7 @@ export default function QualityPage() {
 
           <Card size="small" title={`阻断项（${issues.length}）`}>
             {issues.length === 0 ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前无 OPEN / ISOLATED 质量问题" />
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前无待处理 / 已隔离的质量问题" />
             ) : (
               <Table
                 rowKey={(r, i) => String(r.issue_id ?? i)}
@@ -133,13 +204,13 @@ export default function QualityPage() {
                 pagination={{ pageSize: 10, showSizeChanger: false }}
                 scroll={{ x: 1100 }}
                 columns={[
-                  { title: "Issue ID", dataIndex: "issue_id", width: 190, render: (v: unknown) => <span className="mono">{emptyDash(v)}</span> },
-                  { title: "数据域", dataIndex: "data_domain", width: 120, render: (v: unknown) => <Tag color="geekblue">{emptyDash(v)}</Tag> },
-                  { title: "类型", dataIndex: "issue_type", width: 190, render: (v: unknown) => emptyDash(v) },
-                  { title: "严重度", dataIndex: "severity", width: 90, render: (v: unknown) => <Tag color={String(v) === "HIGH" || String(v) === "CRITICAL" ? "red" : "orange"}>{emptyDash(v)}</Tag> },
-                  { title: "状态", dataIndex: "status", width: 100, render: (v: unknown) => <Tag color="red">{emptyDash(v)}</Tag> },
-                  { title: "对象", width: 220, render: (_: unknown, r: Record<string, unknown>) => <span className="mono">{emptyDash(r.entity_type)} / {emptyDash(r.entity_id)}</span> },
-                  { title: "明细", render: (_: unknown, r: Record<string, unknown>) => <span className="mono break">{JSON.stringify(r.detail_json ?? r.detail ?? {})}</span> },
+                  { title: "问题编号", dataIndex: "issue_id", width: 190, render: (v: unknown) => <span className="mono">{emptyDash(v)}</span> },
+                  { title: "数据域", dataIndex: "data_domain", width: 120, render: (v: unknown) => <Tag color="geekblue" title={String(v ?? "")}>{dataDomainLabel(v ? String(v) : null)}</Tag> },
+                  { title: "类型", dataIndex: "issue_type", width: 190, render: (v: unknown) => <span title={String(v ?? "")}>{issueTypeLabel(v)}</span> },
+                  { title: "严重度", dataIndex: "severity", width: 90, render: (v: unknown) => { const meta = severityDisplay(v); return <Tag color={meta.color}>{meta.label}</Tag>; } },
+                  { title: "状态", dataIndex: "status", width: 100, render: (v: unknown) => { const meta = issueStatusDisplay(v); return <Tag color={meta.color}>{meta.label}</Tag>; } },
+                  { title: "对象", width: 220, render: (_: unknown, r: Record<string, unknown>) => <span><Tag>{entityTypeLabel(r.entity_type)}</Tag><span className="mono">{emptyDash(r.entity_id)}</span></span> },
+                  { title: "明细", render: (_: unknown, r: Record<string, unknown>) => <JsonDetails value={r.detail_json ?? r.detail} /> },
                   { title: "发现时间", dataIndex: "detected_at", width: 160, render: (v: unknown) => <span className="mono">{fmtTime(v ? String(v) : null)}</span> },
                 ]}
               />
@@ -157,25 +228,20 @@ export default function QualityPage() {
                 pagination={false}
                 scroll={{ x: 1250 }}
                 columns={[
-                  { title: "Job ID", dataIndex: "job_id", width: 190, render: (v: string) => <span className="mono">{v}</span> },
-                  { title: "连接器 / 域", width: 170, render: (_: unknown, r) => <span>{r.connector_id} <Tag>{r.data_domain}</Tag></span> },
+                  { title: "任务编号", dataIndex: "job_id", width: 190, render: (v: string) => <span className="mono">{v}</span> },
+                  { title: "连接器 / 数据域", width: 190, render: (_: unknown, r) => <span>{r.connector_id} <Tag title={r.data_domain}>{dataDomainLabel(r.data_domain)}</Tag></span> },
                   { title: "文件名", dataIndex: "filename", ellipsis: true },
-                  { title: "状态", dataIndex: "status", width: 110, render: (v: string) => <Tag color={["COMPLETED", "SUCCEEDED"].includes(v) ? "green" : ["FAILED", "REJECTED"].includes(v) ? "red" : "processing"}>{v}</Tag> },
-                  { title: "处理 / 总数", width: 110, render: (_: unknown, r) => `${r.processed_rows} / ${r.total_rows}` },
-                  { title: "插入 / 未变 / 无效", width: 150, render: (_: unknown, r) => `${r.inserted_rows} / ${r.unchanged_rows} / ${r.invalid_rows}` },
-                  { title: "错误", render: (_: unknown, r) => r.errors ? <span className="mono break">{JSON.stringify(r.errors)}</span> : "—" },
-                  { title: "创建 / 完成", width: 210, render: (_: unknown, r) => <span className="mono">{fmtTime(r.created_at)}<br />{fmtTime(r.finished_at)}</span> },
+                  { title: "状态", dataIndex: "status", width: 110, render: (v: string) => { const meta = importStatusDisplay(v); return <Tag color={meta.color}>{meta.label}</Tag>; } },
+                  { title: "已处理 / 总数", width: 110, render: (_: unknown, r) => `${r.processed_rows} / ${r.total_rows}` },
+                  { title: "新增 / 未变 / 无效", width: 150, render: (_: unknown, r) => `${r.inserted_rows} / ${r.unchanged_rows} / ${r.invalid_rows}` },
+                  { title: "错误", render: (_: unknown, r) => <JsonDetails value={r.errors} /> },
+                  { title: "创建 / 完成时间", width: 210, render: (_: unknown, r) => <span className="mono">{fmtTime(r.created_at)}<br />{fmtTime(r.finished_at)}</span> },
                 ]}
               />
             )}
           </Card>
 
-          <Row gutter={12}>
-            <Col span={8}><Card size="small"><Statistic title="阻断项（OPEN/ISOLATED）" value={issues.length} valueStyle={{ color: issues.length > 0 ? "#cf1322" : "#389e0d" }} /></Card></Col>
-            <Col span={8}><Card size="small"><Statistic title="覆盖数据域数" value={coverageRows.length} suffix={`/ ${coverageRows.length}`} /></Card></Col>
-            <Col span={8}><Card size="small"><Statistic title="导入任务（最近 10 条）" value={data.import_jobs.length} /></Card></Col>
-          </Row>
-          <Typography.Text type="secondary" className="mono">只读数据源：GET /api/v1/quality/health · 租户 {data.tenant_id} · 环境 {data.env_id}</Typography.Text>
+          <Typography.Text type="secondary" className="mono">只读数据源 · 租户 {data.tenant_id} · 环境 {data.env_id}</Typography.Text>
         </div>
       )}
     </div>

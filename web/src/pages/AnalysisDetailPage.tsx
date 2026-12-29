@@ -4,22 +4,14 @@ import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Row, Space, Ta
 import { ArrowLeftOutlined, DatabaseOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, emptyDash, fmtTime, formatError } from "../api/client";
-import type { Artifact, Claim, CollabMessage, PlanNode, PlanTrace } from "../api/types";
+import type { Claim, CollabMessage, PlanNode, PlanTrace } from "../api/types";
 import ReportView from "../components/ReportView";
 import EvidenceDrawer from "../components/EvidenceDrawer";
 import TraceTimeline from "../components/TraceTimeline";
 import BudgetCard from "../components/BudgetCard";
+import { analysisStatusDisplay, modeLabel, nodeStatusDisplay, roleLabel, skipReasonLabel } from "../presentation";
 
 const TERMINAL = new Set(["COMPLETED", "DEGRADED", "BLOCKED", "FAILED"]);
-const NODE_COLORS: Record<string, string> = { COMPLETED: "green", RUNNING: "processing", PENDING: "default", SKIPPED: "default", BLOCKED: "red", FAILED: "red" };
-
-function nodeColor(status: string): string {
-  if (status === "COMPLETED") return "green";
-  if (status === "RUNNING") return "processing";
-  if (status === "FAILED" || status === "BLOCKED") return "red";
-  if (status === "SKIPPED") return "default";
-  return "gold";
-}
 
 function messageSummary(msg: CollabMessage): string {
   const raw = msg.payload;
@@ -51,9 +43,9 @@ function PlanPanel({ plan }: { plan: PlanTrace }) {
           pagination={false}
           dataSource={nodes}
           columns={[
-            { title: "角色", dataIndex: "agent_role", render: (r: string) => <Tag color="geekblue">{r}</Tag> },
-            { title: "状态", dataIndex: "status", render: (s: string) => <Tag color={nodeColor(s)}>{s}</Tag> },
-            { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v || "—" },
+            { title: "角色", dataIndex: "agent_role", render: (r: string) => <Tag color="geekblue" title={r}>{roleLabel(r)}</Tag> },
+            { title: "状态", dataIndex: "status", render: (s: string) => { const meta = nodeStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; } },
+            { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v ? <span title={v}>{skipReasonLabel(v)}</span> : "—" },
             { title: "错误码", dataIndex: "error_code", render: (v: string) => v ? <Tag color="red">{v}</Tag> : "—" },
             { title: "开始", dataIndex: "started_at", render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
             { title: "结束", dataIndex: "ended_at", render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
@@ -73,7 +65,7 @@ function PlanPanel({ plan }: { plan: PlanTrace }) {
                   <div>
                     <Space size={6} wrap>
                       <Tag color="purple">{m.message_type}</Tag>
-                      <strong className="mono">{m.from_role} → {m.to_role}</strong>
+                      <strong title={`${m.from_role} → ${m.to_role}`}>{roleLabel(m.from_role)} → {roleLabel(m.to_role)}</strong>
                       <span className="identity-meta mono">#{m.seq}</span>
                     </Space>
                     <div className="break mt-8">{messageSummary(m)}</div>
@@ -99,7 +91,7 @@ function PlanPanel({ plan }: { plan: PlanTrace }) {
               label: (
                 <Space size={6} wrap>
                   <Tag color="cyan">{a.kind}</Tag>
-                  <Tag>{a.producer_role ?? "—"}</Tag>
+                  <Tag>{roleLabel(a.producer_role)}</Tag>
                   <span className="mono">{a.artifact_id}</span>
                 </Space>
               ),
@@ -200,9 +192,9 @@ export default function AnalysisDetailPage() {
               pagination={false}
               dataSource={data.nodes}
               columns={[
-                { title: "角色", dataIndex: "agent_role" },
-                { title: "状态", dataIndex: "status", render: (s: string) => <Tag color={nodeColor(s)}>{s}</Tag> },
-                { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v || "—" },
+                { title: "角色", dataIndex: "agent_role", render: (r: string) => <span title={r}>{roleLabel(r)}</span> },
+                { title: "状态", dataIndex: "status", render: (s: string) => { const meta = nodeStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; } },
+                { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v ? <span title={v}>{skipReasonLabel(v)}</span> : "—" },
                 { title: "错误码", dataIndex: "error_code", render: (v: string) => v ? <Tag color="red">{v}</Tag> : "—" },
               ]}
             />
@@ -219,9 +211,9 @@ export default function AnalysisDetailPage() {
           <Space size={8} wrap>
             <Button size="small" icon={<ArrowLeftOutlined />} onClick={() => navigate("/analysis")}>返回</Button>
             <h1 className="page-title" style={{ marginBottom: 0 }}>分析详情</h1>
-            <Tag color={isDegraded ? "orange" : isBlocked ? "red" : data.status === "COMPLETED" ? "green" : "processing"}>{data.status}</Tag>
+            {(() => { const meta = analysisStatusDisplay(data.status); return <Tag color={meta.color}>{meta.label}</Tag>; })()}
             <Tag>v{data.plan_version}</Tag>
-            <Tag>{data.mode}</Tag>
+            <Tag>{modeLabel(data.mode)}</Tag>
           </Space>
           <div className="page-subtitle mt-8">{data.question}</div>
         </div>
@@ -270,9 +262,9 @@ export default function AnalysisDetailPage() {
                       pagination={false}
                       dataSource={data.nodes}
                       columns={[
-                        { title: "角色", dataIndex: "agent_role", render: (r: string) => <Tag color="geekblue">{r}</Tag> },
-                        { title: "状态", dataIndex: "status", render: (s: string) => <Tag color={nodeColor(s)}>{s}</Tag> },
-                        { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v || "—" },
+                        { title: "角色", dataIndex: "agent_role", render: (r: string) => <Tag color="geekblue" title={r}>{roleLabel(r)}</Tag> },
+                        { title: "状态", dataIndex: "status", render: (s: string) => { const meta = nodeStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; } },
+                        { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v ? <span title={v}>{skipReasonLabel(v)}</span> : "—" },
                         { title: "错误码", dataIndex: "error_code", render: (v: string) => v ? <Tag color="red">{v}</Tag> : "—" },
                         { title: "开始 / 结束", render: (_: unknown, n: PlanNode) => <span className="mono">{fmtTime(n.started_at)}<br />{fmtTime(n.ended_at)}</span> },
                       ]}

@@ -31,7 +31,7 @@ export default function ReconcileSummary({ data, loading }: Props) {
         showIcon
         className="mb-12"
         message={ok ? "对账通过：控制面与域回执一致，无重复/孤儿/金额不一致" : "对账发现异常，请查看不匹配明细"}
-        description={<span className="mono">checked_at {fmtTime(String(data.checked_at ?? ""))} · 对账只读，不自动重发或改写</span>}
+        description={<span className="mono">核对时间 {fmtTime(String(data.checked_at ?? ""))} · 对账只读，不自动重发或改写</span>}
       />
       <Row gutter={12} style={{ marginBottom: 12 }}>
         <Col span={6}><Statistic title="控制面执行" value={Number(data.control_executions ?? 0)} /></Col>

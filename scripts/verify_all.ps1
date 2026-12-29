@@ -199,12 +199,12 @@ if ($pytestText -match "\b\d+ skipped\b") {
     Write-Host "tests must not be silently skipped"
     exit 1
 }
-if ($pytestText -notmatch "\b413 passed\b") {
-    Write-Host "unexpected pytest pass count (expected 413 passed)"
+if ($pytestText -notmatch "\b433 passed\b") {
+    Write-Host "unexpected pytest pass count (expected 433 passed)"
     exit 1
 }
 
-Write-Host "[6/8] restore canonical seeds after full pytest, then web pnpm build + graph projections build/verify (dev+test READY, hash recomputed, PO=0)"
+Write-Host "[6/8] restore canonical seeds after full pytest, then web verify (lint/typecheck/test/build) + graph projections build/verify (dev+test READY, hash recomputed, PO=0)"
 & $py scripts\seed_fixtures.py --env all
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $py scripts\seed_m2.py
@@ -215,8 +215,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $py scripts\seed_m3.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Set-Location (Join-Path $root "web")
-pnpm build
+pwsh -NoProfile -File (Join-Path $root "scripts\verify_web.ps1")
 $buildExit = $LASTEXITCODE
 Set-Location $root
 if ($buildExit -ne 0) { exit $buildExit }
@@ -334,5 +333,5 @@ else:
 & $py -c $uatCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 88/1/29 + 413 passed (M10 UX) + web build + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
+Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 88/1/29 + 433 passed (M10–M14) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
 exit 0

@@ -21,10 +21,11 @@ def _service(ctx: AuthContext = Depends(require_auth)) -> tuple[WorkbenchService
 @router.get("/overview")
 def workbench_overview(
     limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     bundle: tuple[WorkbenchService, AuthContext] = Depends(_service),
 ) -> dict[str, Any]:
     service, ctx = bundle
-    data = service.snapshot(limit=limit, include_reconcile=True, user_id=ctx.principal.user_id)
+    data = service.snapshot(limit=limit, offset=offset, include_reconcile=True, user_id=ctx.principal.user_id)
     data["user_id"] = ctx.principal.user_id
     return data
 
@@ -32,11 +33,11 @@ def workbench_overview(
 @router.get("/sessions")
 def workbench_sessions(
     limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     bundle: tuple[WorkbenchService, AuthContext] = Depends(_service),
 ) -> dict[str, Any]:
     service, ctx = bundle
-    items = service.sessions(limit=limit, user_id=ctx.principal.user_id)
-    return {"items": items, "count": len(items)}
+    return service.sessions_page(limit=limit, user_id=ctx.principal.user_id, offset=offset)
 
 
 def _tenant_user_ids(ctx: AuthContext) -> list[str]:
@@ -55,6 +56,7 @@ def _tenant_user_ids(ctx: AuthContext) -> list[str]:
 @router.get("/approvals")
 def workbench_approvals(
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     scope: str = Query(default="mine", pattern="^(mine|managed|executable)$"),
     bundle: tuple[WorkbenchService, AuthContext] = Depends(_service),
 ) -> dict[str, Any]:
@@ -64,19 +66,22 @@ def workbench_approvals(
         # other users' changes; everyone else stays on their own records.
         if not (ctx.principal.has_role("MANAGER") or ctx.principal.has_role("ADMIN")):
             raise AppError(ErrorCode.FORBIDDEN, "managed approvals require MANAGER or ADMIN role")
-        items = service.approvals(limit=limit, user_ids=_tenant_user_ids(ctx))
-        return {"items": items, "count": len(items), "scope": "managed"}
+        page = service.approvals_page(limit=limit, offset=offset, user_ids=_tenant_user_ids(ctx))
+        page["scope"] = "managed"
+        return page
     if scope == "executable":
         # Executor inbox: only EXECUTOR/ADMIN may list approved changes waiting to
         # be applied for their tenant; MANAGER stays on the approver inbox.
         if not (ctx.principal.has_role("EXECUTOR") or ctx.principal.has_role("ADMIN")):
             raise AppError(ErrorCode.FORBIDDEN, "executable approvals require EXECUTOR or ADMIN role")
-        items = service.approvals(
-            limit=limit, user_ids=_tenant_user_ids(ctx), executable_only=True,
+        page = service.approvals_page(
+            limit=limit, offset=offset, user_ids=_tenant_user_ids(ctx), executable_only=True,
         )
-        return {"items": items, "count": len(items), "scope": "executable"}
-    items = service.approvals(limit=limit, user_id=ctx.principal.user_id)
-    return {"items": items, "count": len(items), "scope": "mine"}
+        page["scope"] = "executable"
+        return page
+    page = service.approvals_page(limit=limit, offset=offset, user_id=ctx.principal.user_id)
+    page["scope"] = "mine"
+    return page
 
 
 def _read_scope(ctx: AuthContext, scope: str) -> list[str] | None:
@@ -92,31 +97,35 @@ def _read_scope(ctx: AuthContext, scope: str) -> list[str] | None:
 @router.get("/receipts")
 def workbench_receipts(
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     scope: str = Query(default="mine", pattern="^(mine|tenant)$"),
     bundle: tuple[WorkbenchService, AuthContext] = Depends(_service),
 ) -> dict[str, Any]:
     service, ctx = bundle
     user_ids = _read_scope(ctx, scope)
-    items = (
-        service.receipts(limit=limit, user_ids=user_ids) if user_ids is not None
-        else service.receipts(limit=limit, user_id=ctx.principal.user_id)
+    page = (
+        service.receipts_page(limit=limit, offset=offset, user_ids=user_ids) if user_ids is not None
+        else service.receipts_page(limit=limit, offset=offset, user_id=ctx.principal.user_id)
     )
-    return {"items": items, "count": len(items), "scope": scope}
+    page["scope"] = scope
+    return page
 
 
 @router.get("/verifications")
 def workbench_verifications(
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     scope: str = Query(default="mine", pattern="^(mine|tenant)$"),
     bundle: tuple[WorkbenchService, AuthContext] = Depends(_service),
 ) -> dict[str, Any]:
     service, ctx = bundle
     user_ids = _read_scope(ctx, scope)
-    items = (
-        service.verifications(limit=limit, user_ids=user_ids) if user_ids is not None
-        else service.verifications(limit=limit, user_id=ctx.principal.user_id)
+    page = (
+        service.verifications_page(limit=limit, offset=offset, user_ids=user_ids) if user_ids is not None
+        else service.verifications_page(limit=limit, offset=offset, user_id=ctx.principal.user_id)
     )
-    return {"items": items, "count": len(items), "scope": scope}
+    page["scope"] = scope
+    return page
 
 
 @router.get("/reconcile")

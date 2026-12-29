@@ -1,29 +1,22 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Form, Input, Radio, Row, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Form, Input, Radio, Row, Select, Table, Tag, Typography } from "antd";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { useNavigate } from "react-router-dom";
-import { api, checkReady, fmtTime, formatError, loadIdentity } from "../api/client";
-import type { AnalysisTask } from "../api/types";
+import { Link, useNavigate } from "react-router-dom";
+import { api, checkReady, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
+import { analysisStatusDisplay, modeLabel } from "../presentation";
 
 const SCENES = [
-  { value: "REPLENISHMENT", label: "补货建议（REPLENISHMENT）" },
-  { value: "FULFILLMENT", label: "履约风险（FULFILLMENT）" },
-  { value: "VOC", label: "客户之声（VOC）" },
-  { value: "CONTRIBUTION", label: "经营贡献（CONTRIBUTION）" },
-  { value: "JOINT", label: "联合分析（JOINT）" },
-  { value: "KNOWLEDGE", label: "知识问答（KNOWLEDGE）" },
-  { value: "GRAPH", label: "图关系查询（GRAPH）" },
+  { value: "REPLENISHMENT", label: "补货建议" },
+  { value: "FULFILLMENT", label: "履约风险" },
+  { value: "VOC", label: "客户之声" },
+  { value: "CONTRIBUTION", label: "经营贡献" },
+  { value: "JOINT", label: "联合分析" },
+  { value: "KNOWLEDGE", label: "知识问答" },
+  { value: "GRAPH", label: "图关系查询" },
 ];
 
 const ACTIVE_STATUS = new Set(["QUEUED", "PLANNING", "RUNNING", "IN_PROGRESS"]);
-
-function statusColor(status: string): string {
-  if (["COMPLETED", "COMPLETE"].includes(status)) return "green";
-  if (status === "DEGRADED") return "orange";
-  if (["FAILED", "BLOCKED"].includes(status)) return "red";
-  return "processing";
-}
 
 export default function AnalysisPage() {
   const navigate = useNavigate();
@@ -34,7 +27,7 @@ export default function AnalysisPage() {
   const [submitted, setSubmitted] = useState<{ analysis_id: string; run_id: string } | null>(null);
 
   const ready = useQuery({
-    queryKey: ["ready", identity.tenant_id, identity.user_id, identity.env_id],
+    queryKey: ["ready", ...identityScope(identity)],
     queryFn: () => checkReady(identity),
     retry: false,
   });
@@ -46,7 +39,7 @@ export default function AnalysisPage() {
   }, [runtimeMode, form]);
 
   const list = useQuery({
-    queryKey: ["analyses", identity.tenant_id, identity.env_id, identity.user_id],
+    queryKey: ["analyses", ...identityScope(identity)],
     queryFn: () => api.analyses(80),
     refetchInterval: (query) => {
       const items = query.state.data?.items ?? [];
@@ -82,13 +75,13 @@ export default function AnalysisPage() {
   const columns = [
     {
       title: "分析 ID", dataIndex: "analysis_id", width: 250,
-      render: (id: string) => <a className="mono" onClick={() => navigate(`/analysis/${encodeURIComponent(id)}`)}>{id}</a>,
+      render: (id: string) => <Link className="mono" to={`/analysis/${encodeURIComponent(id)}`}>{id}</Link>,
     },
     {
       title: "状态", dataIndex: "status", width: 120,
-      render: (s: string) => <Tag color={statusColor(s)}>{s}</Tag>,
+      render: (s: string) => { const meta = analysisStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; },
     },
-    { title: "模式", dataIndex: "mode", width: 80, render: (m: string) => <Tag>{m}</Tag> },
+    { title: "模式", dataIndex: "mode", width: 90, render: (m: string) => <Tag>{modeLabel(m)}</Tag> },
     { title: "计划", dataIndex: "plan_version", width: 70, render: (v: number) => `v${v}` },
     { title: "问题", dataIndex: "question", ellipsis: true },
     { title: "创建时间", dataIndex: "created_at", width: 160, render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
@@ -100,7 +93,7 @@ export default function AnalysisPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">经营问答</h1>
-          <div className="page-subtitle">提交分析任务，多 Agent 在共享预算内并行协作；结果以 COMPLETED / DEGRADED / BLOCKED / FAILED 如实呈现。</div>
+          <div className="page-subtitle">提交分析任务，多 Agent 在共享预算内并行协作；结果以已完成 / 已降级 / 已阻断 / 失败如实呈现。</div>
         </div>
       </div>
 
@@ -145,11 +138,11 @@ export default function AnalysisPage() {
               <Form.Item
                 name="mode"
                 label="执行模式"
-                extra={`执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致（当前：${runtimeMode ?? "探测中"}）；切换需以 ASA_MODEL_MODE=rule 或 scripted 重启 Runtime。`}
+                extra={`执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致（当前：${runtimeMode ? modeLabel(runtimeMode) : "探测中"}）；切换需以 ASA_MODEL_MODE=rule 或 scripted 重启 Runtime。`}
               >
                 <Radio.Group>
-                  <Radio.Button value="rule" disabled={Boolean(runtimeMode) && runtimeMode !== "rule"}>rule（纯规则）</Radio.Button>
-                  <Radio.Button value="scripted" disabled={Boolean(runtimeMode) && runtimeMode !== "scripted"}>scripted（脚本模型）</Radio.Button>
+                  <Radio.Button value="rule" disabled={Boolean(runtimeMode) && runtimeMode !== "rule"}>规则模式</Radio.Button>
+                  <Radio.Button value="scripted" disabled={Boolean(runtimeMode) && runtimeMode !== "scripted"}>脚本模式</Radio.Button>
                 </Radio.Group>
               </Form.Item>
               <Form.Item name="knowledge_query" label="知识检索词（仅 KNOWLEDGE 场景可选）">

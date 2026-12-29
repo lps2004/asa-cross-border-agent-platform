@@ -2,7 +2,7 @@
 """M4 workbench read model: sessions / trajectory / approvals / receipts / verify / reconcile.
 
 This is the backend foundation for the future web workbench (M7).  It exposes a
-single `snapshot()` read model plus focused list methods, all backed by the
+single `snapshot()` read model plus focused list/page methods, all backed by the
 append-only control ledger and the execution/reconcile services.
 """
 from __future__ import annotations
@@ -14,6 +14,17 @@ from app.execution.presentation import action_label, summarize_action_payload, w
 from app.execution.service import ExecutionService, WRITE_ACTIONS
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import now_db
+
+
+def _page(items: list[dict[str, Any]], total: int, *, limit: int, offset: int) -> dict[str, Any]:
+    return {
+        "items": items,
+        "count": len(items),
+        "total": int(total),
+        "limit": int(limit),
+        "offset": int(offset),
+        "has_more": int(offset) + len(items) < int(total),
+    }
 
 
 class WorkbenchService:
@@ -33,28 +44,28 @@ class WorkbenchService:
     def _iso(value: Any) -> str | None:
         return value.isoformat() if value is not None and hasattr(value, "isoformat") else value
 
-    def sessions(self, limit: int = 50, user_id: str | None = None) -> list[dict[str, Any]]:
-        conn = self._connect()
-        try:
-            with conn.cursor() as cur:
-                sql = (
-                    "SELECT s.session_id, s.user_id, s.created_at, s.last_active_at, "
-                    " (SELECT COUNT(*) FROM runs r WHERE r.session_id=s.session_id) AS run_count, "
-                    " (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.session_id) AS message_count, "
-                    " (SELECT COUNT(*) FROM changes c WHERE c.session_id=s.session_id) AS change_count "
-                    "FROM sessions s "
-                )
-                params: list[Any] = []
-                if user_id is not None:
-                    sql += "WHERE s.user_id=%s "
-                    params.append(user_id)
-                sql += "ORDER BY s.last_active_at DESC LIMIT %s"
-                params.append(int(limit))
-                cur.execute(sql, tuple(params))
-                rows = list(cur.fetchall())
-        finally:
-            conn.close()
-        return [
+    def _sessions_with_conn(
+        self, conn, *, limit: int, user_id: str | None = None, offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        where = ""
+        params: list[Any] = []
+        if user_id is not None:
+            where = "WHERE s.user_id=%s "
+            params.append(user_id)
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) AS c FROM sessions s {where}", tuple(params))
+            total = int(cur.fetchone()["c"])
+            cur.execute(
+                "SELECT s.session_id, s.user_id, s.created_at, s.last_active_at, "
+                " (SELECT COUNT(*) FROM runs r WHERE r.session_id=s.session_id) AS run_count, "
+                " (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.session_id) AS message_count, "
+                " (SELECT COUNT(*) FROM changes c WHERE c.session_id=s.session_id) AS change_count "
+                f"FROM sessions s {where}"
+                "ORDER BY s.last_active_at DESC, s.session_id DESC LIMIT %s OFFSET %s",
+                (*params, int(limit), int(offset)),
+            )
+            rows = list(cur.fetchall())
+        items = [
             {
                 "session_id": r["session_id"], "user_id": r["user_id"],
                 "created_at": self._iso(r["created_at"]), "last_active_at": self._iso(r["last_active_at"]),
@@ -63,27 +74,44 @@ class WorkbenchService:
             }
             for r in rows
         ]
+        return items, total
 
-    def trajectory(self, limit: int = 100, user_id: str | None = None) -> list[dict[str, Any]]:
+    def sessions_page(
+        self, limit: int = 50, user_id: str | None = None, *, offset: int = 0,
+    ) -> dict[str, Any]:
         conn = self._connect()
         try:
-            with conn.cursor() as cur:
-                sql = (
-                    "SELECT e.id, e.run_id, e.session_id, e.seq, e.at, e.kind, e.payload_json "
-                    "FROM events e JOIN sessions s ON s.session_id=e.session_id "
-                )
-                params: list[Any] = []
-                if user_id is not None:
-                    sql += "WHERE s.user_id=%s "
-                    params.append(user_id)
-                sql += "ORDER BY e.id DESC LIMIT %s"
-                params.append(int(limit))
-                cur.execute(sql, tuple(params))
-                rows = list(cur.fetchall())
+            items, total = self._sessions_with_conn(conn, limit=limit, user_id=user_id, offset=offset)
         finally:
             conn.close()
+        return _page(items, total, limit=limit, offset=offset)
+
+    def sessions(self, limit: int = 50, user_id: str | None = None, offset: int = 0) -> list[dict[str, Any]]:
+        return self.sessions_page(limit, user_id, offset=offset)["items"]
+
+    def _trajectory_with_conn(
+        self, conn, *, limit: int, user_id: str | None = None, offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        where = ""
+        params: list[Any] = []
+        if user_id is not None:
+            where = "WHERE s.user_id=%s "
+            params.append(user_id)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS c FROM events e JOIN sessions s ON s.session_id=e.session_id " + where,
+                tuple(params),
+            )
+            total = int(cur.fetchone()["c"])
+            cur.execute(
+                "SELECT e.id, e.run_id, e.session_id, e.seq, e.at, e.kind, e.payload_json "
+                "FROM events e JOIN sessions s ON s.session_id=e.session_id "
+                f"{where}ORDER BY e.id DESC LIMIT %s OFFSET %s",
+                (*params, int(limit), int(offset)),
+            )
+            rows = list(cur.fetchall())
         rows.reverse()
-        return [
+        items = [
             {
                 "id": int(r["id"]), "run_id": r["run_id"], "session_id": r["session_id"],
                 "seq": int(r["seq"]), "at": self._iso(r["at"]), "kind": r["kind"],
@@ -91,12 +119,25 @@ class WorkbenchService:
             }
             for r in rows
         ]
+        return items, total
 
-    def approvals(self, limit: int = 100, user_id: str | None = None,
-                  user_ids: list[str] | None = None, *, executable_only: bool = False,
-                  now: Any = None) -> list[dict[str, Any]]:
-        if user_ids is not None and len(user_ids) == 0:
-            return []
+    def trajectory_page(
+        self, limit: int = 100, user_id: str | None = None, *, offset: int = 0,
+    ) -> dict[str, Any]:
+        conn = self._connect()
+        try:
+            items, total = self._trajectory_with_conn(conn, limit=limit, user_id=user_id, offset=offset)
+        finally:
+            conn.close()
+        return _page(items, total, limit=limit, offset=offset)
+
+    def trajectory(self, limit: int = 100, user_id: str | None = None, offset: int = 0) -> list[dict[str, Any]]:
+        return self.trajectory_page(limit, user_id, offset=offset)["items"]
+
+    @staticmethod
+    def _approvals_filter(
+        user_id: str | None, user_ids: list[str] | None, *, executable_only: bool, now: Any,
+    ) -> tuple[list[str], list[Any]]:
         where: list[str] = []
         params: list[Any] = []
         if user_ids is not None:
@@ -114,26 +155,34 @@ class WorkbenchService:
                 "(c.apply_expires_at IS NULL OR c.apply_expires_at > %s)",
             ])
             params.extend(["APPROVED", "APPROVED", current, current])
-        conn = self._connect()
-        try:
-            with conn.cursor() as cur:
-                sql = (
-                    "SELECT g.gate_id, g.change_id, g.kind, g.status, g.consumer_generation, "
-                    " g.payload_hash, g.expires_at, g.decided_by, g.decided_at, g.decided_via, "
-                    " g.decision_json, c.session_id, c.run_id, c.user_id, c.action, c.risk_tier, "
-                    " c.amount_cents, c.status AS change_status, c.apply_expires_at, c.payload_json, "
-                    " t.status AS task_status "
-                    "FROM gates g JOIN changes c ON c.change_id=g.change_id "
-                    "LEFT JOIN tasks t ON t.change_id=c.change_id "
-                )
-                if where:
-                    sql += "WHERE " + " AND ".join(where) + " "
-                sql += "ORDER BY g.created_at DESC, g.gate_id DESC LIMIT %s"
-                params.append(int(limit))
-                cur.execute(sql, tuple(params))
-                rows = list(cur.fetchall())
-        finally:
-            conn.close()
+        return where, params
+
+    def _approvals_with_conn(
+        self, conn, *, limit: int, user_id: str | None = None,
+        user_ids: list[str] | None = None, executable_only: bool = False,
+        now: Any = None, offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        if user_ids is not None and len(user_ids) == 0:
+            return [], 0
+        where, params = self._approvals_filter(user_id, user_ids, executable_only=executable_only, now=now)
+        base_from = (
+            "FROM gates g JOIN changes c ON c.change_id=g.change_id "
+            "LEFT JOIN tasks t ON t.change_id=c.change_id "
+        )
+        where_sql = ("WHERE " + " AND ".join(where) + " ") if where else ""
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) AS c {base_from}{where_sql}", tuple(params))
+            total = int(cur.fetchone()["c"])
+            cur.execute(
+                "SELECT g.gate_id, g.change_id, g.kind, g.status, g.consumer_generation, "
+                " g.payload_hash, g.expires_at, g.decided_by, g.decided_at, g.decided_via, "
+                " g.decision_json, c.session_id, c.run_id, c.user_id, c.action, c.risk_tier, "
+                " c.amount_cents, c.status AS change_status, c.apply_expires_at, c.payload_json, "
+                " t.status AS task_status "
+                f"{base_from}{where_sql}ORDER BY g.created_at DESC, g.gate_id DESC LIMIT %s OFFSET %s",
+                (*params, int(limit), int(offset)),
+            )
+            rows = list(cur.fetchall())
         out: list[dict[str, Any]] = []
         for r in rows:
             decision_json = parse_json(r["decision_json"])
@@ -158,35 +207,57 @@ class WorkbenchService:
                 "change_status": r["change_status"], "task_status": r["task_status"],
                 **presentation,
             })
-        return out
+        return out, total
 
-    def receipts(self, limit: int = 100, user_id: str | None = None,
-                 user_ids: list[str] | None = None) -> list[dict[str, Any]]:
-        if user_ids is not None and len(user_ids) == 0:
-            return []
+    def approvals_page(
+        self, limit: int = 100, user_id: str | None = None,
+        user_ids: list[str] | None = None, *, executable_only: bool = False,
+        now: Any = None, offset: int = 0,
+    ) -> dict[str, Any]:
         conn = self._connect()
         try:
-            with conn.cursor() as cur:
-                sql = (
-                    "SELECT e.change_id, e.execution_id, e.idempotency_key, e.state, e.verify_state, "
-                    " e.attempts, e.resend_count, e.error_code, e.receipt_json, e.created_at, e.updated_at, "
-                    " c.action, c.session_id, c.run_id, c.status AS change_status "
-                    "FROM executions e JOIN changes c ON c.change_id=e.change_id "
-                )
-                params: list[Any] = []
-                if user_ids is not None:
-                    placeholders = ",".join(["%s"] * len(user_ids))
-                    sql += f"WHERE c.user_id IN ({placeholders}) "
-                    params.extend(user_ids)
-                elif user_id is not None:
-                    sql += "WHERE c.user_id=%s "
-                    params.append(user_id)
-                sql += "ORDER BY e.created_at DESC, e.change_id DESC LIMIT %s"
-                params.append(int(limit))
-                cur.execute(sql, tuple(params))
-                rows = list(cur.fetchall())
+            items, total = self._approvals_with_conn(
+                conn, limit=limit, user_id=user_id, user_ids=user_ids,
+                executable_only=executable_only, now=now, offset=offset,
+            )
         finally:
             conn.close()
+        return _page(items, total, limit=limit, offset=offset)
+
+    def approvals(self, limit: int = 100, user_id: str | None = None,
+                  user_ids: list[str] | None = None, *, executable_only: bool = False,
+                  now: Any = None, offset: int = 0) -> list[dict[str, Any]]:
+        return self.approvals_page(
+            limit, user_id, user_ids, executable_only=executable_only, now=now, offset=offset,
+        )["items"]
+
+    def _receipts_with_conn(
+        self, conn, *, limit: int, user_id: str | None = None,
+        user_ids: list[str] | None = None, offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        if user_ids is not None and len(user_ids) == 0:
+            return [], 0
+        where = ""
+        params: list[Any] = []
+        if user_ids is not None:
+            placeholders = ",".join(["%s"] * len(user_ids))
+            where = f"WHERE c.user_id IN ({placeholders}) "
+            params.extend(user_ids)
+        elif user_id is not None:
+            where = "WHERE c.user_id=%s "
+            params.append(user_id)
+        base_from = "FROM executions e JOIN changes c ON c.change_id=e.change_id "
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) AS c {base_from}{where}", tuple(params))
+            total = int(cur.fetchone()["c"])
+            cur.execute(
+                "SELECT e.change_id, e.execution_id, e.idempotency_key, e.state, e.verify_state, "
+                " e.attempts, e.resend_count, e.error_code, e.receipt_json, e.created_at, e.updated_at, "
+                " c.action, c.session_id, c.run_id, c.status AS change_status "
+                f"{base_from}{where}ORDER BY e.created_at DESC, e.change_id DESC LIMIT %s OFFSET %s",
+                (*params, int(limit), int(offset)),
+            )
+            rows = list(cur.fetchall())
         out = []
         for r in rows:
             receipt = parse_json(r["receipt_json"]) if r.get("receipt_json") else None
@@ -215,34 +286,52 @@ class WorkbenchService:
                 "write_actions": actions,
                 "write_action_labels": write_action_labels(r["action"], actions),
             })
-        return out
+        return out, total
 
-    def verifications(self, limit: int = 100, user_id: str | None = None,
-                      user_ids: list[str] | None = None) -> list[dict[str, Any]]:
-        if user_ids is not None and len(user_ids) == 0:
-            return []
+    def receipts_page(
+        self, limit: int = 100, user_id: str | None = None,
+        user_ids: list[str] | None = None, *, offset: int = 0,
+    ) -> dict[str, Any]:
         conn = self._connect()
         try:
-            with conn.cursor() as cur:
-                sql = (
-                    "SELECT e.change_id, c.action, e.verify_state, e.verify_json, e.verified_at, "
-                    " e.updated_at FROM executions e JOIN changes c ON c.change_id=e.change_id "
-                )
-                params: list[Any] = []
-                if user_ids is not None:
-                    placeholders = ",".join(["%s"] * len(user_ids))
-                    sql += f"WHERE c.user_id IN ({placeholders}) "
-                    params.extend(user_ids)
-                elif user_id is not None:
-                    sql += "WHERE c.user_id=%s "
-                    params.append(user_id)
-                sql += "ORDER BY e.updated_at DESC, e.change_id DESC LIMIT %s"
-                params.append(int(limit))
-                cur.execute(sql, tuple(params))
-                rows = list(cur.fetchall())
+            items, total = self._receipts_with_conn(
+                conn, limit=limit, user_id=user_id, user_ids=user_ids, offset=offset,
+            )
         finally:
             conn.close()
-        return [
+        return _page(items, total, limit=limit, offset=offset)
+
+    def receipts(self, limit: int = 100, user_id: str | None = None,
+                 user_ids: list[str] | None = None, offset: int = 0) -> list[dict[str, Any]]:
+        return self.receipts_page(limit, user_id, user_ids, offset=offset)["items"]
+
+    def _verifications_with_conn(
+        self, conn, *, limit: int, user_id: str | None = None,
+        user_ids: list[str] | None = None, offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        if user_ids is not None and len(user_ids) == 0:
+            return [], 0
+        where = ""
+        params: list[Any] = []
+        if user_ids is not None:
+            placeholders = ",".join(["%s"] * len(user_ids))
+            where = f"WHERE c.user_id IN ({placeholders}) "
+            params.extend(user_ids)
+        elif user_id is not None:
+            where = "WHERE c.user_id=%s "
+            params.append(user_id)
+        base_from = "FROM executions e JOIN changes c ON c.change_id=e.change_id "
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*) AS c {base_from}{where}", tuple(params))
+            total = int(cur.fetchone()["c"])
+            cur.execute(
+                "SELECT e.change_id, c.action, e.verify_state, e.verify_json, e.verified_at, "
+                " e.updated_at "
+                f"{base_from}{where}ORDER BY e.updated_at DESC, e.change_id DESC LIMIT %s OFFSET %s",
+                (*params, int(limit), int(offset)),
+            )
+            rows = list(cur.fetchall())
+        items = [
             {
                 "change_id": r["change_id"], "action": r["action"],
                 "action_label": action_label(r["action"]),
@@ -251,19 +340,72 @@ class WorkbenchService:
             }
             for r in rows
         ]
+        return items, total
+
+    def verifications_page(
+        self, limit: int = 100, user_id: str | None = None,
+        user_ids: list[str] | None = None, *, offset: int = 0,
+    ) -> dict[str, Any]:
+        conn = self._connect()
+        try:
+            items, total = self._verifications_with_conn(
+                conn, limit=limit, user_id=user_id, user_ids=user_ids, offset=offset,
+            )
+        finally:
+            conn.close()
+        return _page(items, total, limit=limit, offset=offset)
+
+    def verifications(self, limit: int = 100, user_id: str | None = None,
+                      user_ids: list[str] | None = None, offset: int = 0) -> list[dict[str, Any]]:
+        return self.verifications_page(limit, user_id, user_ids, offset=offset)["items"]
 
     def reconcile(self, now=None) -> dict[str, Any]:
         return self.execution.reconcile(now=now)
 
+    @staticmethod
+    def _section_pagination(items: list[Any], total: int, *, limit: int, offset: int) -> dict[str, Any]:
+        return {
+            "count": len(items), "total": int(total), "limit": int(limit),
+            "offset": int(offset), "has_more": int(offset) + len(items) < int(total),
+        }
+
     def snapshot(self, *, limit: int = 50, include_reconcile: bool = True,
-                 user_id: str | None = None) -> dict[str, Any]:
+                 user_id: str | None = None, offset: int = 0) -> dict[str, Any]:
+        conn = self._connect()
+        try:
+            sessions, sessions_total = self._sessions_with_conn(
+                conn, limit=limit, user_id=user_id, offset=offset,
+            )
+            trajectory_limit = limit * 2
+            trajectory, trajectory_total = self._trajectory_with_conn(
+                conn, limit=trajectory_limit, user_id=user_id, offset=offset,
+            )
+            approvals, approvals_total = self._approvals_with_conn(
+                conn, limit=limit, user_id=user_id, offset=offset,
+            )
+            receipts, receipts_total = self._receipts_with_conn(
+                conn, limit=limit, user_id=user_id, offset=offset,
+            )
+            verifications, verifications_total = self._verifications_with_conn(
+                conn, limit=limit, user_id=user_id, offset=offset,
+            )
+        finally:
+            conn.close()
         data = {
             "generated_at": now_db().strftime("%Y-%m-%dT%H:%M:%S"),
-            "sessions": self.sessions(limit=limit, user_id=user_id),
-            "trajectory": self.trajectory(limit=limit * 2, user_id=user_id),
-            "approvals": self.approvals(limit=limit, user_id=user_id),
-            "receipts": self.receipts(limit=limit, user_id=user_id),
-            "verifications": self.verifications(limit=limit, user_id=user_id),
+            "sessions": sessions,
+            "trajectory": trajectory,
+            "approvals": approvals,
+            "receipts": receipts,
+            "verifications": verifications,
+            "pagination": {
+                "limit": int(limit), "offset": int(offset),
+                "sessions": self._section_pagination(sessions, sessions_total, limit=limit, offset=offset),
+                "trajectory": self._section_pagination(trajectory, trajectory_total, limit=trajectory_limit, offset=offset),
+                "approvals": self._section_pagination(approvals, approvals_total, limit=limit, offset=offset),
+                "receipts": self._section_pagination(receipts, receipts_total, limit=limit, offset=offset),
+                "verifications": self._section_pagination(verifications, verifications_total, limit=limit, offset=offset),
+            },
         }
         if include_reconcile:
             data["reconcile"] = self.reconcile()

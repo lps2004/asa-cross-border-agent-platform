@@ -8,8 +8,10 @@ append-only control-plane ledger.  It never performs external write actions.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor, wait as wait_futures
 from datetime import datetime, timedelta
 from typing import Any, Callable
 
@@ -24,6 +26,19 @@ from app.infrastructure.util import make_id, now_db
 from app.intelligence.model_gateway import ModelConfig, ModelGateway
 
 
+DEFAULT_WORKERS = 4
+
+
+def _default_max_workers() -> int:
+    raw = (os.environ.get("ASA_ANALYSIS_WORKERS") or "").strip()
+    if not raw:
+        return DEFAULT_WORKERS
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return DEFAULT_WORKERS
+
+
 class AnalysisWorker:
     def __init__(
         self,
@@ -32,13 +47,17 @@ class AnalysisWorker:
         *,
         engine_factory: Callable[[], AnalysisEngine] | None = None,
         start_background: bool = True,
+        max_workers: int | None = None,
     ) -> None:
         self.database = database
         self.control_database = control_database
         self.engine_factory = engine_factory
         self.start_background = start_background
-        self._threads: dict[str, threading.Thread] = {}
+        self.max_workers = max(1, int(max_workers)) if max_workers is not None else _default_max_workers()
+        self._executor: ThreadPoolExecutor | None = None
+        self._active: dict[str, Future[Any]] = {}
         self._lock = threading.Lock()
+        self._closed = False
 
     # ------------------------------------------------------------- connections
     def _intel(self):
@@ -144,22 +163,55 @@ class AnalysisWorker:
             self.execute(request)
         return result
 
-    def spawn(self, request: AnalysisRequest) -> threading.Thread:
-        thread = threading.Thread(
-            target=self.execute, args=(request,), name=f"analysis-{request.analysis_id}", daemon=True,
-        )
+    @property
+    def pending_count(self) -> int:
+        """Number of queued or running background analyses tracked by this worker."""
         with self._lock:
-            self._threads[request.analysis_id or ""] = thread
-        thread.start()
-        return thread
+            return len(self._active)
+
+    def _executor_for_submit(self) -> ThreadPoolExecutor:
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("analysis worker is shut down")
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(
+                    max_workers=self.max_workers, thread_name_prefix="analysis",
+                )
+            return self._executor
+
+    def spawn(self, request: AnalysisRequest) -> Future[Any]:
+        executor = self._executor_for_submit()
+        key = request.analysis_id or f"__untracked_{id(request)}"
+        future = executor.submit(self.execute, request)
+        with self._lock:
+            self._active[key] = future
+
+        def _cleanup(done: Future[Any], tracked_key: str = key) -> None:
+            with self._lock:
+                if self._active.get(tracked_key) is done:
+                    self._active.pop(tracked_key, None)
+
+        future.add_done_callback(_cleanup)
+        return future
 
     def wait(self, analysis_id: str, timeout: float = 30.0) -> bool:
         with self._lock:
-            thread = self._threads.get(analysis_id)
-        if thread is None:
+            future = self._active.get(analysis_id)
+        if future is None:
             return True
-        thread.join(timeout=timeout)
-        return not thread.is_alive()
+        done, _ = wait_futures([future], timeout=timeout)
+        return bool(done)
+
+    def shutdown(self, *, wait: bool = False, cancel_futures: bool = False) -> None:
+        """Stop accepting work and release the bounded executor."""
+        with self._lock:
+            self._closed = True
+            executor = self._executor
+        if executor is not None:
+            executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+        if wait:
+            with self._lock:
+                self._active.clear()
 
     # -------------------------------------------------------------- execution
     def _update_run(self, run_id: str, *, status: str, active: int, error_code: str | None = None) -> None:

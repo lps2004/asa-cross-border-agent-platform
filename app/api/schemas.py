@@ -22,6 +22,7 @@ class ReadyResponse(BaseModel):
     database: str
     reports: str
     model_mode: str | None = None
+    checks: dict[str, str] | None = None
 
 
 class WorkbenchListResponse(BaseModel):

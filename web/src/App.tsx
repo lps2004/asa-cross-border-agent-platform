@@ -12,6 +12,7 @@ const AlertsPage = lazy(() => import("./pages/AlertsPage"));
 const ApprovalsPage = lazy(() => import("./pages/ApprovalsPage"));
 const QualityPage = lazy(() => import("./pages/QualityPage"));
 const EvaluationsPage = lazy(() => import("./pages/EvaluationsPage"));
+const ReplenishmentPage = lazy(() => import("./pages/ReplenishmentPage"));
 
 function RequireAuth({ children }: { children: JSX.Element }) {
   const location = useLocation();
@@ -44,6 +45,7 @@ export default function App() {
         >
           <Route index element={<DashboardPage />} />
           <Route path="analysis" element={<AnalysisPage />} />
+          <Route path="replenishment" element={<ReplenishmentPage />} />
           <Route path="analysis/:analysisId" element={<AnalysisDetailPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="approvals" element={<ApprovalsPage />} />

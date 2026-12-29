@@ -258,6 +258,14 @@ export interface WorkbenchVerification {
   verify?: Json | null;
 }
 
+export interface PageMeta {
+  count: number;
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
 export interface WorkbenchSnapshot {
   generated_at: string;
   user_id?: string;
@@ -267,6 +275,15 @@ export interface WorkbenchSnapshot {
   receipts: WorkbenchReceipt[];
   verifications: WorkbenchVerification[];
   reconcile?: Json;
+  pagination?: {
+    limit: number;
+    offset: number;
+    sessions: PageMeta;
+    trajectory: PageMeta;
+    approvals: PageMeta;
+    receipts: PageMeta;
+    verifications: PageMeta;
+  };
 }
 
 export interface AlertItem {
@@ -346,7 +363,7 @@ export interface EvalExecutionSummary {
   gate_overall?: string | null;
   metrics?: Json;
   mode?: string;
-  attempted?: number;
+  attempted?: boolean | number;
   network_calls?: number;
   reason?: string | null;
   required_env?: string[];
@@ -391,4 +408,122 @@ export interface EvaluationDashboard {
     hard_gates_ok?: boolean | null;
     by_mode?: Record<string, Record<string, unknown>>;
   };
+}
+
+export interface InventoryProjectionPoint {
+  date: string;
+  demand_qty: number;
+  baseline_qty: number;
+  planned_qty: number;
+  promo: boolean;
+  arrival_qty: number;
+}
+
+export interface ReplenishmentLine {
+  sku_id: string;
+  title: string;
+  warehouse_id: string;
+  supplier_id: string;
+  unit_cost_cents: number;
+  moq: number;
+  pack_size: number;
+  on_hand_qty: number;
+  in_transit_qty: number;
+  reserved_qty: number;
+  effective_supply: number;
+  d1: number;
+  d2: number;
+  d3: number;
+  raw_base_daily: number;
+  base_daily: number;
+  demand_sigma: number;
+  valid_days: number;
+  excluded_promo_days: number;
+  excluded_stockout_days: number;
+  cleaning_fallback: boolean;
+  promo_days: number;
+  promo_dates: string[];
+  promo_uplift_bps: number;
+  promo_uplift_pct: number;
+  promo_uplift_source: string;
+  promo_extra_qty: number;
+  forecast_14d: number;
+  safety_stock: number;
+  target_qty: number;
+  gap_qty: number;
+  coverage_days: number | null;
+  classification: string;
+  reason: string;
+  rounded_gap: number;
+  moq_qty: number;
+  suggested_qty: number;
+  transport: string | null;
+  lead_time_days: number;
+  lead_time_sigma_days: number;
+  arrival_date: string | null;
+  stockout_date: string | null;
+  stockout_after_plan_date: string | null;
+  latest_order_date: string | null;
+  order_urgent: boolean;
+  est_cost_cents: number;
+  projection: InventoryProjectionPoint[];
+}
+
+export interface ReplenishmentSummary {
+  sku_total: number;
+  suggestion_count: number;
+  stockout_risk_count: number;
+  promo_stock_count: number;
+  urgent_order_count: number;
+  earliest_stockout_date: string | null;
+  promo_days_total: number;
+  total_cost_cents: number;
+  budget_cents: number;
+  budget_ok: boolean;
+  budget_exceeded: boolean;
+  budget_utilization_pct: number;
+  by_classification: Record<string, number>;
+}
+
+export interface ReplenishmentPolicy {
+  version: string;
+  horizon_days: number;
+  lookback_days: number;
+  week_weights: number[];
+  promo_uplift_bps: number;
+  promo_history_min_days: number;
+  promo_max_uplift_bps: number;
+  service_level_bps: number;
+  z_score: number;
+  sea_days: number;
+  air_days: number;
+  sea_lead_sigma_days: number;
+  air_lead_sigma_days: number;
+  stockout_risk_days: number;
+  slow_moving_days: number;
+  plan_budget_cents: number;
+  projection_days: number;
+}
+
+export interface ReplenishmentPlan {
+  plan_calc_id: string;
+  policy_version: string;
+  as_of: string;
+  snapshot_as_of: string;
+  snapshot_version: number;
+  snapshot_hash: string;
+  warehouse_id: string;
+  warehouse_name?: string | null;
+  policy: ReplenishmentPolicy;
+  summary: ReplenishmentSummary;
+  lines: ReplenishmentLine[];
+  suggestions: ReplenishmentLine[];
+  total_cost_cents: number;
+  budget_cents: number;
+  budget_ok: boolean;
+  budget_exceeded: boolean;
+  no_replenish_needed: boolean;
+  error_code: string | null;
+  citations: string[];
+  assumptions: string[];
 }

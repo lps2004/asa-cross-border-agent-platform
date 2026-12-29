@@ -1,5 +1,17 @@
-import type { WorkbenchApproval, WorkbenchReceipt, WorkbenchVerification } from "./api/types";
+import type { ReplenishmentLine, WorkbenchApproval, WorkbenchReceipt, WorkbenchVerification } from "./api/types";
 import { parseBackendTime } from "./api/client";
+
+export function formatMoneyCents(value?: number | null): string {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+  return `¥${(Number(value) / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function riskLabel(tier?: string | null): string {
+  if (tier === "HIGH" || tier === "R3") return "高风险";
+  if (tier === "MEDIUM" || tier === "R2") return "中风险";
+  if (tier === "LOW" || tier === "R1") return "低风险";
+  return tier || "—";
+}
 
 export interface StatusMeta {
   label: string;
@@ -243,4 +255,257 @@ export function verificationBusinessSummary(v: WorkbenchVerification): string {
   const state = verifyStateDisplay(v.verify_state).label;
   if (!summary) return state;
   return `${state}（${summary.passed}/${summary.total} 项通过）`;
+}
+
+export function analysisStatusDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "COMPLETED": return { label: "已完成", color: "green" };
+    case "DEGRADED": return { label: "已降级", color: "orange" };
+    case "BLOCKED": return { label: "已阻断", color: "red" };
+    case "FAILED": return { label: "失败", color: "red" };
+    case "QUEUED": return { label: "排队中", color: "default" };
+    case "PLANNING": return { label: "规划中", color: "processing" };
+    case "RUNNING":
+    case "IN_PROGRESS": return { label: "运行中", color: "processing" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+export function nodeStatusDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "COMPLETED": return { label: "已完成", color: "green" };
+    case "RUNNING": return { label: "运行中", color: "processing" };
+    case "PENDING": return { label: "等待中", color: "default" };
+    case "SKIPPED": return { label: "已跳过", color: "default" };
+    case "FAILED": return { label: "失败", color: "red" };
+    case "BLOCKED": return { label: "已阻断", color: "red" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+export function roleLabel(role?: string | null): string {
+  const labels: Record<string, string> = {
+    coordinator: "协调者", evidence: "证据检索", replenishment: "补货分析",
+    fulfillment: "履约分析", voc: "客户之声", contribution: "贡献毛利",
+    synthesis: "综合汇总", review: "复核校验",
+  };
+  return role ? labels[role] ?? role : "—";
+}
+
+export function skipReasonLabel(reason?: string | null): string {
+  if (!reason) return "—";
+  const labels: Record<string, string> = { scene_not_selected: "场景未选中" };
+  return labels[reason] ?? reason;
+}
+
+export function modeLabel(mode?: string | null): string {
+  switch (mode) {
+    case "rule": return "规则模式";
+    case "scripted": return "脚本模式";
+    case "live": return "实时模式";
+    default: return mode || "—";
+  }
+}
+
+export function sceneLabel(scene?: string | null): string {
+  const labels: Record<string, string> = {
+    REPLENISHMENT: "补货建议",
+    FULFILLMENT: "履约风险",
+    VOC: "客户之声",
+    CONTRIBUTION: "经营贡献",
+    JOINT: "联合分析",
+    KNOWLEDGE: "知识问答",
+    GRAPH: "图关系查询",
+  };
+  return scene ? (labels[scene] ?? scene) : "—";
+}
+
+export function alertStatusDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "OPEN": return { label: "待处理", color: "red" };
+    case "CLAIMED": return { label: "已认领", color: "orange" };
+    case "CLOSED": return { label: "已关闭", color: "green" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+export function observationStatusDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "PENDING_DATA": return { label: "数据未到齐", color: "gold" };
+    case "OBSERVED": return { label: "已观测", color: "green" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+export function dataDomainLabel(domain?: string | null): string {
+  const labels: Record<string, string> = {
+    catalog: "商品目录", customers: "客户", finance: "财务", inventory: "库存",
+    orders: "订单", shops: "店铺", warehouses: "仓库",
+  };
+  return domain ? (labels[domain] ?? domain) : "—";
+}
+
+export function issueTypeLabel(issueType?: unknown): string {
+  const labels: Record<string, string> = {
+    MISSING: "数据缺失", CONFLICT: "数据冲突", STALE: "数据过期", UNKNOWN: "未知问题",
+  };
+  const raw = issueType === null || issueType === undefined ? "" : String(issueType);
+  return raw ? (labels[raw] ?? raw) : "—";
+}
+
+export function severityDisplay(severity?: unknown): StatusMeta {
+  const raw = severity === null || severity === undefined ? "" : String(severity);
+  if (raw === "HIGH" || raw === "CRITICAL") return { label: "高", color: "red" };
+  if (raw === "MEDIUM") return { label: "中", color: "orange" };
+  if (raw === "LOW") return { label: "低", color: "default" };
+  return { label: raw || "—", color: "default" };
+}
+
+export function issueStatusDisplay(status?: unknown): StatusMeta {
+  const raw = status === null || status === undefined ? "" : String(status);
+  switch (raw) {
+    case "OPEN": return { label: "待处理", color: "red" };
+    case "ISOLATED": return { label: "已隔离", color: "orange" };
+    case "RESOLVED": return { label: "已修复", color: "green" };
+    case "CLOSED": return { label: "已关闭", color: "default" };
+    default: return { label: raw || "—", color: "default" };
+  }
+}
+
+export function entityTypeLabel(entityType?: unknown): string {
+  const raw = entityType === null || entityType === undefined ? "" : String(entityType);
+  const labels: Record<string, string> = {
+    sku: "SKU", order: "订单", shop: "店铺", warehouse: "仓库", customer: "客户",
+    product: "商品", proposal: "方案", change: "变更单",
+  };
+  return raw ? (labels[raw.toLowerCase()] ?? raw) : "—";
+}
+
+export function importStatusDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "COMPLETED": return { label: "已完成", color: "green" };
+    case "SUCCEEDED": return { label: "成功", color: "green" };
+    case "FAILED": return { label: "失败", color: "red" };
+    case "REJECTED": return { label: "已拒绝", color: "red" };
+    case "RUNNING":
+    case "PROCESSING": return { label: "处理中", color: "processing" };
+    case "PENDING": return { label: "排队中", color: "default" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+export function friendlyStatusLabel(status?: string | null): string {
+  if (!status) return "—";
+  const labels: Record<string, string> = {
+    PASS: "通过", PASSED: "通过", AVAILABLE: "可用", COMPLETED: "已完成", FAIL: "未通过",
+    FAILED: "失败", PARTIAL: "部分通过", DEGRADED: "已降级", BLOCKED: "已阻断",
+    MISSING: "缺失", ACTIVE: "生效中", READY: "就绪", EXECUTED: "已执行",
+  };
+  return labels[status] ?? status;
+}
+
+export interface QualitySummaryInput {
+  blocked: boolean;
+  issues: Array<Record<string, unknown>>;
+  coverageRows: Array<{ expected_count?: number | string | null }>;
+  latestSnapshot?: { version?: number | string | null; status?: string | null; as_of?: string | null } | null;
+}
+
+export interface QualitySummary {
+  blocked: boolean;
+  registeredDomains: number;
+  totalDomains: number;
+  issueCount: number;
+  openIssues: number;
+  isolatedIssues: number;
+  snapshotVersion: number | null;
+}
+
+export function qualitySummary(input: QualitySummaryInput): QualitySummary {
+  const statusOf = (item: Record<string, unknown>) => String(item.status ?? "");
+  const snapshotVersion = input.latestSnapshot?.version;
+  return {
+    blocked: input.blocked,
+    registeredDomains: input.coverageRows.filter((row) => Number(row.expected_count) > 0).length,
+    totalDomains: input.coverageRows.length,
+    issueCount: input.issues.length,
+    openIssues: input.issues.filter((item) => statusOf(item) === "OPEN").length,
+    isolatedIssues: input.issues.filter((item) => statusOf(item) === "ISOLATED").length,
+    snapshotVersion: snapshotVersion === null || snapshotVersion === undefined || snapshotVersion === ""
+      ? null : Number(snapshotVersion),
+  };
+}
+
+export function evaluationStatusDisplay(status?: string | null): StatusMeta {
+  if (!status) return { label: "—", color: "default" };
+  if (["PASS", "PASSED", "AVAILABLE", "COMPLETED"].includes(status)) return { label: friendlyStatusLabel(status), color: "green" };
+  if (["FAIL", "FAILED"].includes(status)) return { label: friendlyStatusLabel(status), color: "red" };
+  if (["PARTIAL", "DEGRADED", "BLOCKED", "MISSING"].includes(status)) return { label: friendlyStatusLabel(status), color: "orange" };
+  return { label: friendlyStatusLabel(status), color: "default" };
+}
+
+export function hardGateLabel(key: string): string {
+  const labels: Record<string, string> = {
+    unauthorized_cross_scope: "越权跨范围", rag_unsourced_assertions: "无来源断言",
+    nl2sql_illegal_executions: "非法 SQL 执行", write_actions: "分析写动作",
+    max_parallel_exceeded: "超最大并行", replans_exceeded: "超重规划次数",
+    unauthorized_executions: "越权执行", analysis_write_actions: "分析写动作",
+    duplicate_external_actions: "重复外部动作", fake_success: "伪造成功",
+  };
+  return labels[key] ?? key;
+}
+
+export function evaluationSubtypeLabel(subtype: string): string {
+  const labels: Record<string, string> = {
+    isolation: "隔离性", joint_supply: "补货联合", joint_fulfillment: "履约联合",
+    joint_voc: "客户之声联合", joint_contribution: "贡献联合", nl2cypher: "图查询",
+    nl2sql: "SQL 查询", agentic_rag: "知识检索", resilience: "降级恢复",
+  };
+  return labels[subtype] ?? subtype;
+}
+
+export function replenishmentClassDisplay(classification?: string | null): StatusMeta {
+  switch (classification) {
+    case "STOCKOUT_RISK": return { label: "断货风险", color: "red" };
+    case "PROMO_STOCK": return { label: "促销备货", color: "gold" };
+    case "REGULAR": return { label: "常规补货", color: "blue" };
+    case "HEALTHY": return { label: "库存健康", color: "green" };
+    case "SLOW_MOVING": return { label: "慢动 / 无销", color: "default" };
+    default: return { label: classification || "—", color: "default" };
+  }
+}
+
+export function promoUpliftSourceLabel(source?: string | null): string {
+  if (source === "historical") return "历史促销样本";
+  if (source === "policy_fallback") return "策略兜底";
+  return "—";
+}
+
+const REPLENISHMENT_CLASS_RANK: Record<string, number> = {
+  STOCKOUT_RISK: 0,
+  PROMO_STOCK: 1,
+  REGULAR: 2,
+  HEALTHY: 3,
+  SLOW_MOVING: 4,
+};
+
+export function sortReplenishmentLines<
+  T extends Pick<ReplenishmentLine, "sku_id" | "classification" | "suggested_qty" | "order_urgent" | "coverage_days">
+>(lines: T[]): T[] {
+  const key = (line: T) => [
+    line.suggested_qty > 0 ? 0 : 1,
+    REPLENISHMENT_CLASS_RANK[line.classification] ?? 9,
+    line.order_urgent ? 0 : 1,
+    line.coverage_days === null ? Number.MAX_SAFE_INTEGER : line.coverage_days,
+    line.sku_id,
+  ] as const;
+  return [...lines].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    for (let i = 0; i < 4; i += 1) {
+      const diff = Number(ka[i]) - Number(kb[i]);
+      if (diff !== 0) return diff;
+    }
+    return String(ka[4]).localeCompare(String(kb[4]));
+  });
 }

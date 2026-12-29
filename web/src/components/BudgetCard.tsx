@@ -1,4 +1,5 @@
 import { Card, Empty, Progress, Tag, Typography } from "antd";
+import { modeLabel } from "../presentation";
 import type { Json } from "../api/types";
 
 interface Props {
@@ -55,7 +56,7 @@ export default function BudgetCard({ budget, title = "共享预算使用" }: Pro
         <div className="gap-8">
           <Tag>重规划 {replansUsed} / {maxReplans || "—"}</Tag>
           <Tag color={tokens > 0 ? "blue" : "default"}>tokens {tokens}</Tag>
-          <Tag color={budget.requested_mode ? "geekblue" : "default"}>请求模式 {String(budget.requested_mode ?? "—")}</Tag>
+          <Tag color={budget.requested_mode ? "geekblue" : "default"}>请求模式 {modeLabel(budget.requested_mode ? String(budget.requested_mode) : null)}</Tag>
           {Boolean(used.cancelled) && <Tag color="red">已取消</Tag>}
           {Boolean(budget.error_code) && <Tag color="red">错误码 {String(budget.error_code)}</Tag>}
         </div>

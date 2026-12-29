@@ -11,6 +11,12 @@ from app.domain.errors import AppError, ErrorCode
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, format_db_iso, sha256_hex
 from app.rules.common import to_local_date, to_local_naive_datetime
+from app.rules.replenishment_v2 import (
+    ReplenishmentPolicyV2,
+    SkuInputV2,
+    build_workbench_v2,
+    evaluate_sku_v2,
+)
 from app.rules.supply import (
     SkuInput,
     SupplyPolicy,
@@ -258,6 +264,98 @@ class SupplyService:
                 [f"sku:{line.sku_id}:classification" for line in plan.lines]
                 + [f"supply_policy:{policy.version}:plan_budget_cents"]
             ),
+        })
+        return result
+
+    def replenishment_workbench(
+        self,
+        warehouse_id: str,
+        *,
+        sku_ids: Iterable[str] | None = None,
+        as_of: datetime | str | None = None,
+    ) -> dict[str, Any]:
+        """Read-only SP-2027-01-v2 replenishment workbench (legacy v1 stays frozen)."""
+        snap = self.get_snapshot(warehouse_id, as_of=as_of, sku_ids=sku_ids)
+        base_policy = SupplyPolicy.from_payload(snap["policy"])
+        policy = ReplenishmentPolicyV2.from_supply_policy(base_policy)
+        d0 = to_local_date(snap["as_of"] if as_of is None else as_of)
+        items = snap["items"]
+        sales_map: dict[str, dict[date, int]] = {i["sku_id"]: {} for i in items}
+        flag_map: dict[str, set[date]] = {i["sku_id"]: set() for i in items}
+        promo_map: dict[str, set[date]] = {i["sku_id"]: set() for i in items}
+        if items:
+            conn = self._connect()
+            try:
+                with conn.cursor() as cur:
+                    placeholders = ",".join(["%s"] * len(items))
+                    ids = [i["sku_id"] for i in items]
+                    sales_start = d0 - timedelta(days=policy.lookback_days)
+                    sales_end = d0 - timedelta(days=1)
+                    cur.execute(
+                        f"SELECT sku_id, sale_date, qty, promo_flag FROM sales_history "
+                        f"WHERE sku_id IN ({placeholders}) AND sale_date BETWEEN %s AND %s",
+                        (*ids, sales_start, sales_end),
+                    )
+                    for row in cur.fetchall():
+                        day = to_local_date(row["sale_date"])
+                        sales_map[row["sku_id"]][day] = int(row["qty"])
+                        if int(row.get("promo_flag") or 0) == 1:
+                            flag_map[row["sku_id"]].add(day)
+                    promo_end = d0 + timedelta(days=policy.projection_days - 1)
+                    cur.execute(
+                        f"SELECT sku_id, promo_date FROM promo_calendar "
+                        f"WHERE sku_id IN ({placeholders}) AND promo_date BETWEEN %s AND %s "
+                        f"ORDER BY sku_id, promo_date",
+                        (*ids, sales_start, promo_end),
+                    )
+                    for row in cur.fetchall():
+                        promo_map[row["sku_id"]].add(to_local_date(row["promo_date"]))
+            finally:
+                conn.close()
+
+        evaluations = []
+        for item in items:
+            sku_id = item["sku_id"]
+            sku = SkuInputV2(
+                sku_id=sku_id,
+                title=str(item.get("title") or ""),
+                warehouse_id=warehouse_id,
+                supplier_id=item["supplier_id"],
+                unit_cost_cents=item["unit_cost_cents"],
+                moq=item["moq"],
+                pack_size=item["pack_size"],
+                on_hand_qty=item["on_hand_qty"],
+                in_transit_qty=item["in_transit_qty"],
+                reserved_qty=item["reserved_qty"],
+                sales_by_date=sales_map[sku_id],
+                promo_flag_dates=flag_map[sku_id],
+                calendar_promo_dates=promo_map[sku_id],
+            )
+            evaluations.append(evaluate_sku_v2(sku, policy, d0))
+
+        result = build_workbench_v2(evaluations, policy, d0, warehouse_id=warehouse_id)
+        promo_citations = [
+            f"promo_calendar:{sku_id}:{d.isoformat()}"
+            for sku_id in sorted(promo_map)
+            for d in sorted(promo_map[sku_id])
+            if d0 <= d <= d0 + timedelta(days=policy.horizon_days - 1)
+        ]
+        result.update({
+            "snapshot_version": snap["snapshot_version"],
+            "snapshot_hash": snap["snapshot_hash"],
+            "snapshot_as_of": snap["as_of"],
+            "warehouse_name": snap["warehouse"].get("name") if snap.get("warehouse") else None,
+            "citations": (
+                [f"snapshot:{snap['snapshot_version']}:inventory_items"]
+                + [f"sales_history:{i['sku_id']}:{policy.lookback_days}d" for i in sorted(items, key=lambda x: x["sku_id"])]
+                + promo_citations
+                + [f"supply_policy:{policy.version}:service_level_bps"]
+            ),
+            "assumptions": [
+                "在途库存没有批次 ETA，按当前快照统一并入预测起始库存。",
+                "历史断货识别为启发式：回看窗口内有正销量的 SKU，其 0 销量日按疑似断货剔除。",
+                "v1 策略与旧分析/评测输出保持冻结；本工作台使用独立的 v2 策略版本。",
+            ],
         })
         return result
 

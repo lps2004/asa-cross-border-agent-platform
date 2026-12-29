@@ -2,7 +2,12 @@
 """M7 Runtime API application factory (`:8030` in local development)."""
 from __future__ import annotations
 
+import logging
 import os
+import time
+import tomllib
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -10,25 +15,46 @@ from fastapi.responses import JSONResponse
 
 from app.api.deps import resolve_control_database
 from app.api.errors import envelope, install_error_handlers, trace_id_for
-from app.api.routes import analyses, decisions, evaluations, execution, governance, workbench
+from app.api.routes import analyses, decisions, evaluations, execution, governance, replenishment, workbench
 from app.api.schemas import HealthResponse, ReadyResponse
 from app.api.worker import AnalysisWorker
 from app.infrastructure.db import business_connect
+
+logger = logging.getLogger("asa.api")
 
 
 def _select_database(database: str | None) -> str | None:
     return database
 
 
+def _project_version() -> str:
+    try:
+        data = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8"))
+        return str(data["project"]["version"])
+    except Exception:  # noqa: BLE001 - packaging metadata must not block API boot
+        return "0.3.0"
+
+
 def create_app(
     database: str | None = None, *, control_database: str | None = None,
     analysis_worker: AnalysisWorker | None = None,
 ) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            worker = getattr(app.state, "analysis_worker", None)
+            shutdown = getattr(worker, "shutdown", None)
+            if callable(shutdown):
+                shutdown(wait=False)
+
     app = FastAPI(
         title="ASA Enterprise AI Runtime API",
-        version="0.3-m7",
+        version=_project_version(),
         docs_url="/docs",
         redoc_url=None,
+        lifespan=lifespan,
     )
     app.state.database = _select_database(database)
     app.state.control_database = control_database or resolve_control_database(database)
@@ -39,8 +65,30 @@ def create_app(
     @app.middleware("http")
     async def _trace_middleware(request: Request, call_next):  # noqa: ANN001
         trace = trace_id_for(request)
-        response = await call_next(request)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+            logger.exception(
+                "http_request trace_id=%s method=%s path=%s status=500 latency_ms=%.2f",
+                trace, request.method, request.url.path, elapsed_ms,
+                extra={
+                    "trace_id": trace, "method": request.method, "path": request.url.path,
+                    "status": 500, "latency_ms": elapsed_ms,
+                },
+            )
+            raise
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
         response.headers.setdefault("X-Trace-Id", trace)
+        logger.info(
+            "http_request trace_id=%s method=%s path=%s status=%s latency_ms=%.2f",
+            trace, request.method, request.url.path, response.status_code, elapsed_ms,
+            extra={
+                "trace_id": trace, "method": request.method, "path": request.url.path,
+                "status": response.status_code, "latency_ms": elapsed_ms,
+            },
+        )
         return response
 
     install_error_handlers(app)
@@ -71,7 +119,10 @@ def create_app(
             finally:
                 ctrl.close()
             model_mode = (os.environ.get("ASA_MODEL_MODE") or "rule").strip().lower()
-            return {"status": "ready", "database": "ok", "reports": "readable", "model_mode": model_mode}
+            return {
+                "status": "ready", "database": "ok", "reports": "readable", "model_mode": model_mode,
+                "checks": {"intel": "ok", "control": "ok", "analysis_reports": "ok"},
+            }
         except Exception:  # noqa: BLE001
             return envelope(
                 "SERVICE_UNAVAILABLE", "runtime dependencies are not ready",
@@ -84,6 +135,7 @@ def create_app(
     app.include_router(governance.router)
     app.include_router(evaluations.router)
     app.include_router(execution.router)
+    app.include_router(replenishment.router)
     return app
 
 

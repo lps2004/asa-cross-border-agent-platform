@@ -1,7 +1,7 @@
 import type {
   AlertItem, AnalysisDetail, AnalysisReport, AnalysisTask, Collaboration, ErrorEnvelope, EvaluationDashboard,
-  EvidenceData, Identity, Observation, ProposalData, QualityHealth, RunEvent, WorkbenchApproval, WorkbenchReceipt,
-  WorkbenchSnapshot, WorkbenchVerification,
+  EvidenceData, Identity, Observation, ProposalData, QualityHealth, ReplenishmentPlan, RunEvent, WorkbenchApproval,
+  WorkbenchReceipt, WorkbenchSnapshot, WorkbenchVerification,
 } from "./types";
 
 const STORAGE_KEY = "asa.workbench.identity";
@@ -57,6 +57,10 @@ export function authHeaders(identity: Identity): Record<string, string> {
   };
 }
 
+export function identityScope(identity: Pick<Identity, "tenant_id" | "env_id" | "user_id">): string[] {
+  return [identity.tenant_id, identity.env_id, identity.user_id];
+}
+
 function requireIdentity(): Identity {
   const identity = loadIdentity();
   if (!identity) throw new ApiError(401, "UNAUTHORIZED", "请先选择开发身份登录");
@@ -100,13 +104,13 @@ export async function checkReady(identity: Identity): Promise<{ status: string; 
 }
 
 export const api = {
-  overview: (limit = 50) => apiFetch<WorkbenchSnapshot>(`/api/v1/workbench/overview?limit=${limit}`),
+  overview: (limit = 50, offset = 0) => apiFetch<WorkbenchSnapshot>(`/api/v1/workbench/overview?limit=${limit}&offset=${offset}`),
   approvals: (scope: "mine" | "managed" | "executable" = "mine") =>
-    apiFetch<{ items: WorkbenchApproval[]; count: number; scope?: string }>(`/api/v1/workbench/approvals?limit=200&scope=${scope}`),
+    apiFetch<{ items: WorkbenchApproval[]; count: number; total?: number; offset?: number; has_more?: boolean; scope?: string }>(`/api/v1/workbench/approvals?limit=200&scope=${scope}`),
   receipts: (scope: "mine" | "tenant" = "mine") =>
-    apiFetch<{ items: WorkbenchReceipt[]; count: number; scope?: string }>(`/api/v1/workbench/receipts?limit=200&scope=${scope}`),
+    apiFetch<{ items: WorkbenchReceipt[]; count: number; total?: number; offset?: number; has_more?: boolean; scope?: string }>(`/api/v1/workbench/receipts?limit=200&scope=${scope}`),
   verifications: (scope: "mine" | "tenant" = "mine") =>
-    apiFetch<{ items: WorkbenchVerification[]; count: number; scope?: string }>(`/api/v1/workbench/verifications?limit=200&scope=${scope}`),
+    apiFetch<{ items: WorkbenchVerification[]; count: number; total?: number; offset?: number; has_more?: boolean; scope?: string }>(`/api/v1/workbench/verifications?limit=200&scope=${scope}`),
   reconcile: () => apiFetch<Record<string, unknown>>("/api/v1/workbench/reconcile"),
 
   analyses: (limit = 50) => apiFetch<{ items: AnalysisTask[]; count: number; total: number }>(`/api/v1/analyses?limit=${limit}`),
@@ -136,6 +140,8 @@ export const api = {
 
   quality: () => apiFetch<QualityHealth>("/api/v1/quality/health"),
   evaluations: () => apiFetch<EvaluationDashboard>("/api/v1/evaluations/dashboard"),
+  replenishmentPlan: (warehouseId: string) =>
+    apiFetch<ReplenishmentPlan>(`/api/v1/replenishment/plan?warehouse_id=${encodeURIComponent(warehouseId)}`),
 };
 
 /** Backend DATETIME values are UTC without an explicit offset; parse them as UTC. */

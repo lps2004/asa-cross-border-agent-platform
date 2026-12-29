@@ -1,26 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Col, Descriptions, Empty, Row, Space, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
-import { api, emptyDash, fmtTime, formatError } from "../api/client";
+import { api, emptyDash, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
 import type { EvalAnalysisSummary, EvalExecutionSummary } from "../api/types";
-
-function statusColor(value?: string | null): string {
-  if (!value) return "default";
-  if (["PASS", "PASSED", "AVAILABLE", "COMPLETED"].includes(value)) return "green";
-  if (["FAIL", "FAILED"].includes(value)) return "red";
-  if (["PARTIAL", "DEGRADED", "BLOCKED", "MISSING"].includes(value)) return "orange";
-  return "default";
-}
+import {
+  evaluationStatusDisplay, evaluationSubtypeLabel, friendlyStatusLabel, hardGateLabel,
+} from "../presentation";
 
 function execCard(label: string, item: EvalExecutionSummary) {
+  const gate = evaluationStatusDisplay(item.gate_overall ?? item.report_status);
   return (
-    <Card size="small" title={label} extra={<Tag color={statusColor(item.gate_overall ?? item.report_status)}>{item.gate_overall ?? item.report_status ?? "—"}</Tag>}>
+    <Card size="small" title={label} extra={<Tag color={gate.color}>{gate.label}</Tag>}>
       <Descriptions size="small" column={1}>
         <Descriptions.Item label="报告文件"><span className="mono">{item.file}</span></Descriptions.Item>
         <Descriptions.Item label="通过 / 已执行"><strong>{item.score ?? `${item.passed ?? "—"} / ${item.executed ?? "—"}`}</strong></Descriptions.Item>
         <Descriptions.Item label="失败 / 未执行">{item.failed ?? "—"} / {item.not_executed ?? "—"}</Descriptions.Item>
         <Descriptions.Item label="用例总数">{item.selected_total ?? "—"}</Descriptions.Item>
-        <Descriptions.Item label="状态">{emptyDash(item.status)} · {emptyDash(item.report_status)}</Descriptions.Item>
+        <Descriptions.Item label="报告状态">
+          {friendlyStatusLabel(item.report_status)} · 报告{friendlyStatusLabel(item.status)}
+        </Descriptions.Item>
       </Descriptions>
     </Card>
   );
@@ -28,50 +26,55 @@ function execCard(label: string, item: EvalExecutionSummary) {
 
 function analysisCard(label: string, item: EvalAnalysisSummary) {
   const hard = item.hard_gates ?? {};
+  const gate = evaluationStatusDisplay(item.gate_overall);
   return (
-    <Card size="small" title={label} extra={<Tag color={statusColor(item.gate_overall)}>{item.gate_overall ?? "—"}</Tag>}>
+    <Card size="small" title={label} extra={<Tag color={gate.color}>{gate.label}</Tag>}>
       <Descriptions size="small" column={1}>
         <Descriptions.Item label="报告文件"><span className="mono">{item.file}</span></Descriptions.Item>
         <Descriptions.Item label="真实通过 / 已执行"><strong>{item.honest_score ?? `${item.passed ?? "—"} / ${item.executed ?? "—"}`}</strong></Descriptions.Item>
         <Descriptions.Item label="失败 / 未执行">{emptyDash(item.failed)} / {emptyDash(item.not_executed)}</Descriptions.Item>
         <Descriptions.Item label="通过率（含未执行分母）">{item.pass_rate !== undefined && item.pass_rate !== null ? `${(item.pass_rate * 100).toFixed(2)}%` : "—"}</Descriptions.Item>
-        <Descriptions.Item label="NL2Cypher 未执行（留 M8）">{emptyDash(item.nl2cypher_not_executed)}</Descriptions.Item>
-        <Descriptions.Item label="目标 / 总数">{emptyDash(item.executable_target)} / {emptyDash(item.selected_total)}</Descriptions.Item>
+        <Descriptions.Item label="图查询未执行（M7 报告历史口径）">{emptyDash(item.nl2cypher_not_executed)}</Descriptions.Item>
+        <Descriptions.Item label="目标可执行 / 用例总数">{emptyDash(item.executable_target)} / {emptyDash(item.selected_total)}</Descriptions.Item>
         <Descriptions.Item label="硬门槛全部为 0">{item.hard_gates_ok ? <Tag color="green">是</Tag> : <Tag color="red">否</Tag>}</Descriptions.Item>
       </Descriptions>
-      <div className="section-label mt-16">硬门槛计数（原始值）</div>
+      <div className="section-label mt-16">硬门槛计数（全部为 0 才通过）</div>
       {Object.keys(hard).length === 0 ? <Typography.Text type="secondary">报告未提供硬门槛计数</Typography.Text> : (
         <Space size={6} wrap>
-          {Object.entries(hard).map(([k, v]) => <Tag key={k} color={Number(v) > 0 ? "red" : "green"}>{k}: {String(v)}</Tag>)}
+          {Object.entries(hard).map(([k, v]) => (
+            <Tag key={k} title={k} color={Number(v) > 0 ? "red" : "green"}>{hardGateLabel(k)}：{String(v)}</Tag>
+          ))}
         </Space>
       )}
       {item.by_subtype && Object.keys(item.by_subtype).length > 0 && (
-        <>
-          <div className="section-label mt-16">按子类型</div>
+        <details className="tech-details">
+          <summary>查看按子类型明细（{Object.keys(item.by_subtype).length} 类）</summary>
           <Table
             rowKey={(r) => String(r.subtype ?? JSON.stringify(r))}
             size="small"
             pagination={false}
+            scroll={{ x: 520 }}
             dataSource={Object.entries(item.by_subtype).map(([subtype, value]) => {
               const obj = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
               return { subtype, ...obj };
             })}
             columns={[
-              { title: "子类型", dataIndex: "subtype", render: (v: string) => <span className="mono">{v}</span> },
+              { title: "子类型", dataIndex: "subtype", render: (v: string) => <span title={v}>{evaluationSubtypeLabel(v)}</span> },
               { title: "已执行", dataIndex: "executed", render: (v: unknown) => emptyDash(v) },
               { title: "通过", dataIndex: "passed", render: (v: unknown) => emptyDash(v) },
               { title: "失败", dataIndex: "failed", render: (v: unknown) => emptyDash(v) },
               { title: "未执行", dataIndex: "not_executed", render: (v: unknown) => emptyDash(v) },
             ]}
           />
-        </>
+        </details>
       )}
     </Card>
   );
 }
 
 export default function EvaluationsPage() {
-  const evals = useQuery({ queryKey: ["evaluations"], queryFn: api.evaluations, refetchInterval: 30000 });
+  const identity = loadIdentity()!;
+  const evals = useQuery({ queryKey: ["evaluations", ...identityScope(identity)], queryFn: api.evaluations, refetchInterval: 30000 });
   const data = evals.data;
 
   return (
@@ -79,7 +82,7 @@ export default function EvaluationsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">评测看板</h1>
-          <div className="page-subtitle">只读展示 evals/reports/ 既有报告。失败数、未执行数与 live BLOCKED 原因如实呈现，不修改任何报告文件。</div>
+          <div className="page-subtitle">只读展示评测报告。失败数、未执行数与实时模式阻断原因如实呈现，不修改任何报告文件。</div>
         </div>
         <Button icon={<ReloadOutlined />} onClick={() => evals.refetch()} loading={evals.isFetching}>刷新</Button>
       </div>
@@ -92,60 +95,96 @@ export default function EvaluationsPage() {
           <Alert
             type="info" showIcon
             message={`所有数据只读 · 生成于 ${fmtTime(data.generated_at)}`}
-            description="本页通过 GET /api/v1/evaluations/dashboard 读取报告文件；不触发评测、不改写报告。"
+            description="本页读取既有评测报告；不触发评测、不改写报告。"
           />
 
-          <Card size="small" title="执行面评测（execution）">
-            <Row gutter={16}>
-              <Col xs={24} lg={8}>{execCard("execution rule", data.execution.rule)}</Col>
-              <Col xs={24} lg={8}>{execCard("execution scripted", data.execution.scripted)}</Col>
+          <div className="kpi-grid evaluation-summary-grid">
+            <Card size="small" className="summary-card">
+              <div className="kpi-label">执行面 · 规则模式</div>
+              <div className="kpi-value">{data.execution.rule.score ?? "—"}</div>
+              <div className="kpi-label">失败 {data.execution.rule.failed ?? "—"} · 未执行 {data.execution.rule.not_executed ?? "—"}</div>
+              <div className="summary-card-footer"><Tag color={evaluationStatusDisplay(data.execution.rule.gate_overall).color}>{friendlyStatusLabel(data.execution.rule.gate_overall)}</Tag><span className="identity-meta">已执行 {data.execution.rule.executed ?? "—"} / {data.execution.rule.selected_total ?? "—"}</span></div>
+            </Card>
+            <Card size="small" className="summary-card">
+              <div className="kpi-label">执行面 · 脚本模式</div>
+              <div className="kpi-value">{data.execution.scripted.score ?? "—"}</div>
+              <div className="kpi-label">失败 {data.execution.scripted.failed ?? "—"} · 未执行 {data.execution.scripted.not_executed ?? "—"}</div>
+              <div className="summary-card-footer"><Tag color={evaluationStatusDisplay(data.execution.scripted.gate_overall).color}>{friendlyStatusLabel(data.execution.scripted.gate_overall)}</Tag><span className="identity-meta">已执行 {data.execution.scripted.executed ?? "—"} / {data.execution.scripted.selected_total ?? "—"}</span></div>
+            </Card>
+            <Card size="small" className="summary-card">
+              <div className="kpi-label">分析面 · 脚本模式真实通过</div>
+              <div className="kpi-value">{data.analysis.scripted.honest_score ?? "—"}</div>
+              <div className="kpi-label">失败 {data.analysis.scripted.failed ?? "—"} · 未执行 {data.analysis.scripted.not_executed ?? "—"}</div>
+              <div className="summary-card-footer"><Tag color={evaluationStatusDisplay(data.analysis.scripted.gate_overall).color}>{friendlyStatusLabel(data.analysis.scripted.gate_overall)}</Tag><span className="identity-meta">规则模式 {data.analysis.rule.honest_score ?? "—"}</span></div>
+            </Card>
+            <Card size="small" className="summary-card">
+              <div className="kpi-label">多 Agent · JOINT 案例</div>
+              <div className="kpi-value">{data.m7.status === "AVAILABLE" ? `${data.m7.passed ?? "—"} / ${data.m7.executed ?? "—"}` : "—"}</div>
+              <div className="kpi-label">故障场景 {data.m7.status === "AVAILABLE" ? `${data.m7.faults_passed ?? "—"} / ${data.m7.faults_total ?? "—"}` : "—"}</div>
+              <div className="summary-card-footer"><Tag color={evaluationStatusDisplay(data.m7.overall ?? data.m7.status).color}>{friendlyStatusLabel(data.m7.overall ?? data.m7.status)}</Tag><span className="identity-meta">{data.m7.by_mode ? `规则 ${String(data.m7.by_mode.rule?.passed ?? "—")}/${String(data.m7.by_mode.rule?.executed ?? "—")} · 脚本 ${String(data.m7.by_mode.scripted?.passed ?? "—")}/${String(data.m7.by_mode.scripted?.executed ?? "—")}` : "—"}</span></div>
+            </Card>
+          </div>
+
+          <Card size="small" title="执行面评测">
+            <Row gutter={[16, 16]}>
+              <Col xs={24} lg={8}>{execCard("规则模式", data.execution.rule)}</Col>
+              <Col xs={24} lg={8}>{execCard("脚本模式", data.execution.scripted)}</Col>
               <Col xs={24} lg={8}>
-                <Card size="small" title="execution live" extra={<Tag color={statusColor(data.execution.live.status)}>{data.execution.live.status}</Tag>}>
+                <Card
+                  size="small"
+                  title="实时模式"
+                  extra={<Tag color={evaluationStatusDisplay(data.execution.live.status).color}>{friendlyStatusLabel(data.execution.live.status)}</Tag>}
+                >
                   {data.execution.live.status === "BLOCKED" ? (
                     <>
                       <Alert
                         type="warning" showIcon className="mb-12"
-                        message="live 模式处于 BLOCKED"
-                        description={data.execution.live.reason ?? "缺少 live 运行所需环境配置；未发起任何网络调用。"}
+                        message="实时模式已阻断"
+                        description={
+                          <div>
+                            <div>缺少实时运行所需环境配置，未发起任何网络调用。</div>
+                            {data.execution.live.reason && <div className="mono mt-8" style={{ wordBreak: "break-all" }}>原因：{data.execution.live.reason}</div>}
+                          </div>
+                        }
                       />
                       <Descriptions size="small" column={1}>
                         <Descriptions.Item label="报告文件"><span className="mono">{data.execution.live.file}</span></Descriptions.Item>
-                        <Descriptions.Item label="尝试次数">{emptyDash(data.execution.live.attempted)}</Descriptions.Item>
+                        <Descriptions.Item label="尝试次数">{typeof data.execution.live.attempted === "boolean" ? (data.execution.live.attempted ? "是" : "否") : emptyDash(data.execution.live.attempted)}</Descriptions.Item>
                         <Descriptions.Item label="网络调用">{emptyDash(data.execution.live.network_calls)}</Descriptions.Item>
-                        <Descriptions.Item label="所需环境">{Array.isArray(data.execution.live.required_env) ? data.execution.live.required_env.map((e) => <Tag key={e} className="mono">{e}</Tag>) : emptyDash(data.execution.live.required_env)}</Descriptions.Item>
+                        <Descriptions.Item label="所需环境">{Array.isArray(data.execution.live.required_env) ? data.execution.live.required_env.map((e: string) => <Tag key={e} className="mono">{e}</Tag>) : emptyDash(data.execution.live.required_env)}</Descriptions.Item>
                       </Descriptions>
                     </>
                   ) : (
-                    <Typography.Text type="secondary">live 报告未处于 BLOCKED，或报告缺失（状态 {data.execution.live.status}）。</Typography.Text>
+                    <Typography.Text type="secondary">实时模式报告未处于阻断状态，或报告缺失（状态 {friendlyStatusLabel(data.execution.live.status)}）。</Typography.Text>
                   )}
                 </Card>
               </Col>
             </Row>
           </Card>
 
-          <Card size="small" title="分析面评测（analysis · 85 条口径）">
-            <Row gutter={16}>
-              <Col xs={24} lg={12}>{analysisCard("analysis rule", data.analysis.rule)}</Col>
-              <Col xs={24} lg={12}>{analysisCard("analysis scripted", data.analysis.scripted)}</Col>
+          <Card size="small" title="分析面评测（85 条可执行口径）">
+            <Row gutter={[16, 16]}>
+              <Col xs={24} lg={12}>{analysisCard("规则模式", data.analysis.rule)}</Col>
+              <Col xs={24} lg={12}>{analysisCard("脚本模式", data.analysis.scripted)}</Col>
             </Row>
           </Card>
 
-          <Row gutter={16}>
+          <Row gutter={[16, 16]}>
             <Col xs={24} lg={12}>
-              <Card size="small" title="M7 多 Agent 评测报告"
-                extra={data.m7.overall ? <Tag color={statusColor(data.m7.overall)}>{data.m7.overall}</Tag> : undefined}
+              <Card size="small" title="多 Agent 评测报告"
+                extra={data.m7.overall ? <Tag color={evaluationStatusDisplay(data.m7.overall).color}>{friendlyStatusLabel(data.m7.overall)}</Tag> : undefined}
               >
                 <Descriptions size="small" column={1}>
                   <Descriptions.Item label="报告文件"><span className="mono">{data.m7.file}</span></Descriptions.Item>
                   <Descriptions.Item label="状态">
-                    {data.m7.status === "AVAILABLE" ? <Tag color="green">AVAILABLE</Tag> : data.m7.status === "MISSING" ? <Tag color="orange">MISSING（尚未生成，不伪报）</Tag> : <Tag color="default">{data.m7.status}</Tag>}
+                    {data.m7.status === "AVAILABLE" ? <Tag color="green">可用</Tag> : data.m7.status === "MISSING" ? <Tag color="orange">未生成（不伪报）</Tag> : <Tag color="default">{friendlyStatusLabel(data.m7.status)}</Tag>}
                   </Descriptions.Item>
                   {data.m7.status === "AVAILABLE" && (
                     <>
-                      <Descriptions.Item label="JOINT 案例（rule / scripted）">
+                      <Descriptions.Item label="JOINT 案例（规则 / 脚本）">
                         <strong>{data.m7.passed ?? "—"} / {data.m7.executed ?? "—"}</strong>
                         {data.m7.by_mode && (
-                          <span className="mono">（rule {String(data.m7.by_mode.rule?.passed ?? "—")}/{String(data.m7.by_mode.rule?.executed ?? "—")} · scripted {String(data.m7.by_mode.scripted?.passed ?? "—")}/{String(data.m7.by_mode.scripted?.executed ?? "—")}）</span>
+                          <span className="mono">（规则 {String(data.m7.by_mode.rule?.passed ?? "—")}/{String(data.m7.by_mode.rule?.executed ?? "—")} · 脚本 {String(data.m7.by_mode.scripted?.passed ?? "—")}/{String(data.m7.by_mode.scripted?.executed ?? "—")}）</span>
                         )}
                       </Descriptions.Item>
                       <Descriptions.Item label="故障场景">{emptyDash(data.m7.faults_passed)} / {emptyDash(data.m7.faults_total)}</Descriptions.Item>
@@ -158,27 +197,29 @@ export default function EvaluationsPage() {
                 </Descriptions>
                 {data.m7.status === "AVAILABLE" && data.m7.hard_gates && Object.keys(data.m7.hard_gates).length > 0 && (
                   <Space size={6} wrap className="mt-8">
-                    {Object.entries(data.m7.hard_gates).map(([k, v]) => <Tag key={k} color={Number(v) > 0 ? "red" : "green"}>{k}: {String(v)}</Tag>)}
+                    {Object.entries(data.m7.hard_gates).map(([k, v]) => (
+                      <Tag key={k} title={k} color={Number(v) > 0 ? "red" : "green"}>{hardGateLabel(k)}：{String(v)}</Tag>
+                    ))}
                   </Space>
                 )}
                 {data.m7.status !== "AVAILABLE" && (
-                  <Alert type="warning" showIcon className="mt-16" message="M7 报告尚未生成" description="由 M7-T10 评测运行器产出后，本卡片会只读显示新报告状态；当前不填充任何虚构指标。" />
+                  <Alert type="warning" showIcon className="mt-16" message="多 Agent 评测报告尚未生成" description="评测运行器产出报告后，本卡片会只读显示新报告状态；当前不填充任何虚构指标。" />
                 )}
               </Card>
             </Col>
             <Col xs={24} lg={12}>
               <Card size="small" title="指标口径说明">
-                <div className="metric-row"><span>真实通过率</span><span>passed / executed，未执行（NOT_EXECUTED）保留在原始失败/未执行统计中</span></div>
-                <div className="metric-row"><span>硬门槛</span><span>安全/隔离/零重复写等硬性门槛必须全部为 0，任一大于 0 即不通过</span></div>
-                <div className="metric-row"><span>live</span><span>仅当提供真实模型凭据并实际运行才可标记可用；当前如实标记 BLOCKED</span></div>
-                <div className="metric-row"><span>执行面 300 条</span><span>rule 与 scripted 各 300/300，gate PASS；与真实模型 live 结果分开统计</span></div>
-                <div className="metric-row"><span>空值</span><span>报告字段缺失时显示「—」/ MISSING，不显示为 0 或通过</span></div>
+                <div className="metric-row"><span>真实通过率</span><span>通过数 / 已执行数，未执行（NOT_EXECUTED）保留在失败/未执行统计中</span></div>
+                <div className="metric-row"><span>硬门槛</span><span>安全、隔离、零重复写等硬性门槛必须全部为 0，任一大于 0 即不通过</span></div>
+                <div className="metric-row"><span>实时模式</span><span>仅当提供真实模型凭据并实际运行才可标记可用；当前如实标记为已阻断</span></div>
+                <div className="metric-row"><span>执行面评测</span><span>规则与脚本各 300/300、门槛通过；与真实模型实时结果分开统计</span></div>
+                <div className="metric-row"><span>空值</span><span>报告字段缺失时显示「—」或“缺失”，不显示为 0 或通过</span></div>
               </Card>
             </Col>
           </Row>
 
           {!data.analysis.scripted || data.analysis.scripted.status !== "AVAILABLE" ? (
-            <Card size="small"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="分析面 scripted 报告缺失或不可读" /></Card>
+            <Card size="small"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="分析面脚本模式报告缺失或不可读" /></Card>
           ) : null}
         </div>
       )}
