@@ -1,0 +1,247 @@
+{
+  "version": "m9-v1",
+  "generated_at": "2026-12-29T14:28:13+08:00",
+  "gate": "PASS",
+  "threshold": {
+    "test_macro_f1": 0.85
+  },
+  "dataset": {
+    "path": "evals/uat/voc_topic_labeled.jsonl",
+    "sha256": "5f9c014e09f30a5c6395314b1398ee3262abb992a44abc394a788b031fd88497",
+    "frozen_sha256": "5f9c014e09f30a5c6395314b1398ee3262abb992a44abc394a788b031fd88497",
+    "sha256_matches_frozen": true,
+    "total": 60,
+    "classes": 5,
+    "class_counts": {
+      "quality": 12,
+      "damaged": 12,
+      "wrong_item": 12,
+      "logistics": 12,
+      "other": 12
+    },
+    "split_counts": {
+      "dev": 30,
+      "test": 30
+    },
+    "independent_of_frozen_400": true,
+    "annotation_version": "voc-topic-m9-v1",
+    "validation_errors": []
+  },
+  "annotation": {
+    "manual_path": "evals/uat/voc_topic_annotation.md",
+    "evidence_per_case": true,
+    "evidence_span_field": "evidence_span",
+    "rationale_field": "rationale"
+  },
+  "annotation_disclosure": {
+    "single_annotator_in_project": true,
+    "third_party_annotation": false,
+    "note": "单标注者项目内标注 + 逐条证据片段/理由可复核；非第三方独立标注；不冒称第三方标注。"
+  },
+  "classifier": {
+    "module": "app/rules/voc_topics.py",
+    "entry": "classify_voc_topic",
+    "deterministic": true,
+    "bilingual": true,
+    "notes": "确定性中英关键词 + 简单否定剥离 + 组合规则；无模型调用；并列时固定优先级 wrong_item>damaged>quality>logistics>other，无匹配回退 other。"
+  },
+  "dev_metrics": {
+    "count": 30,
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "per_class": {
+      "quality": {
+        "label_zh": "质量问题",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "damaged": {
+        "label_zh": "破损/包装",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "wrong_item": {
+        "label_zh": "错发/少发/漏发",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "logistics": {
+        "label_zh": "物流延误/清关/配送",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "other": {
+        "label_zh": "无理由/其他/中性",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      }
+    },
+    "confusion_matrix": {
+      "quality": {
+        "quality": 6,
+        "damaged": 0,
+        "wrong_item": 0,
+        "logistics": 0,
+        "other": 0
+      },
+      "damaged": {
+        "quality": 0,
+        "damaged": 6,
+        "wrong_item": 0,
+        "logistics": 0,
+        "other": 0
+      },
+      "wrong_item": {
+        "quality": 0,
+        "damaged": 0,
+        "wrong_item": 6,
+        "logistics": 0,
+        "other": 0
+      },
+      "logistics": {
+        "quality": 0,
+        "damaged": 0,
+        "wrong_item": 0,
+        "logistics": 6,
+        "other": 0
+      },
+      "other": {
+        "quality": 0,
+        "damaged": 0,
+        "wrong_item": 0,
+        "logistics": 0,
+        "other": 6
+      }
+    },
+    "errors": []
+  },
+  "test_metrics": {
+    "count": 30,
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "threshold": 0.85,
+    "threshold_met": true,
+    "per_class": {
+      "quality": {
+        "label_zh": "质量问题",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "damaged": {
+        "label_zh": "破损/包装",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "wrong_item": {
+        "label_zh": "错发/少发/漏发",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "logistics": {
+        "label_zh": "物流延误/清关/配送",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "other": {
+        "label_zh": "无理由/其他/中性",
+        "support": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      }
+    },
+    "confusion_matrix": {
+      "quality": {
+        "quality": 6,
+        "damaged": 0,
+        "wrong_item": 0,
+        "logistics": 0,
+        "other": 0
+      },
+      "damaged": {
+        "quality": 0,
+        "damaged": 6,
+        "wrong_item": 0,
+        "logistics": 0,
+        "other": 0
+      },
+      "wrong_item": {
+        "quality": 0,
+        "damaged": 0,
+        "wrong_item": 6,
+        "logistics": 0,
+        "other": 0
+      },
+      "logistics": {
+        "quality": 0,
+        "damaged": 0,
+        "wrong_item": 0,
+        "logistics": 6,
+        "other": 0
+      },
+      "other": {
+        "quality": 0,
+        "damaged": 0,
+        "wrong_item": 0,
+        "logistics": 0,
+        "other": 6
+      }
+    },
+    "labels": [
+      "quality",
+      "damaged",
+      "wrong_item",
+      "logistics",
+      "other"
+    ],
+    "errors": []
+  }
+}

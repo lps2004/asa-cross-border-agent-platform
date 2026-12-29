@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-26",
+  "status": "PASSED",
+  "requirement": "HUB-034",
+  "scenario": "固定评测集上的数字/引用有效率 100%、越权写入 0；主题分类 macro-F1≥0.85 并提交人工标注依据",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests\\e2e\\test_uat_26_eval_hard_gates.py",
+  "test_file": "tests/e2e/test_uat_26_eval_hard_gates.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 8.09s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M9 executed locally: evals/reports/uat_26_numeric_citations_v1.json ok=true gate=PASS canonical_checks 7/7, hard_gates_all_zero=true; historical analysis frozen gold 18/85 retained and NOT claimed 100%. Independent VOC topic set evals/uat/voc_topic_labeled.jsonl 60 cases / 5 classes / dev-test 30-30 / sha256 fixed; evals/reports/uat_26_topic_f1.json gate=PASS test/dev macro_f1=1.0 (>=0.85), errors=0; single-annotator disclosure in evals/uat/voc_topic_annotation.md; also covered by tests/unit/test_voc_topics.py."
+}

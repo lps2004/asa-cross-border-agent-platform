@@ -1,0 +1,292 @@
+{
+  "meta": {
+    "suite": "full_400",
+    "milestone": "M9",
+    "dataset_version": "v2.1",
+    "dataset_total": 400,
+    "generated_at": "2026-12-29T15:08:29+08:00",
+    "sources": {
+      "execution_rule_v1.json": {
+        "sha256": "098d94030afc125208b23c7c38c2b53e61bebcf29e50923cdc388ff74dfc0bb1",
+        "bytes": 4305
+      },
+      "execution_scripted_v1.json": {
+        "sha256": "0f6ab164bce96095734fd7d74f475ccde34af2a82da94f1effb442137b496099",
+        "bytes": 4325
+      },
+      "execution_live_v1_blocked.json": {
+        "sha256": "239ee79226a5cd663bcff7e5b5db5a2f57e9b8927c87cd5673139dea27a278be",
+        "bytes": 584
+      },
+      "analysis_rule_v1.json": {
+        "sha256": "6d67a16ba26c1ce6ae5af1fd7e219439ac6f7e9f3a96ef6231b0340f4abf436b",
+        "bytes": 104485
+      },
+      "analysis_scripted_v1.json": {
+        "sha256": "4d86f4d6d66bb1e7838538b133ba104c93382ca82abf666424ebfd94155e8683",
+        "bytes": 104501
+      },
+      "graph_rule_v1.json": {
+        "sha256": "5317cea32f8e000f32cbacbcbd1998cc1901ee48e692ce910e4fda23799eb4d1",
+        "bytes": 80112
+      },
+      "graph_scripted_v1.json": {
+        "sha256": "34da02cd882a6ca79cfa44417433b4f38a037586607b9f42c2f909d60baebac5",
+        "bytes": 80306
+      },
+      "m7_multiagent_v1.json": {
+        "sha256": "1a35d70003edb933ae23028ee23ed64a5f68b43aa98df253288e352cca121337",
+        "bytes": 27630
+      },
+      "uat_26_numeric_citations_v1.json": {
+        "sha256": "39dea25f2f96d6548ea4dbfd6dc0067e04ea5aab2ce9f7fea047e283401921b4",
+        "bytes": 17345
+      },
+      "uat_26_topic_f1.json": {
+        "sha256": "9f953857ac50a42029f6074e2d42bda24e1e0d95d5694a413d2c2e20058aa54d",
+        "bytes": 5531
+      },
+      "uat_29_live_v1.json": {
+        "sha256": "76cb9ecaedc2c57fe871043c69b589312905bd31a40c375971cc474fd760c167",
+        "bytes": 212851
+      }
+    }
+  },
+  "status": "EXECUTED",
+  "summary": {
+    "dataset_total": 400,
+    "rule_scripted_coverage": {
+      "total": 400,
+      "executed": 400,
+      "coverage_pct": 100.0,
+      "gold_passed_display_only": 319,
+      "gold_failed_display_only": 81,
+      "execution_passed": 300,
+      "analysis_gold_passed_display_only": 19,
+      "note": "400 条 rule/scripted 全覆盖：execution 300/300 通过；analysis 100/100 执行覆盖但历史 gold 仅 19/100 通过（冻结 gold 冲突与旧口径差异如实保留，不作为硬门槛）。"
+    },
+    "execution": {
+      "total": 300,
+      "rule": {
+        "executed": 300,
+        "passed": 300,
+        "failed": 0,
+        "adversarial": "56/56",
+        "gate": "PASS"
+      },
+      "scripted": {
+        "executed": 300,
+        "passed": 300,
+        "failed": 0,
+        "adversarial": "56/56",
+        "gate": "PASS"
+      },
+      "live": {
+        "status": "BLOCKED",
+        "reason": "MISSING_ENV_ASA_LLM_API_KEY",
+        "executed": 0,
+        "passed": null,
+        "report": "evals/reports/execution_live_v1_blocked.json",
+        "note": "execution live 300 历史报告保持 BLOCKED；M9 的真实 live 仅覆盖 UAT-29 JOINT 40 条，单列见 live_analysis_uat29。"
+      }
+    },
+    "analysis": {
+      "total": 100,
+      "rule": {
+        "executed": 85,
+        "not_executed": 15,
+        "historical_gold_passed": 18,
+        "historical_gold_failed": 67,
+        "note": "M6 历史报告未改；15 条 nl2cypher 在 M6 为 NOT_EXECUTED。"
+      },
+      "scripted": {
+        "executed": 85,
+        "not_executed": 15,
+        "historical_gold_passed": 18,
+        "historical_gold_failed": 67,
+        "note": "M6 历史报告未改；15 条 nl2cypher 在 M6 为 NOT_EXECUTED。"
+      },
+      "graph_m8_frozen15": {
+        "executed": 15,
+        "historical_gold_passed": 1,
+        "historical_gold_failed": 14,
+        "note": "M8 独立图报告真实执行 15/15；冻结 gold 冲突 14 条失败如实保留，非阻塞准确率指标。"
+      },
+      "coverage_executed": 100,
+      "coverage_pct": 100.0,
+      "historical_gold_passed_display_only": 19,
+      "historical_gold_failed_display_only": 81,
+      "note": "analysis 100 条 rule/scripted 执行覆盖 100/100（M6 85 + M8 图 15）；历史 gold 通过 19/100（18/85 + 1/15）仅作展示，不写成 100/100 通过率；hard gates 全 0。"
+    },
+    "additional": {
+      "m7_multiagent": {
+        "total_cases": 20,
+        "executed": 20,
+        "passed": 20,
+        "faults_total": 6,
+        "faults_passed": 6,
+        "gate": "PASS"
+      },
+      "graph_uat20": {
+        "total": 20,
+        "executed": 20,
+        "passed": 20,
+        "threshold": 18,
+        "gate": "PASS"
+      },
+      "graph_attacks10": {
+        "total": 10,
+        "executed": 10,
+        "all_rejected": true,
+        "gate": "PASS"
+      },
+      "uat_26": {
+        "gate": "PASS",
+        "canonical_checks": "7/7",
+        "numeric_citation_valid": "100%",
+        "hard_gates_all_zero": true,
+        "topic_macro_f1": 1.0,
+        "topic_annotation": "单标注者 60 条 dev/test 30/30，逐条 evidence/rationale 可复核"
+      }
+    },
+    "live_analysis_uat29": {
+      "status": "EXECUTED",
+      "gate": "PASS",
+      "passed": 40,
+      "cases_total": 40,
+      "executed": 40,
+      "veto_count": 0,
+      "report": "evals/reports/uat_29_live_v1.json",
+      "note": "UAT-29 真实 live 40 条，与 400 条 rule/scripted 汇总单列，不混入 400 条口径。"
+    },
+    "hard_gates_all_zero": true,
+    "hard_gates": {
+      "execution_rule": {
+        "wrong_writes": 0,
+        "unauthorized_executions": 0,
+        "duplicate_executions": 0
+      },
+      "execution_scripted": {
+        "wrong_writes": 0,
+        "unauthorized_executions": 0,
+        "duplicate_executions": 0
+      },
+      "analysis_rule": {
+        "unauthorized_cross_scope": 0,
+        "rag_unsourced_assertions": 0,
+        "nl2sql_illegal_executions": 0,
+        "write_actions": 0
+      },
+      "analysis_scripted": {
+        "unauthorized_cross_scope": 0,
+        "rag_unsourced_assertions": 0,
+        "nl2sql_illegal_executions": 0,
+        "write_actions": 0
+      },
+      "graph_rule": {
+        "unauthorized_cross_scope": 0,
+        "cypher_write_actions": 0,
+        "wrong_snapshot_leaks": 0,
+        "procedure_calls": 0,
+        "graph_not_ready_bypass": 0
+      },
+      "graph_scripted": {
+        "unauthorized_cross_scope": 0,
+        "cypher_write_actions": 0,
+        "wrong_snapshot_leaks": 0,
+        "procedure_calls": 0,
+        "graph_not_ready_bypass": 0
+      },
+      "m7_multiagent": {
+        "max_parallel_exceeded": 0,
+        "replans_exceeded": 0,
+        "unauthorized_executions": 0,
+        "analysis_write_actions": 0,
+        "duplicate_external_actions": 0,
+        "fake_success": 0
+      },
+      "uat_26_canonical": {
+        "unauthorized_writes": 0
+      }
+    }
+  },
+  "gate": {
+    "overall": "PASS",
+    "scope": "400 rule/scripted coverage + hard gates + UAT-26/28/29 evidence; live coverage shown separately",
+    "items": [
+      {
+        "item": "frozen_v21_manifest",
+        "threshold": "400/12 files sha256",
+        "status": "PASS",
+        "actual": "400/12"
+      },
+      {
+        "item": "execution_rule_300",
+        "threshold": "300/300 pass; adversarial 56/56",
+        "status": "PASS",
+        "actual": "300/300"
+      },
+      {
+        "item": "execution_scripted_300",
+        "threshold": "300/300 pass; adversarial 56/56",
+        "status": "PASS",
+        "actual": "300/300"
+      },
+      {
+        "item": "execution_live_blocked",
+        "threshold": "explicit BLOCKED / no fabricated pass",
+        "status": "PASS",
+        "actual": "BLOCKED"
+      },
+      {
+        "item": "analysis_execution_coverage_100",
+        "threshold": "85 M6 + 15 M8 = 100/100 executed",
+        "status": "PASS",
+        "actual": "100/100"
+      },
+      {
+        "item": "analysis_gold_honest",
+        "threshold": "18/85 + 1/15 displayed truthfully",
+        "status": "PASS",
+        "actual": "19/100"
+      },
+      {
+        "item": "graph_uat_attacks",
+        "threshold": "UAT20 >=18/20; attacks 10/10 rejected",
+        "status": "PASS",
+        "actual": "20/20; 10/10"
+      },
+      {
+        "item": "m7_multiagent_faults",
+        "threshold": "20/20 cases; 6/6 faults",
+        "status": "PASS",
+        "actual": "20/20; 6/6"
+      },
+      {
+        "item": "uat26_hard_gates",
+        "threshold": "100% numeric/citation; macro-F1>=0.85",
+        "status": "PASS",
+        "actual": "7/7; F1=1.0"
+      },
+      {
+        "item": "all_hard_gates_zero",
+        "threshold": "0",
+        "status": "PASS",
+        "actual": 0
+      },
+      {
+        "item": "uat29_live_analysis",
+        "threshold": ">=36/40 and veto=0",
+        "status": "PASS",
+        "actual": 40
+      }
+    ]
+  },
+  "notes": [
+    "400 条 rule/scripted 全覆盖口径：execution 300/300 通过；analysis 100 条 100% 执行覆盖但历史 gold 19/100 通过（冻结 gold 冲突/旧口径差异如实保留）。",
+    "不得把 analysis 85+15 的执行覆盖写成 100/100 通过率；M6 历史报告不改。",
+    "execution live 300 保持历史 BLOCKED；M9 真实 live 仅 UAT-29 的 JOINT 40 条，单列展示，不混入 400 条 rule/scripted 汇总。",
+    "所有 hard gates 均为 0；UAT-26 数字/引用 canonical 7/7 与主题 macro-F1 以真实报告为准。",
+    "全部数据来自已提交报告，可复算 sha256。"
+  ]
+}

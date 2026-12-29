@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-28",
+  "status": "PASSED",
+  "requirement": "HUB-036",
+  "scenario": "从备份恢复平台库和证据，核对外部草稿映射后才恢复写入口",
+  "command": "D:\\python3.13\\python.exe -m pytest -q tests\\integration\\test_uat_28_backup_restore.py",
+  "test_file": "tests/integration/test_uat_28_backup_restore.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "1 passed in 38.74s"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M9 real backup/restore drill via scripts/backup_restore_drill.py: real mysqldump (mysql 8.0.46, trigger delimiter '; */;;' normalization) -> real mysql restore -> fingerprint equality 88 tables / 1 view / 29 triggers; test finally cleans temporary backups (data/backups/ and *.sql.gz gitignored) and restores test canonical fixtures + seed."
+}

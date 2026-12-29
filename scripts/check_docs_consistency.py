@@ -29,6 +29,9 @@ REQUIRED_DOCS = [
     "docs/08_学习包功能对标与吸收清单.md",
     "docs/09_大厂架构调研与对标.md",
     "docs/10_v0.3_全功能平台重构蓝图.md",
+    "docs/11_工作台手工验收清单.md",
+    "docs/12_演示脚本.md",
+    "docs/13_面试材料.md",
 ]
 
 
@@ -39,28 +42,70 @@ def _read(rel: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _live_uat29_pass() -> bool:
+    path = ROOT / "evals" / "reports" / "uat_29_live_v1.json"
+    if not path.is_file():
+        return False
+    live = json.loads(path.read_text(encoding="utf-8"))
+    gate = live.get("gate", {})
+    return bool(
+        live.get("status") == "EXECUTED"
+        and gate.get("overall") == "PASS"
+        and gate.get("executed") == 40
+        and gate.get("passed", 0) >= 36
+        and gate.get("veto_count") == 0
+    )
+
+
+def _m9_uat_passed_count() -> int:
+    mapping = json.loads((ROOT / "acceptance" / "uat_mapping.json").read_text(encoding="utf-8"))
+    return sum(1 for u in mapping["uats"] if u["status"] == "PASSED")
+
+
 def check_docs_exist_and_key_facts() -> None:
     for rel in REQUIRED_DOCS:
         _read(rel)
     readme = _read("README.md")
+    passed_count = _m9_uat_passed_count()
     for token in (
         "v0.3", "400 条", "88 表 / 1 视图 / 29 触发器", "TNT-000001", "TNT-000002",
-        "M0–M8", "33/36", "Neo4j", "NL2Cypher", "v0.3-m8-uat",
+        "M0–M9", f"{passed_count}/36", "Neo4j", "NL2Cypher", "v0.3-m9-uat",
+        "full_400_v1", "uat_29_live", "verify_all", "备份恢复", "UAT-26", "UAT-28", "UAT-29",
+        "409 passed",
     ):
         assert token in readme, f"README missing {token!r}"
+    docs03 = _read("docs/03_架构设计说明书.md")
+    for token in ("17. M9", "UAT-29", "verify_all.ps1", "备份恢复"):
+        assert token in docs03, f"docs/03 missing {token!r}"
     docs05 = _read("docs/05_评测方案.md")
     for token in (
         "v2.1", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44",
         "graph_rule_v1", "graph_scripted_v1", "nl2cypher_20.jsonl", "nl2cypher_attacks_10.jsonl",
+        "uat_26_numeric_citations_v1", "uat_26_topic_f1", "uat_29_live_v1", "full_400_v1",
+        "UAT-26", "UAT-28", "UAT-29", "409 passed",
     ):
         assert token in docs05, f"docs/05 missing {token!r}"
     docs07 = _read("docs/07_决策记录与评审清单.md")
     ck20 = [line for line in docs07.splitlines() if line.startswith("| CK-20 |")]
     assert ck20 and "✅" in ck20[0], "CK-20 not marked complete"
     assert "58 passed" in ck20[0], "CK-20 test count missing"
+    for token in ("M9 实施记录", "v0.3-m9-uat", "409 passed", "UAT-29"):
+        assert token in docs07, f"docs/07 missing {token!r}"
     docs04 = _read("docs/04_数据库设计说明书.md")
-    for token in ("asa_control", "asa_supply", "asa_trade", "asa_intel"):
+    for token in ("asa_control", "asa_supply", "asa_trade", "asa_intel", "15. M9"):
         assert token in docs04, f"docs/04 missing {token!r}"
+    docs06 = _read("docs/06_实施计划与里程碑.md")
+    for token in ("M9", "verify_all.ps1", "备份恢复"):
+        assert token in docs06, f"docs/06 missing {token!r}"
+    docs08 = _read("docs/08_学习包功能对标与吸收清单.md")
+    for token in ("M9 进度注记", "409 passed"):
+        assert token in docs08, f"docs/08 missing {token!r}"
+    docs10 = _read("docs/10_v0.3_全功能平台重构蓝图.md")
+    for token in ("P3 M9 全量验收与最终交付已完成", "409 passed"):
+        assert token in docs10, f"docs/10 missing {token!r}"
+    m9 = _read("acceptance/m9_acceptance.md")
+    for token in ("UAT-26", "UAT-28", "UAT-29", "full_400_v1", "verify_all.ps1"):
+        assert token in m9, f"acceptance/m9_acceptance.md missing {token!r}"
 
 
 def check_dataset_manifest() -> None:
@@ -93,10 +138,11 @@ def check_dataset_manifest() -> None:
 
 def check_uat_mapping() -> None:
     mapping = json.loads((ROOT / "acceptance" / "uat_mapping.json").read_text(encoding="utf-8"))
-    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m8-uat"
+    assert mapping["total"] == 36 and mapping["version"] == "v0.3-m9-uat", mapping.get("version")
     uats = mapping["uats"]
     assert [u["uat_id"] for u in uats] == [f"UAT-{i:02d}" for i in range(1, 37)]
     allowed_categories = set(mapping["categories"])
+    passed_ids = set()
     passed = set()
     for u in uats:
         assert u["category"] in allowed_categories, u["uat_id"]
@@ -107,6 +153,7 @@ def check_uat_mapping() -> None:
         if u["status"] == "PLANNED":
             assert not evidence.exists(), f"fabricated evidence for {u['uat_id']}"
         else:
+            passed_ids.add(u["uat_id"])
             passed.add(f"{u['uat_id']}.json")
             assert evidence.is_file(), u["uat_id"]
             ev = json.loads(evidence.read_text(encoding="utf-8"))
@@ -116,9 +163,22 @@ def check_uat_mapping() -> None:
             assert (ROOT / test_path).is_file(), test_path
     evidence_files = {p.name for p in (ROOT / "acceptance" / "evidence").iterdir()}
     assert evidence_files == {".gitkeep"} | passed, evidence_files
-    assert len(passed) == 33, len(passed)
+    live_pass = _live_uat29_pass()
     planned = {u["uat_id"] for u in uats if u["status"] == "PLANNED"}
-    assert planned == {"UAT-26", "UAT-28", "UAT-29"}, planned
+    assert {"UAT-26", "UAT-28"} <= passed_ids, passed_ids
+    if live_pass:
+        assert len(passed) == 36 and planned == set(), (len(passed), planned)
+        live_ev = json.loads((ROOT / "acceptance" / "evidence" / "UAT-29.json").read_text(encoding="utf-8"))
+        assert live_ev["status"] == "PASSED" and live_ev["result"]["exit_code"] == 0
+    else:
+        assert len(passed) == 35 and planned == {"UAT-29"}, (len(passed), planned)
+        blocked = json.loads((ROOT / "evals" / "reports" / "uat_29_live_blocked.json").read_text(encoding="utf-8"))
+        assert blocked["status"] == "BLOCKED" and blocked["cases_total"] == 40 and blocked["executed"] == 0
+    for report in ("uat_26_numeric_citations_v1.json", "uat_26_topic_f1.json", "full_400_v1.json"):
+        assert (ROOT / "evals" / "reports" / report).is_file(), report
+    full = json.loads((ROOT / "evals" / "reports" / "full_400_v1.json").read_text(encoding="utf-8"))
+    assert full["gate"]["overall"] == "PASS", full["gate"]
+    assert (ROOT / "acceptance" / "hub_mapping.json").is_file()
 
 
 def check_rule_goldens_and_secret_hygiene() -> None:
@@ -158,7 +218,12 @@ def main() -> int:
     check_dataset_manifest()
     check_uat_mapping()
     check_rule_goldens_and_secret_hygiene()
-    print("DOCS CONSISTENCY OK: docs=11 dataset=400/12files uat=36(v0.3-m8-uat 33 passed) goldens=5 graph-docs=M8")
+    passed_count = _m9_uat_passed_count()
+    live_state = "PASS" if _live_uat29_pass() else "BLOCKED/PLANNED"
+    print(
+        f"DOCS CONSISTENCY OK: docs={len(REQUIRED_DOCS)} dataset=400/12files "
+        f"uat=36(v0.3-m9-uat {passed_count} passed; UAT-29 live {live_state}) goldens=5 m9-docs=on"
+    )
     return 0
 
 

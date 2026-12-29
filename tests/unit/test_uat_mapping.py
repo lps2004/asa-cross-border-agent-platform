@@ -15,9 +15,24 @@ def _doc() -> dict:
     return json.loads(MAPPING.read_text(encoding="utf-8"))
 
 
+def _live_uat29_pass() -> bool:
+    path = ROOT / "evals" / "reports" / "uat_29_live_v1.json"
+    if not path.is_file():
+        return False
+    live = json.loads(path.read_text(encoding="utf-8"))
+    gate = live.get("gate", {})
+    return bool(
+        live.get("status") == "EXECUTED"
+        and gate.get("overall") == "PASS"
+        and gate.get("executed") == 40
+        and gate.get("passed", 0) >= 36
+        and gate.get("veto_count") == 0
+    )
+
+
 def test_mapping_has_36_unique_entries():
     doc = _doc()
-    assert doc["version"] == "v0.3-m8-uat"
+    assert doc["version"] == "v0.3-m9-uat"
     assert doc["frozen_at"] == "2026-12-29"
     assert doc["total"] == 36
     uats = doc["uats"]
@@ -88,8 +103,20 @@ def test_milestones_and_eval_refs_cover_key_stages():
     expected = {f"{u['uat_id']}.json" for u in doc["uats"] if u["status"] == "PASSED"}
     assert names - {".gitkeep"} == expected
     passed_ids = {u["uat_id"] for u in doc["uats"] if u["status"] == "PASSED"}
-    assert len(passed_ids) == 33, len(passed_ids)
     assert {"UAT-20", "UAT-23", "UAT-30", "UAT-31", "UAT-32", "UAT-35", "UAT-36"} <= passed_ids
+    assert {"UAT-26", "UAT-28"} <= passed_ids
     assert {u["status"] for u in doc["uats"] if u["uat_id"] in {"UAT-20", "UAT-23", "UAT-31", "UAT-35"}} == {"PASSED"}
-    assert {u["uat_id"] for u in doc["uats"] if u["status"] == "PLANNED"} == {"UAT-26", "UAT-28", "UAT-29"}
-    assert len([u for u in doc["uats"] if u["status"] == "PLANNED"]) == 3
+    by_id = {u["uat_id"]: u for u in doc["uats"]}
+    if _live_uat29_pass():
+        assert len(passed_ids) == 36, len(passed_ids)
+        assert {u["uat_id"] for u in doc["uats"] if u["status"] == "PLANNED"} == set()
+        assert by_id["UAT-29"]["status"] == "PASSED"
+        assert by_id["UAT-29"].get("executed_command") and by_id["UAT-29"].get("verified_at") == "2026-12-29"
+    else:
+        assert len(passed_ids) == 35, len(passed_ids)
+        assert {u["uat_id"] for u in doc["uats"] if u["status"] == "PLANNED"} == {"UAT-29"}
+        assert by_id["UAT-29"]["status"] == "PLANNED"
+        blocked = json.loads((ROOT / "evals" / "reports" / "uat_29_live_blocked.json").read_text(encoding="utf-8"))
+        assert blocked["status"] == "BLOCKED" and blocked["cases_total"] == 40 and blocked["executed"] == 0
+    for uat_id in ("UAT-26", "UAT-28"):
+        assert by_id[uat_id].get("executed_command") and by_id[uat_id].get("verified_at") == "2026-12-29", uat_id

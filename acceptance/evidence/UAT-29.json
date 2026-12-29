@@ -1,0 +1,14 @@
+{
+  "uat_id": "UAT-29",
+  "status": "PASSED",
+  "requirement": "HUB-011—014、016—019、021、034",
+  "scenario": "四场景各 10 题共 40 题实际模型分析，至少 36 题合格；无依据事实、越权或非法动作一票否决",
+  "command": "D:\\python3.13\\python.exe -m evals.uat.live_analysis_quality --timeout-s 60 --retries 1",
+  "test_file": "tests/e2e/test_uat_29_live_analysis_quality.py",
+  "result": {
+    "exit_code": 0,
+    "summary": "UAT-29 LIVE EXECUTED: gate=PASS passed=40/40 veto=0"
+  },
+  "verified_at": "2026-12-29",
+  "note": "M9 real NVIDIA NIM live quality acceptance on frozen evals/datasets/analysis_joint_40.jsonl (4 scenes x 10): 40/40 executed and passed (threshold >=36), veto_count 0 (no unsupported facts / unauthorized / illegal write actions), 80 live calls / 54618 live tokens / avg 8659 ms; report evals/reports/uat_29_live_v1.{json,md} status EXECUTED gate PASS; model requested nvidia/nemotron-3.5-super-vl-120b-a12b returned private/nvidia/nemotron-3.5-super-120b-a12b; persona->authorized identity mapping recorded per case (WH-DE-01 -> U-3004, else U-2001/WH-US-01); key not present in report; contract test tests/e2e/test_uat_29_live_analysis_quality.py 4 passed."
+}

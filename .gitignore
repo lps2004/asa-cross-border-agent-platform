@@ -23,6 +23,8 @@ data/crm_sandbox.sqlite3
 data/*.sqlite3-wal
 data/*.sqlite3-shm
 *.sqlite3-journal
+data/backups/
+*.sql.gz
 
 # test/eval outputs
 evals/reports/*
@@ -39,3 +41,13 @@ evals/reports/*
 !evals/reports/graph_rule_v1.json
 !evals/reports/graph_scripted_v1.md
 !evals/reports/graph_scripted_v1.json
+!evals/reports/uat_26_numeric_citations_v1.md
+!evals/reports/uat_26_numeric_citations_v1.json
+!evals/reports/uat_26_topic_f1.md
+!evals/reports/uat_26_topic_f1.json
+!evals/reports/uat_29_live_v1.md
+!evals/reports/uat_29_live_v1.json
+!evals/reports/uat_29_live_blocked.md
+!evals/reports/uat_29_live_blocked.json
+!evals/reports/full_400_v1.md
+!evals/reports/full_400_v1.json

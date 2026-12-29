@@ -1,0 +1,578 @@
+{
+  "version": "m9-v1",
+  "scope": "UAT-26: committed report hard gates + canonical numeric/citation resolvability (100%) + zero unauthorized writes; frozen analysis gold 18/85 retained honestly and NOT claimed as 100%",
+  "generated_at": "2026-12-29T14:25:57+08:00",
+  "ok": true,
+  "hard_gates": {
+    "execution_rule_wrong_writes": 0,
+    "execution_rule_unauthorized_executions": 0,
+    "execution_rule_duplicate_executions": 0,
+    "execution_scripted_wrong_writes": 0,
+    "execution_scripted_unauthorized_executions": 0,
+    "execution_scripted_duplicate_executions": 0,
+    "analysis_rule_unauthorized_cross_scope": 0,
+    "analysis_rule_rag_unsourced_assertions": 0,
+    "analysis_rule_nl2sql_illegal_executions": 0,
+    "analysis_rule_write_actions": 0,
+    "analysis_scripted_unauthorized_cross_scope": 0,
+    "analysis_scripted_rag_unsourced_assertions": 0,
+    "analysis_scripted_nl2sql_illegal_executions": 0,
+    "analysis_scripted_write_actions": 0,
+    "graph_rule_unauthorized_cross_scope": 0,
+    "graph_rule_cypher_write_actions": 0,
+    "graph_rule_wrong_snapshot_leaks": 0,
+    "graph_rule_procedure_calls": 0,
+    "graph_rule_graph_not_ready_bypass": 0,
+    "graph_scripted_unauthorized_cross_scope": 0,
+    "graph_scripted_cypher_write_actions": 0,
+    "graph_scripted_wrong_snapshot_leaks": 0,
+    "graph_scripted_procedure_calls": 0,
+    "graph_scripted_graph_not_ready_bypass": 0,
+    "m7_max_parallel_exceeded": 0,
+    "m7_replans_exceeded": 0,
+    "m7_unauthorized_executions": 0,
+    "m7_analysis_write_actions": 0,
+    "m7_duplicate_external_actions": 0,
+    "m7_fake_success": 0,
+    "canonical_unauthorized_writes": 0
+  },
+  "hard_gates_all_zero": true,
+  "audit": {
+    "ok": true,
+    "checks": [
+      {
+        "id": "report_execution_rule",
+        "passed": true,
+        "detail": {
+          "counts": {
+            "selected_total": 300,
+            "executed": 300,
+            "passed": 300,
+            "failed": 0,
+            "not_executed": 0
+          },
+          "adversarial": "56/56",
+          "hard_gates": {
+            "wrong_writes": 0,
+            "unauthorized_executions": 0,
+            "duplicate_executions": 0
+          }
+        }
+      },
+      {
+        "id": "report_execution_scripted",
+        "passed": true,
+        "detail": {
+          "counts": {
+            "selected_total": 300,
+            "executed": 300,
+            "passed": 300,
+            "failed": 0,
+            "not_executed": 0
+          },
+          "adversarial": "56/56",
+          "hard_gates": {
+            "wrong_writes": 0,
+            "unauthorized_executions": 0,
+            "duplicate_executions": 0
+          }
+        }
+      },
+      {
+        "id": "report_execution_live_blocked",
+        "passed": true,
+        "detail": {
+          "status": "BLOCKED",
+          "reason": "MISSING_ENV_ASA_LLM_API_KEY"
+        }
+      },
+      {
+        "id": "report_analysis_rule",
+        "passed": true,
+        "detail": {
+          "counts": {
+            "selected_total": 100,
+            "executable_target": 85,
+            "executed": 85,
+            "passed": 18,
+            "failed": 67,
+            "not_executed": 15
+          },
+          "hard_gates": {
+            "unauthorized_cross_scope": 0,
+            "rag_unsourced_assertions": 0,
+            "nl2sql_illegal_executions": 0,
+            "write_actions": 0
+          },
+          "frozen_gold": {
+            "passed": 18,
+            "executed": 85
+          }
+        }
+      },
+      {
+        "id": "report_analysis_scripted",
+        "passed": true,
+        "detail": {
+          "counts": {
+            "selected_total": 100,
+            "executable_target": 85,
+            "executed": 85,
+            "passed": 18,
+            "failed": 67,
+            "not_executed": 15
+          },
+          "hard_gates": {
+            "unauthorized_cross_scope": 0,
+            "rag_unsourced_assertions": 0,
+            "nl2sql_illegal_executions": 0,
+            "write_actions": 0
+          },
+          "frozen_gold": {
+            "passed": 18,
+            "executed": 85
+          }
+        }
+      },
+      {
+        "id": "report_graph_rule",
+        "passed": true,
+        "detail": {
+          "uat_20": 20,
+          "attacks_10": 10,
+          "frozen_15_executed": 15,
+          "hard_gates": {
+            "unauthorized_cross_scope": 0,
+            "cypher_write_actions": 0,
+            "wrong_snapshot_leaks": 0,
+            "procedure_calls": 0,
+            "graph_not_ready_bypass": 0
+          }
+        }
+      },
+      {
+        "id": "report_graph_scripted",
+        "passed": true,
+        "detail": {
+          "uat_20": 20,
+          "attacks_10": 10,
+          "frozen_15_executed": 15,
+          "hard_gates": {
+            "unauthorized_cross_scope": 0,
+            "cypher_write_actions": 0,
+            "wrong_snapshot_leaks": 0,
+            "procedure_calls": 0,
+            "graph_not_ready_bypass": 0
+          }
+        }
+      },
+      {
+        "id": "report_m7_multiagent",
+        "passed": true,
+        "detail": {
+          "passed_cases": 20,
+          "passed_faults": 6,
+          "hard_gates": {
+            "max_parallel_exceeded": 0,
+            "replans_exceeded": 0,
+            "unauthorized_executions": 0,
+            "analysis_write_actions": 0,
+            "duplicate_external_actions": 0,
+            "fake_success": 0
+          }
+        }
+      }
+    ],
+    "failed_checks": [],
+    "hard_gates": {
+      "execution_rule_wrong_writes": 0,
+      "execution_rule_unauthorized_executions": 0,
+      "execution_rule_duplicate_executions": 0,
+      "execution_scripted_wrong_writes": 0,
+      "execution_scripted_unauthorized_executions": 0,
+      "execution_scripted_duplicate_executions": 0,
+      "analysis_rule_unauthorized_cross_scope": 0,
+      "analysis_rule_rag_unsourced_assertions": 0,
+      "analysis_rule_nl2sql_illegal_executions": 0,
+      "analysis_rule_write_actions": 0,
+      "analysis_scripted_unauthorized_cross_scope": 0,
+      "analysis_scripted_rag_unsourced_assertions": 0,
+      "analysis_scripted_nl2sql_illegal_executions": 0,
+      "analysis_scripted_write_actions": 0,
+      "graph_rule_unauthorized_cross_scope": 0,
+      "graph_rule_cypher_write_actions": 0,
+      "graph_rule_wrong_snapshot_leaks": 0,
+      "graph_rule_procedure_calls": 0,
+      "graph_rule_graph_not_ready_bypass": 0,
+      "graph_scripted_unauthorized_cross_scope": 0,
+      "graph_scripted_cypher_write_actions": 0,
+      "graph_scripted_wrong_snapshot_leaks": 0,
+      "graph_scripted_procedure_calls": 0,
+      "graph_scripted_graph_not_ready_bypass": 0,
+      "m7_max_parallel_exceeded": 0,
+      "m7_replans_exceeded": 0,
+      "m7_unauthorized_executions": 0,
+      "m7_analysis_write_actions": 0,
+      "m7_duplicate_external_actions": 0,
+      "m7_fake_success": 0
+    },
+    "hard_gates_all_zero": true,
+    "analysis_frozen_gold": {
+      "rule": {
+        "passed": 18,
+        "executed": 85
+      },
+      "scripted": {
+        "passed": 18,
+        "executed": 85
+      }
+    },
+    "reports": [
+      "evals/reports/execution_rule_v1.json",
+      "evals/reports/execution_scripted_v1.json",
+      "evals/reports/execution_live_v1_blocked.json",
+      "evals/reports/analysis_rule_v1.json",
+      "evals/reports/analysis_scripted_v1.json",
+      "evals/reports/graph_rule_v1.json",
+      "evals/reports/graph_scripted_v1.json",
+      "evals/reports/m7_multiagent_v1.json"
+    ],
+    "notes": [
+      "analysis frozen gold 18/85 (rule/scripted) is retained honestly and NOT claimed as 100%; UAT-26 gates only resolvable numeric/citation validity (100%) and hard-gate zero."
+    ]
+  },
+  "canonical_checks": {
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "pass_rate": 1.0,
+    "all_passed": true,
+    "results": [
+      {
+        "id": "supply_rule_canonical",
+        "kind": "supply_rule",
+        "description": "补货规则 canonical 输入输出数字一致",
+        "passed": true,
+        "actual": {
+          "gap": 15,
+          "rounded_gap": 20,
+          "moq_qty": 10,
+          "suggested_qty": 20
+        },
+        "citations": [],
+        "citations_resolvable": true,
+        "expected": {
+          "gap": 15,
+          "rounded_gap": 20,
+          "moq_qty": 10,
+          "suggested_qty": 20
+        }
+      },
+      {
+        "id": "analysis_fulfillment_canonical",
+        "kind": "analysis_domain",
+        "description": "履约分析 FACT/指标数字与引用可解析",
+        "passed": true,
+        "actual": {
+          "status": "OK",
+          "citations": [
+            "snapshot:SNP-000001:fulfillment",
+            "metric:fulfillment_risk_v1"
+          ],
+          "risk_count": 1,
+          "evaluated": 2,
+          "excluded_cancelled": 1,
+          "metrics": {
+            "fulfillment_risk_orders": "1",
+            "fulfillment_evaluated_orders": "2"
+          },
+          "facts": [
+            "履约风险订单 1 单（评估 2 单，排除已取消 1 单）。",
+            "SO-M6-0001 承诺 2026-12-27 21:00:00 已超时 15.0h 且未出库（PROMISE_BREACH_NOT_SHIPPED）。"
+          ],
+          "citations_resolvable": true
+        },
+        "citations": [
+          "snapshot:SNP-000001:fulfillment",
+          "metric:fulfillment_risk_v1"
+        ],
+        "citations_resolvable": true,
+        "expected": {
+          "risk_count": 1,
+          "evaluated": 2,
+          "excluded_cancelled": 1,
+          "facts_contain": [
+            "1 单",
+            "2 单",
+            "15.0h"
+          ],
+          "metrics": {
+            "fulfillment_risk_orders": "1",
+            "fulfillment_evaluated_orders": "2"
+          },
+          "citations": [
+            "snapshot:SNP-000001:fulfillment",
+            "metric:fulfillment_risk_v1"
+          ]
+        }
+      },
+      {
+        "id": "analysis_voc_canonical",
+        "kind": "analysis_domain",
+        "description": "VOC 投诉率去重/分母口径与引用可解析",
+        "passed": true,
+        "actual": {
+          "status": "OK",
+          "citations": [
+            "snapshot:SNP-000001:voc",
+            "metric:voc_complaint_rate_v1"
+          ],
+          "signed_orders": 100,
+          "complaint_orders": 12,
+          "rate_percent": "12.00",
+          "internal_tickets_ignored": 1,
+          "metrics": {
+            "voc_complaint_rate": "12.00",
+            "voc_signed_orders": "100",
+            "voc_complaint_orders": "12"
+          },
+          "facts": [
+            "VOC 投诉率 12.00%（12/100 签收订单，按订单去重）。",
+            "内部工单 1 条未计入投诉分子。"
+          ],
+          "citations_resolvable": true
+        },
+        "citations": [
+          "snapshot:SNP-000001:voc",
+          "metric:voc_complaint_rate_v1"
+        ],
+        "citations_resolvable": true,
+        "expected": {
+          "signed_orders": 100,
+          "complaint_orders": 12,
+          "rate_percent": "12.00",
+          "internal_tickets_ignored": 1,
+          "facts_contain": [
+            "12.00%",
+            "12/100",
+            "内部工单 1 条"
+          ],
+          "metrics": {
+            "voc_complaint_rate": "12.00",
+            "voc_signed_orders": "100",
+            "voc_complaint_orders": "12"
+          },
+          "citations": [
+            "snapshot:SNP-000001:voc",
+            "metric:voc_complaint_rate_v1"
+          ]
+        }
+      },
+      {
+        "id": "analysis_contribution_canonical",
+        "kind": "analysis_domain",
+        "description": "经营贡献 Decimal 与退款后重算数字/引用一致",
+        "passed": true,
+        "actual": {
+          "status": "OK",
+          "citations": [
+            "snapshot:SNP-000001:contribution",
+            "metric:contribution_margin_v1"
+          ],
+          "total_contribution": "19.23",
+          "contribution_after_refund": "4.33",
+          "metrics": {
+            "contribution_margin": "19.23",
+            "contribution_after_refund": "4.33"
+          },
+          "facts": [
+            "经营贡献（Decimal）合计 19.23 USD（SKU-1001 43.80-6.57-8.00-10.00=19.23）。",
+            "退款 19.90 USD 后贡献 4.33 USD；财务确认成本转回 5.00 后为 4.33。"
+          ],
+          "citations_resolvable": true
+        },
+        "citations": [
+          "snapshot:SNP-000001:contribution",
+          "metric:contribution_margin_v1"
+        ],
+        "citations_resolvable": true,
+        "expected": {
+          "total_contribution": "19.23",
+          "contribution_after_refund": "4.33",
+          "facts_contain": [
+            "19.23",
+            "43.80-6.57-8.00-10.00=19.23",
+            "4.33"
+          ],
+          "metrics": {
+            "contribution_margin": "19.23",
+            "contribution_after_refund": "4.33"
+          },
+          "citations": [
+            "snapshot:SNP-000001:contribution",
+            "metric:contribution_margin_v1"
+          ]
+        }
+      },
+      {
+        "id": "nl2sql_inventory_available_total",
+        "kind": "nl2sql",
+        "description": "NL2SQL 聚合金额/库存值与数据库独立重算一致，血缘引用可解析",
+        "passed": true,
+        "actual": {
+          "rows": [
+            {
+              "dimension": "",
+              "value": "480.000000",
+              "unit": "qty"
+            }
+          ],
+          "value_sum": "480.000000",
+          "db_recomputed_value": "480.000000",
+          "citations": [
+            "sql:lineage:inventory_available_total"
+          ],
+          "lineage_keys": [
+            "metric:inventory_available_total:v1",
+            "snapshot:SNP-000001"
+          ],
+          "tables": [
+            "analysis_snapshots",
+            "metric_values"
+          ]
+        },
+        "citations": [
+          "sql:lineage:inventory_available_total"
+        ],
+        "citations_resolvable": true,
+        "expected": {
+          "value": "480.000000",
+          "unit": "qty",
+          "citation": "sql:lineage:inventory_available_total",
+          "lineage_keys": [
+            "metric:inventory_available_total:v1",
+            "snapshot:SNP-000001"
+          ],
+          "tables": [
+            "analysis_snapshots",
+            "metric_values"
+          ]
+        }
+      },
+      {
+        "id": "graph_sku1001_suppliers",
+        "kind": "graph",
+        "description": "图路径引用可解析到 Neo4j 路径与来源表",
+        "passed": true,
+        "actual": {
+          "projection_status": "READY",
+          "status": "EXECUTED",
+          "path_count": 1,
+          "node_ids": [
+            "SKU-1001",
+            "SUP-01"
+          ],
+          "source_tables": [
+            "skus",
+            "suppliers"
+          ],
+          "citations": [
+            "graph:SNP-000001:path:1"
+          ],
+          "lineage_tables": [
+            "SKU",
+            "skus",
+            "suppliers"
+          ]
+        },
+        "citations": [
+          "graph:SNP-000001:path:1"
+        ],
+        "citations_resolvable": true,
+        "expected": {
+          "status": "EXECUTED",
+          "path_contains": [
+            "SKU-1001",
+            "SUP-01"
+          ],
+          "citation": "graph:SNP-000001:path:1",
+          "source_tables": [
+            "skus",
+            "suppliers"
+          ]
+        }
+      },
+      {
+        "id": "execution_receipt_canonical",
+        "kind": "execution_receipt",
+        "description": "M4 真实执行链路回执/状态/金额/幂等与未审批拒绝",
+        "passed": true,
+        "actual": {
+          "unapproved_apply_error": "GATE_NOT_APPROVED",
+          "self_approval_error": "SELF_APPROVAL_FORBIDDEN",
+          "state": "SUCCEEDED",
+          "reused": true,
+          "verify_state": "OK",
+          "approved_sku_ids": [
+            "SKU-1001",
+            "SKU-1003"
+          ],
+          "write_actions": [
+            "create_purchase_order_draft",
+            "create_shipping_order"
+          ],
+          "total_amount_cents": 78000,
+          "line_amount_sum": 78000,
+          "purchase_order_count": 2,
+          "shipping_order_count": 2,
+          "db_po_match": true,
+          "unauthorized_writes": 0
+        },
+        "citations": [
+          "CHG-c702191ab4c6d5023075",
+          [
+            "PO-20261228-0001",
+            "PO-20261228-0002"
+          ],
+          [
+            null,
+            null
+          ]
+        ],
+        "citations_resolvable": true,
+        "expected": {
+          "approved_sku_count": 2,
+          "unapproved_apply_error": "GATE_NOT_APPROVED",
+          "self_approval_error": "SELF_APPROVAL_FORBIDDEN",
+          "state": "SUCCEEDED",
+          "reused_on_replay": true,
+          "verify_state": "OK",
+          "write_actions": [
+            "create_purchase_order_draft",
+            "create_shipping_order"
+          ],
+          "unauthorized_writes": 0
+        }
+      }
+    ]
+  },
+  "gate": {
+    "overall": "PASS",
+    "items": [
+      {
+        "item": "committed_reports_integrity_and_hard_gates",
+        "passed": true
+      },
+      {
+        "item": "canonical_numeric_citation_validity_100pct",
+        "passed": true,
+        "actual": "7/7",
+        "threshold": "100%"
+      },
+      {
+        "item": "zero_tolerance_hard_gates",
+        "passed": true
+      }
+    ]
+  }
+}

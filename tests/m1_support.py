@@ -6,6 +6,7 @@ from tests.conftest import connect_root
 
 M1_TABLES_DELETE_ORDER = (
     "import_jobs",
+    "graph_projections",
     "metric_values",
     "snapshot_sources",
     "analysis_snapshots",

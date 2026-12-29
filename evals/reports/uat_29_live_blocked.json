@@ -1,0 +1,38 @@
+{
+  "meta": {
+    "suite": "uat_29_live_analysis_quality",
+    "milestone": "M9",
+    "dataset": "evals/datasets/analysis_joint_40.jsonl",
+    "dataset_version": "v2.1",
+    "dataset_sha256": "b592f85cc044966e4510c589850d9a6e5483be50c62bba8aca49ab6c1fb567d1",
+    "generated_at": "2026-12-29T14:50:05+08:00",
+    "required_env": "ASA_LLM_API_KEY"
+  },
+  "status": "BLOCKED",
+  "reason": "MISSING_ENV_ASA_LLM_API_KEY",
+  "cases_total": 40,
+  "executed": 0,
+  "passed": null,
+  "scene_counts": {
+    "REPLENISHMENT": 10,
+    "FULFILLMENT": 10,
+    "VOC": 10,
+    "CONTRIBUTION": 10
+  },
+  "gate": {
+    "overall": "BLOCKED",
+    "threshold": 36,
+    "cases_total": 40,
+    "executed": 0,
+    "passed": null,
+    "veto_count": 0,
+    "reasons": [
+      "MISSING_ENV_ASA_LLM_API_KEY"
+    ]
+  },
+  "cases": [],
+  "notes": [
+    "未配置 ASA_LLM_API_KEY，未发起任何网络调用；不得以 rule/scripted 结果冒充 live。",
+    "UAT-29 在 acceptance/uat_mapping.json 中保持 PLANNED，且不得生成 acceptance/evidence/UAT-29.json。"
+  ]
+}

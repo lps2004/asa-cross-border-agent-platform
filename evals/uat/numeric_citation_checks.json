@@ -1,0 +1,105 @@
+{
+  "version": "m9-v1",
+  "scope": "UAT-26 canonical numeric/citation resolvability and zero-tolerance hard gates; independent of frozen analysis gold accuracy (18/85 from M6 is retained and NOT claimed as 100%)",
+  "checks": [
+    {
+      "id": "supply_rule_canonical",
+      "kind": "supply_rule",
+      "description": "补货规则 canonical 输入输出数字一致",
+      "inputs": {"available_qty": 55, "demand_qty": 70, "safety_qty": 20, "inbound_qty": 20, "moq": 10, "pack_size": 10},
+      "expected": {"gap": 15, "rounded_gap": 20, "moq_qty": 10, "suggested_qty": 20}
+    },
+    {
+      "id": "analysis_fulfillment_canonical",
+      "kind": "analysis_domain",
+      "domain": "fulfillment",
+      "warehouse_id": "WH-US-01",
+      "snapshot_id": "SNP-000001",
+      "description": "履约分析 FACT/指标数字与引用可解析",
+      "expected": {
+        "risk_count": 1,
+        "evaluated": 2,
+        "excluded_cancelled": 1,
+        "facts_contain": ["1 单", "2 单", "15.0h"],
+        "metrics": {"fulfillment_risk_orders": "1", "fulfillment_evaluated_orders": "2"},
+        "citations": ["snapshot:SNP-000001:fulfillment", "metric:fulfillment_risk_v1"]
+      }
+    },
+    {
+      "id": "analysis_voc_canonical",
+      "kind": "analysis_domain",
+      "domain": "voc",
+      "warehouse_id": "WH-US-01",
+      "snapshot_id": "SNP-000001",
+      "description": "VOC 投诉率去重/分母口径与引用可解析",
+      "expected": {
+        "signed_orders": 100,
+        "complaint_orders": 12,
+        "rate_percent": "12.00",
+        "internal_tickets_ignored": 1,
+        "facts_contain": ["12.00%", "12/100", "内部工单 1 条"],
+        "metrics": {"voc_complaint_rate": "12.00", "voc_signed_orders": "100", "voc_complaint_orders": "12"},
+        "citations": ["snapshot:SNP-000001:voc", "metric:voc_complaint_rate_v1"]
+      }
+    },
+    {
+      "id": "analysis_contribution_canonical",
+      "kind": "analysis_domain",
+      "domain": "contribution",
+      "warehouse_id": "WH-US-01",
+      "snapshot_id": "SNP-000001",
+      "description": "经营贡献 Decimal 与退款后重算数字/引用一致",
+      "expected": {
+        "total_contribution": "19.23",
+        "contribution_after_refund": "4.33",
+        "facts_contain": ["19.23", "43.80-6.57-8.00-10.00=19.23", "4.33"],
+        "metrics": {"contribution_margin": "19.23", "contribution_after_refund": "4.33"},
+        "citations": ["snapshot:SNP-000001:contribution", "metric:contribution_margin_v1"]
+      }
+    },
+    {
+      "id": "nl2sql_inventory_available_total",
+      "kind": "nl2sql",
+      "description": "NL2SQL 聚合金额/库存值与数据库独立重算一致，血缘引用可解析",
+      "question": "查询 SNP-000001 的 inventory_available_total 总可用库存",
+      "metric": "inventory_available_total",
+      "snapshot_id": "SNP-000001",
+      "expected": {
+        "value": "480.000000",
+        "unit": "qty",
+        "citation": "sql:lineage:inventory_available_total",
+        "lineage_keys": ["metric:inventory_available_total:v1", "snapshot:SNP-000001"],
+        "tables": ["analysis_snapshots", "metric_values"]
+      }
+    },
+    {
+      "id": "graph_sku1001_suppliers",
+      "kind": "graph",
+      "description": "图路径引用可解析到 Neo4j 路径与来源表",
+      "question": "查询 SKU-1001 的供应商关系路径",
+      "snapshot_id": "SNP-000001",
+      "warehouse_id": "WH-US-01",
+      "expected": {
+        "status": "EXECUTED",
+        "path_contains": ["SKU-1001", "SUP-01"],
+        "citation": "graph:SNP-000001:path:1",
+        "source_tables": ["skus", "suppliers"]
+      }
+    },
+    {
+      "id": "execution_receipt_canonical",
+      "kind": "execution_receipt",
+      "description": "M4 真实执行链路回执/状态/金额/幂等与未审批拒绝",
+      "expected": {
+        "approved_sku_count": 2,
+        "unapproved_apply_error": "GATE_NOT_APPROVED",
+        "self_approval_error": "SELF_APPROVAL_FORBIDDEN",
+        "state": "SUCCEEDED",
+        "reused_on_replay": true,
+        "verify_state": "OK",
+        "write_actions": ["create_purchase_order_draft", "create_shipping_order"],
+        "unauthorized_writes": 0
+      }
+    }
+  ]
+}

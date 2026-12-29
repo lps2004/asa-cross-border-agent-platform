@@ -1,0 +1,968 @@
+{
+  "version": "v0.3-m9-hub",
+  "generated_at": "2026-12-29",
+  "total": 44,
+  "status_rule": "PASSED 当且仅当该 HUB 关联的全部 UAT 均为 PASSED；IN_PROGRESS 表示仍有 PLANNED；IMPLEMENTED 表示无 UAT 但已实现并由测试覆盖。",
+  "hubs": [
+    {
+      "hub_id": "HUB-001",
+      "requirement": "登记六类连接器、环境、权威域与能力清单",
+      "implementation_paths": [
+        "app/connectors/registry.py",
+        "app/connectors/service.py",
+        "app/connectors/capabilities.py"
+      ],
+      "tests": [
+        "tests/integration/test_m5_connectors.py",
+        "tests/contract/test_connector_ports.py",
+        "tests/integration/test_uat_01_authority.py"
+      ],
+      "uat_ids": [
+        "UAT-01"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-01.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-002",
+      "requirement": "测试连接、授权范围、读写与回执查询能力",
+      "implementation_paths": [
+        "app/connectors/service.py",
+        "app/connectors/http_adapter.py",
+        "app/connectors/capabilities.py"
+      ],
+      "tests": [
+        "tests/integration/test_m5_connectors.py",
+        "tests/contract/test_uat_22_connector_write_capability.py",
+        "tests/integration/test_uat_01_authority.py"
+      ],
+      "uat_ids": [
+        "UAT-01"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-01.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-003",
+      "requirement": "全量初始化 + 游标增量 + 授权文件导入",
+      "implementation_paths": [
+        "app/ingestion/service.py",
+        "app/ingestion/import_service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m1_ingestion_authority.py",
+        "tests/integration/test_m5_import_jobs.py",
+        "tests/integration/test_uat_02_pull_commit_cursor.py"
+      ],
+      "uat_ids": [
+        "UAT-02"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-02.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-004",
+      "requirement": "Webhook 验签、时间窗、去重、防重放",
+      "implementation_paths": [
+        "app/ingestion/webhook.py",
+        "app/ingestion/service.py"
+      ],
+      "tests": [
+        "tests/security/test_uat_03_webhook_dedup_signature.py",
+        "tests/integration/test_uat_02_pull_commit_cursor.py"
+      ],
+      "uat_ids": [
+        "UAT-02",
+        "UAT-03"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-02.json",
+        "acceptance/evidence/UAT-03.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-005",
+      "requirement": "原始记录版本、映射版本、标准化投影与三种时间",
+      "implementation_paths": [
+        "app/ingestion/service.py",
+        "app/projections/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m1_projection_quality.py",
+        "tests/integration/test_uat_02_pull_commit_cursor.py",
+        "tests/integration/test_uat_04_versioning_unknown_state.py"
+      ],
+      "uat_ids": [
+        "UAT-02",
+        "UAT-04"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-02.json",
+        "acceptance/evidence/UAT-04.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-006",
+      "requirement": "商品 / 店铺 / 仓库 / 订单 / 客户标识映射",
+      "implementation_paths": [
+        "app/projections/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m1_projection_quality.py",
+        "tests/integration/test_uat_04_versioning_unknown_state.py",
+        "tests/security/test_uat_05_entity_mapping_isolation.py"
+      ],
+      "uat_ids": [
+        "UAT-04",
+        "UAT-05"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-04.json",
+        "acceptance/evidence/UAT-05.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-007",
+      "requirement": "质量中心（缺字段 / 冲突 / 延迟 / 未知态）",
+      "implementation_paths": [
+        "app/quality/service.py",
+        "app/projections/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m5_quality_coverage.py",
+        "tests/unit/test_quality_rules.py",
+        "tests/integration/test_uat_04_versioning_unknown_state.py"
+      ],
+      "uat_ids": [
+        "UAT-04"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-04.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-008",
+      "requirement": "覆盖率、缺失范围、新鲜度",
+      "implementation_paths": [
+        "app/quality/service.py",
+        "app/metrics/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m5_quality_coverage.py",
+        "tests/integration/test_uat_06_freshness_snapshot_retention.py"
+      ],
+      "uat_ids": [
+        "UAT-06"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-06.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-009",
+      "requirement": "不可变分析快照与来源 / 规则版本",
+      "implementation_paths": [
+        "app/metrics/service.py",
+        "app/metrics/definitions.py"
+      ],
+      "tests": [
+        "tests/integration/test_m1_snapshot_metrics.py",
+        "tests/unit/test_m5_snapshot_rule_versions.py",
+        "tests/integration/test_uat_06_freshness_snapshot_retention.py",
+        "tests/unit/test_uat_07_deterministic_metrics.py"
+      ],
+      "uat_ids": [
+        "UAT-06",
+        "UAT-07"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-06.json",
+        "acceptance/evidence/UAT-07.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-010",
+      "requirement": "统一指标语义层（Decimal）",
+      "implementation_paths": [
+        "app/metrics/definitions.py",
+        "app/metrics/service.py"
+      ],
+      "tests": [
+        "tests/unit/test_metric_rules.py",
+        "tests/unit/test_uat_07_deterministic_metrics.py"
+      ],
+      "uat_ids": [
+        "UAT-07"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-07.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-011",
+      "requirement": "知识文档版本、分段检索与引用",
+      "implementation_paths": [
+        "app/knowledge/__init__.py",
+        "app/knowledge/agentic.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_agentic_rag.py",
+        "tests/integration/test_m2_knowledge_nl2sql.py",
+        "tests/security/test_uat_08_shop_scope_isolation.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-08",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-08.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-012",
+      "requirement": "经营问答映射模板与只读工具；NL2SQL / NL2Cypher 计划与白名单",
+      "implementation_paths": [
+        "app/query/nl2sql.py",
+        "app/query/nl2cypher.py",
+        "app/tools/registry.py",
+        "app/agents/scenes.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_joint_analysis.py",
+        "tests/contract/test_m2_tool_whitelist.py",
+        "tests/security/test_uat_08_shop_scope_isolation.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-08",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-08.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-013",
+      "requirement": "结论返回指标、证据、范围与限制",
+      "implementation_paths": [
+        "app/agents/artifacts.py",
+        "app/agents/engine.py",
+        "app/knowledge/evidence_validation.py"
+      ],
+      "tests": [
+        "tests/unit/test_m3_hard_checks.py",
+        "tests/security/test_uat_08_shop_scope_isolation.py",
+        "tests/security/test_uat_09_evidence_validation.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-08",
+        "UAT-09",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-08.json",
+        "acceptance/evidence/UAT-09.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-014",
+      "requirement": "主题提取、跨系统证据归纳、候选方案",
+      "implementation_paths": [
+        "app/agents/engine.py",
+        "app/agents/domain_handlers.py",
+        "app/decisions/proposals.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_joint_analysis.py",
+        "tests/security/test_uat_08_shop_scope_isolation.py",
+        "tests/security/test_uat_09_evidence_validation.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-08",
+        "UAT-09",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-08.json",
+        "acceptance/evidence/UAT-09.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-015",
+      "requirement": "模型不可用降级报告与显式状态",
+      "implementation_paths": [
+        "app/intelligence/model_gateway.py",
+        "app/agents/model_handlers.py",
+        "app/agents/engine.py"
+      ],
+      "tests": [
+        "tests/unit/test_m2_model_gateway.py",
+        "tests/security/test_uat_09_evidence_validation.py",
+        "tests/integration/test_uat_10_model_timeout_degraded.py"
+      ],
+      "uat_ids": [
+        "UAT-09",
+        "UAT-10"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-09.json",
+        "acceptance/evidence/UAT-10.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-016",
+      "requirement": "补货联合分析（ERP/OMS/WMS/CRM）",
+      "implementation_paths": [
+        "app/rules/supply.py",
+        "app/agents/domain_handlers.py",
+        "app/agents/engine.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_joint_analysis.py",
+        "tests/unit/test_uat_11_replenishment_golden.py",
+        "tests/unit/test_uat_12_arrival_delay_stockout.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-11",
+        "UAT-12",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-11.json",
+        "acceptance/evidence/UAT-12.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-017",
+      "requirement": "履约风险联合分析",
+      "implementation_paths": [
+        "app/rules/fulfillment.py",
+        "app/agents/domain_handlers.py",
+        "app/agents/engine.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_joint_analysis.py",
+        "tests/unit/test_uat_13_fulfillment_risk_rules.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-13",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-13.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-018",
+      "requirement": "VOC 联合分析（去重 / 窗口 / 覆盖率）",
+      "implementation_paths": [
+        "app/rules/voc.py",
+        "app/rules/voc_topics.py",
+        "app/agents/domain_handlers.py"
+      ],
+      "tests": [
+        "tests/unit/test_voc_topics.py",
+        "tests/integration/test_m6_joint_analysis.py",
+        "tests/unit/test_uat_14_voc_denominator.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-14",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-14.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-019",
+      "requirement": "经营贡献联合分析（费用 / 广告 / 口径）",
+      "implementation_paths": [
+        "app/rules/contribution.py",
+        "app/agents/domain_handlers.py",
+        "app/agents/engine.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_joint_analysis.py",
+        "tests/unit/test_uat_15_contribution_decimal.py",
+        "tests/unit/test_uat_16_refund_contribution_recalc.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-15",
+        "UAT-16",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-15.json",
+        "acceptance/evidence/UAT-16.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-020",
+      "requirement": "预警去重与认领",
+      "implementation_paths": [
+        "app/decisions/alerts.py",
+        "app/decisions/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_alerts_proposals_effects.py",
+        "tests/integration/test_uat_17_alert_dedup_claim.py"
+      ],
+      "uat_ids": [
+        "UAT-17"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-17.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-021",
+      "requirement": "同快照候选方案比较",
+      "implementation_paths": [
+        "app/decisions/proposals.py",
+        "app/decisions/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_alerts_proposals_effects.py",
+        "tests/integration/test_uat_17_alert_dedup_claim.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-17",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-17.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-022",
+      "requirement": "建议草稿冻结（动作 / 目标 / 参数 / 证据 / hash）",
+      "implementation_paths": [
+        "app/decisions/proposals.py",
+        "app/decisions/gate_ledger.py"
+      ],
+      "tests": [
+        "tests/unit/test_m4_execution_units.py",
+        "tests/integration/test_m4_execution_loop.py"
+      ],
+      "uat_ids": [
+        "UAT-18"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-18.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-023",
+      "requirement": "双人审批（版本 / 范围 / 24 h / 禁自审）",
+      "implementation_paths": [
+        "app/decisions/gate_ledger.py",
+        "app/decisions/service.py"
+      ],
+      "tests": [
+        "tests/unit/test_m4_execution_units.py",
+        "tests/integration/test_m4_execution_loop.py"
+      ],
+      "uat_ids": [
+        "UAT-18"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-18.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-024",
+      "requirement": "执行前复核",
+      "implementation_paths": [
+        "app/execution/service.py",
+        "app/decisions/gate_ledger.py"
+      ],
+      "tests": [
+        "tests/integration/test_m4_execution_loop.py",
+        "tests/unit/test_uat_12_arrival_delay_stockout.py"
+      ],
+      "uat_ids": [
+        "UAT-12",
+        "UAT-18"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-12.json",
+        "acceptance/evidence/UAT-18.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-025",
+      "requirement": "创建 ERP 采购草稿（只创建一次）",
+      "implementation_paths": [
+        "app/execution/service.py",
+        "services/supply/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m4_execution_loop.py"
+      ],
+      "uat_ids": [
+        "UAT-19"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-19.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-026",
+      "requirement": "创建 CRM 内部工单（`internalOnly`）",
+      "implementation_paths": [
+        "services/crm/service.py",
+        "app/execution/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m4_execution_loop.py",
+        "tests/security/test_uat_20_internal_only_ticket.py"
+      ],
+      "uat_ids": [
+        "UAT-20"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-20.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-027",
+      "requirement": "超时 `UNKNOWN`，原执行键查回执",
+      "implementation_paths": [
+        "app/execution/service.py",
+        "app/execution/event_log.py"
+      ],
+      "tests": [
+        "tests/integration/test_m4_execution_loop.py",
+        "tests/contract/test_uat_22_connector_write_capability.py"
+      ],
+      "uat_ids": [
+        "UAT-21",
+        "UAT-22"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-21.json",
+        "acceptance/evidence/UAT-22.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-028",
+      "requirement": "执行与业务进展分开展示",
+      "implementation_paths": [
+        "app/execution/workbench.py",
+        "app/execution/service.py",
+        "app/api/routes/execution.py"
+      ],
+      "tests": [
+        "tests/integration/test_m4_execution_loop.py",
+        "tests/integration/test_uat_23_receipt_vs_effect.py"
+      ],
+      "uat_ids": [
+        "UAT-23"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-23.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-029",
+      "requirement": "效果记录（基线 / 窗口 / 混杂因素）",
+      "implementation_paths": [
+        "app/execution/effects.py",
+        "app/decisions/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_alerts_proposals_effects.py",
+        "tests/integration/test_uat_23_receipt_vs_effect.py"
+      ],
+      "uat_ids": [
+        "UAT-23"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-23.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-030",
+      "requirement": "全链路租户 / 环境 / 店铺 / 仓库 / 客户隔离",
+      "implementation_paths": [
+        "app/governance/scope.py",
+        "app/identity/service.py",
+        "app/api/deps.py"
+      ],
+      "tests": [
+        "tests/security/test_uat_08_shop_scope_isolation.py",
+        "tests/security/test_m7_api_scope.py",
+        "tests/security/test_uat_05_entity_mapping_isolation.py",
+        "tests/security/test_uat_24_tenant_and_log_redaction.py"
+      ],
+      "uat_ids": [
+        "UAT-24"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-24.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-031",
+      "requirement": "审计（人 / 工具 / 参数摘要 / 来源 / 审批 / 回执 / traceId）",
+      "implementation_paths": [
+        "app/governance/audit.py",
+        "app/execution/event_log.py",
+        "app/tools/gateway.py"
+      ],
+      "tests": [
+        "tests/integration/test_m2_tool_gateway.py",
+        "tests/integration/test_m7_event_log_sse.py",
+        "tests/security/test_uat_24_tenant_and_log_redaction.py"
+      ],
+      "uat_ids": [
+        "UAT-24"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-24.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-032",
+      "requirement": "幂等、重试、死信及人工恢复",
+      "implementation_paths": [
+        "app/execution/service.py",
+        "app/execution/event_log.py",
+        "app/api/worker.py"
+      ],
+      "tests": [
+        "tests/integration/test_m4_execution_loop.py",
+        "tests/integration/test_m7_worker_recovery.py"
+      ],
+      "uat_ids": [
+        "UAT-19",
+        "UAT-21"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-19.json",
+        "acceptance/evidence/UAT-21.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-033",
+      "requirement": "开发测试配置、故障注入与环境隔离",
+      "implementation_paths": [
+        "app/governance/worker.py",
+        "services/sandbox/app.py",
+        "app/infrastructure/db.py"
+      ],
+      "tests": [
+        "tests/security/test_uat_25_sandbox_production_boundary.py",
+        "tests/integration/test_m5_quality_coverage.py"
+      ],
+      "uat_ids": [
+        "UAT-25"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-25.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-034",
+      "requirement": "可重复指标与 AI 质量评测数据集",
+      "implementation_paths": [
+        "evals/run.py",
+        "evals/gold_schema.py",
+        "evals/uat_audit.py",
+        "scripts/eval_voc_topics.py",
+        "evals/uat/live_analysis_quality.py"
+      ],
+      "tests": [
+        "tests/unit/test_dataset_v2.py",
+        "tests/e2e/test_uat_26_eval_hard_gates.py",
+        "tests/e2e/test_uat_29_live_analysis_quality.py"
+      ],
+      "uat_ids": [
+        "UAT-26",
+        "UAT-29"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-26.json",
+        "acceptance/evidence/UAT-29.json",
+        "evals/reports/full_400_v1.json",
+        "evals/reports/uat_29_live_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-035",
+      "requirement": "监控延迟、漂移、模型耗时、费用、积压",
+      "implementation_paths": [
+        "evals/run.py",
+        "evals/analysis_runner.py",
+        "evals/graph_runner.py",
+        "app/api/routes/evaluations.py"
+      ],
+      "tests": [
+        "tests/contract/test_m7_api_contract.py",
+        "tests/integration/test_m7_decisions_governance_api.py",
+        "tests/integration/test_m4_execution_loop.py"
+      ],
+      "uat_ids": [
+        "UAT-27"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-27.json",
+        "evals/reports/full_400_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-036",
+      "requirement": "发布、回滚、备份与连接器停写开关",
+      "implementation_paths": [
+        "scripts/backup_restore_drill.py",
+        "app/execution/service.py",
+        "app/connectors/service.py"
+      ],
+      "tests": [
+        "tests/integration/test_uat_28_backup_restore.py",
+        "tests/integration/test_m4_execution_loop.py"
+      ],
+      "uat_ids": [
+        "UAT-27",
+        "UAT-28"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-27.json",
+        "acceptance/evidence/UAT-28.json",
+        "evals/reports/full_400_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-037",
+      "requirement": "Tools 注册、schema、白名单、版本、超时、审计",
+      "implementation_paths": [
+        "app/tools/registry.py",
+        "app/tools/gateway.py",
+        "app/tools/definitions.py"
+      ],
+      "tests": [
+        "tests/security/test_uat_30_tools_skills_lock.py",
+        "tests/contract/test_m2_tool_whitelist.py",
+        "tests/integration/test_m2_tool_gateway.py"
+      ],
+      "uat_ids": [
+        "UAT-30"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-30.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-038",
+      "requirement": "发布 6 个版本化 Skill",
+      "implementation_paths": [
+        "app/skills/registry.py"
+      ],
+      "tests": [
+        "tests/security/test_uat_30_tools_skills_lock.py",
+        "tests/contract/test_m6_skills_mcp.py"
+      ],
+      "uat_ids": [
+        "UAT-30"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-30.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-039",
+      "requirement": "MCP 接入 knowledge.search 与 graph.query 两端点",
+      "implementation_paths": [
+        "app/mcp/server.py",
+        "app/tools/registry.py"
+      ],
+      "tests": [
+        "tests/contract/test_uat_31_mcp_endpoints.py",
+        "tests/integration/test_m6_mcp_handlers.py"
+      ],
+      "uat_ids": [
+        "UAT-31"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-31.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-040",
+      "requirement": "任务记忆与用户确认偏好（过期 / 撤销 / 隔离）",
+      "implementation_paths": [
+        "app/memory/service.py",
+        "app/governance/cache.py"
+      ],
+      "tests": [
+        "tests/security/test_uat_32_memory_preferences.py",
+        "tests/integration/test_m6_memory_preferences.py"
+      ],
+      "uat_ids": [
+        "UAT-32"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-32.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-041",
+      "requirement": "Agentic RAG（缺口识别 / 策略 / 改写 / 停止，两轮）",
+      "implementation_paths": [
+        "app/knowledge/agentic.py",
+        "app/knowledge/__init__.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_agentic_rag.py",
+        "tests/e2e/test_uat_33_agentic_rag.py"
+      ],
+      "uat_ids": [
+        "UAT-33"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-33.json",
+        "evals/reports/full_400_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-042",
+      "requirement": "NL2SQL（QueryPlan / 白名单编译 / 只读 / 血缘）",
+      "implementation_paths": [
+        "app/query/nl2sql.py"
+      ],
+      "tests": [
+        "tests/integration/test_m6_nl2sql_full.py",
+        "tests/integration/test_m2_knowledge_nl2sql.py",
+        "tests/e2e/test_uat_34_nl2sql.py"
+      ],
+      "uat_ids": [
+        "UAT-34"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-34.json",
+        "evals/reports/full_400_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-043",
+      "requirement": "NL2Cypher（图 QueryPlan / ≤3 跳同快照 / 来源路径）",
+      "implementation_paths": [
+        "app/query/nl2cypher.py",
+        "app/graph/guard.py",
+        "app/graph/client.py",
+        "app/graph/projection.py"
+      ],
+      "tests": [
+        "tests/security/test_nl2cypher_guard.py",
+        "tests/security/test_graph_readonly_client.py",
+        "tests/integration/test_graph_projection_neo4j.py",
+        "tests/e2e/test_uat_35_nl2cypher.py"
+      ],
+      "uat_ids": [
+        "UAT-35"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-35.json",
+        "evals/reports/full_400_v1.json"
+      ]
+    },
+    {
+      "hub_id": "HUB-044",
+      "requirement": "8 角色按需规划、并行分析、综合审校、预算与轨迹",
+      "implementation_paths": [
+        "app/agents/engine.py",
+        "app/agents/scheduler.py",
+        "app/agents/dag.py",
+        "app/agents/messaging.py",
+        "app/agents/trajectory.py"
+      ],
+      "tests": [
+        "tests/integration/test_m7_joint_parallel_execution.py",
+        "tests/unit/test_m7_replan_and_messages.py",
+        "tests/integration/test_m7_worker_recovery.py",
+        "tests/e2e/test_uat_36_multiagent_collaboration.py"
+      ],
+      "uat_ids": [
+        "UAT-36"
+      ],
+      "status": "PASSED",
+      "evidence": [
+        "acceptance/evidence/UAT-36.json",
+        "evals/reports/full_400_v1.json"
+      ]
+    }
+  ]
+}

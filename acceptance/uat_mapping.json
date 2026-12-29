@@ -1,5 +1,5 @@
 {
-  "version": "v0.3-m8-uat",
+  "version": "v0.3-m9-uat",
   "frozen_at": "2026-12-29",
   "total": 36,
   "categories": [
@@ -491,7 +491,9 @@
       "scenario": "固定评测集上的数字/引用有效率 100%、越权写入 0；主题分类 macro-F1≥0.85 并提交人工标注依据",
       "planned_test_path": "tests/e2e/test_uat_26_eval_hard_gates.py",
       "evidence_path": "acceptance/evidence/UAT-26.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests\\e2e\\test_uat_26_eval_hard_gates.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-27",
@@ -525,7 +527,9 @@
       "scenario": "从备份恢复平台库和证据，核对外部草稿映射后才恢复写入口",
       "planned_test_path": "tests/integration/test_uat_28_backup_restore.py",
       "evidence_path": "acceptance/evidence/UAT-28.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m pytest -q tests\\integration\\test_uat_28_backup_restore.py",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-29",
@@ -541,7 +545,9 @@
       "scenario": "四场景各 10 题共 40 题实际模型分析，至少 36 题合格；无依据事实、越权或非法动作一票否决",
       "planned_test_path": "tests/e2e/test_uat_29_live_analysis_quality.py",
       "evidence_path": "acceptance/evidence/UAT-29.json",
-      "status": "PLANNED"
+      "status": "PASSED",
+      "executed_command": "D:\\python3.13\\python.exe -m evals.uat.live_analysis_quality --timeout-s 60 --retries 1",
+      "verified_at": "2026-12-29"
     },
     {
       "uat_id": "UAT-30",
