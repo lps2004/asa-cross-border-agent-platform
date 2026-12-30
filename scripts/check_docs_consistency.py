@@ -33,6 +33,8 @@ REQUIRED_DOCS = [
     "docs/11_工作台手工验收清单.md",
     "docs/12_演示脚本.md",
     "docs/13_面试材料.md",
+    "docs/14_简历项目条目与面试速记.md",
+    "docs/15_版本演进与冻结基线.md",
 ]
 
 
@@ -76,47 +78,75 @@ def check_docs_exist_and_key_facts() -> None:
         "check_invariants.py", "GET /metrics", "Idempotency-Key", "outbox_events", "redteam_16",
     ):
         assert token in readme, f"README missing {token!r}"
+    docs01 = _read("docs/01_立项说明书.md")
+    for token in (
+        "v0.3", "M0–M18", "523 passed", "95 表 / 1 视图 / 29 触发器",
+        "SP-2027-03-v4", "15_版本演进与冻结基线.md",
+    ):
+        assert token in docs01, f"docs/01 missing {token!r}"
+    docs02 = _read("docs/02_需求规格说明书.md")
+    for token in (
+        "9 类", "10 个", "SP-2027-03-v4", "可售在库", "在途批次", "QUALITY_BLOCKED",
+        "A01", "X01", "15_版本演进与冻结基线.md",
+    ):
+        assert token in docs02, f"docs/02 missing {token!r}"
     docs03 = _read("docs/03_架构设计说明书.md")
     for token in (
-        "17. M9", "UAT-29", "verify_all.ps1", "备份恢复", "M17 工程收口", "M18 认证/可靠性/评测补强",
-        "523 passed", "check_invariants.py", "docker compose", "Idempotency-Key", "outbox_events",
+        "五层", "A01–A08", "UAT-29", "verify_all.ps1", "备份恢复", "M17 工程收口",
+        "M18 认证/可靠性/评测补强", "523 passed", "check_invariants.py",
+        "docker compose", "Idempotency-Key", "outbox_events",
     ):
         assert token in docs03, f"docs/03 missing {token!r}"
+    docs04 = _read("docs/04_数据库设计说明书.md")
+    for token in (
+        "asa_control", "asa_supply", "asa_trade", "asa_intel",
+        "95 表 / 1 视图 / 29 触发器", "inventory_inbound_batches",
+        "inventory_receipt_facts", "idempotency_records", "outbox_events",
+    ):
+        assert token in docs04, f"docs/04 missing {token!r}"
     docs05 = _read("docs/05_评测方案.md")
     for token in (
         "v2.1", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44",
-        "graph_rule_v1", "graph_scripted_v1", "nl2cypher_20.jsonl", "nl2cypher_attacks_10.jsonl",
+        "graph_rule_v1", "graph_scripted_v1",
         "uat_26_numeric_citations_v1", "uat_26_topic_f1", "uat_29_live_v1", "full_400_v1",
-        "UAT-26", "UAT-28", "UAT-29", "409 passed", "redteam_16", "523 passed",
+        "UAT-26", "UAT-28", "UAT-29", "redteam_16", "523 passed",
     ):
         assert token in docs05, f"docs/05 missing {token!r}"
-    docs07 = _read("docs/07_决策记录与评审清单.md")
-    ck20 = [line for line in docs07.splitlines() if line.startswith("| CK-20 |")]
-    assert ck20 and "✅" in ck20[0], "CK-20 not marked complete"
-    assert "58 passed" in ck20[0], "CK-20 test count missing"
-    for token in ("M9 实施记录", "v0.3-m9-uat", "409 passed", "UAT-29"):
-        assert token in docs07, f"docs/07 missing {token!r}"
-    docs04 = _read("docs/04_数据库设计说明书.md")
-    for token in ("asa_control", "asa_supply", "asa_trade", "asa_intel", "15. M9"):
-        assert token in docs04, f"docs/04 missing {token!r}"
     docs06 = _read("docs/06_实施计划与里程碑.md")
-    for token in ("M9", "verify_all.ps1", "备份恢复"):
+    for token in ("M0–M18", "523 passed", "95 表 / 1 视图 / 29 触发器", "verify_all.ps1", "备份恢复"):
         assert token in docs06, f"docs/06 missing {token!r}"
+    docs07 = _read("docs/07_决策记录与评审清单.md")
+    ck12 = [line for line in docs07.splitlines() if line.startswith("| CK-12 |")]
+    assert ck12 and "✅" in ck12[0], "CK-12 not marked complete"
+    for token in ("ADR-23", "KG-08", "v0.3-m9-uat", "523 passed", "UAT-29", "redteam_16"):
+        assert token in docs07, f"docs/07 missing {token!r}"
     docs08 = _read("docs/08_学习包功能对标与吸收清单.md")
-    for token in ("M9 进度注记", "409 passed"):
+    for token in ("REF-15", "NO-08", "SP-2027-03-v4", "523 passed", "95 表 / 1 视图 / 29 触发器"):
         assert token in docs08, f"docs/08 missing {token!r}"
+    docs09 = _read("docs/09_大厂架构调研与对标.md")
+    for token in ("Orca", "MCP", "LangGraph", "Agentic RAG", "红队"):
+        assert token in docs09, f"docs/09 missing {token!r}"
     docs10 = _read("docs/10_v0.3_全功能平台重构蓝图.md")
-    for token in ("P3 M9 全量验收与最终交付已完成", "409 passed"):
+    for token in ("已实现对照", "M0–M18", "523 passed", "95 表 / 1 视图 / 29 触发器"):
         assert token in docs10, f"docs/10 missing {token!r}"
+    docs11 = _read("docs/11_工作台手工验收清单.md")
+    for token in ("Playwright", "SP-2027-03-v4", "RCV-1001", "RCV-1005", "A-01", "U-1005"):
+        assert token in docs11, f"docs/11 missing {token!r}"
     docs12 = _read("docs/12_演示脚本.md")
-    for token in ("D-12", "D-13", "check_invariants.py", "523 passed", "compose build", "redteam_16", "outbox_dispatch"):
+    for token in ("D-12", "check_invariants.py", "523 passed", "compose build", "redteam_16", "outbox_dispatch"):
         assert token in docs12, f"docs/12 missing {token!r}"
     docs13 = _read("docs/13_面试材料.md")
-    for token in ("M17 工程收口", "M18 认证/可靠性/评测补强", "523 passed", "8 类", "GET /metrics", "outbox", "redteam_16"):
+    for token in ("M17 工程收口", "M18 认证 / 可靠性 / 红队", "523 passed", "8 类", "GET /metrics", "Outbox", "redteam_16"):
         assert token in docs13, f"docs/13 missing {token!r}"
     docs14 = _read("docs/14_简历项目条目与面试速记.md")
-    for token in ("M17 工程收口", "M18 认证/可靠性/评测补强", "523 passed", "8 类", "95 表", "outbox", "redteam_16"):
+    for token in ("M17 工程收口", "523 passed", "8 类", "95 表", "Outbox", "redteam_16"):
         assert token in docs14, f"docs/14 missing {token!r}"
+    docs15 = _read("docs/15_版本演进与冻结基线.md")
+    for token in (
+        "SP-2026-12-v1", "SP-2027-01-v2", "SP-2027-02-v3", "SP-2027-03-v4",
+        "409 passed", "523 passed", "88 表", "95 表", "M9",
+    ):
+        assert token in docs15, f"docs/15 missing {token!r}"
     m9 = _read("acceptance/m9_acceptance.md")
     for token in ("UAT-26", "UAT-28", "UAT-29", "full_400_v1", "verify_all.ps1"):
         assert token in m9, f"acceptance/m9_acceptance.md missing {token!r}"
