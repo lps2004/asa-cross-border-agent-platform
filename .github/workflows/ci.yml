@@ -31,7 +31,7 @@ jobs:
           python scripts/check_acceptance.py
 
   backend:
-    name: Backend tests (441) + Playwright E2E
+    name: Backend tests (454) + Playwright E2E
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -97,8 +97,8 @@ jobs:
             echo "tests must not be silently skipped"
             exit 1
           fi
-          if ! grep -Eq '441 passed' pytest.log; then
-            echo "unexpected pytest pass count (expected 441 passed)"
+          if ! grep -Eq '454 passed' pytest.log; then
+            echo "unexpected pytest pass count (expected 454 passed)"
             exit 1
           fi
       - name: Vendor adapter live HTTP smoke

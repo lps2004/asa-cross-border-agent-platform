@@ -417,6 +417,23 @@ export interface InventoryProjectionPoint {
   planned_qty: number;
   promo: boolean;
   arrival_qty: number;
+  inbound_arrival_qty?: number;
+}
+
+export interface InboundBatch {
+  batch_id: string;
+  qty: number;
+  eta_date: string;
+  transport_mode: string | null;
+  source_ref: string | null;
+  status: string;
+  late_days: number;
+}
+
+export interface SupplyWarning {
+  code: string;
+  message: string;
+  [key: string]: unknown;
 }
 
 export interface ReplenishmentLine {
@@ -431,6 +448,22 @@ export interface ReplenishmentLine {
   in_transit_qty: number;
   reserved_qty: number;
   effective_supply: number;
+  available_now: number;
+  counted_in_transit_qty: number;
+  on_time_in_transit_qty: number;
+  late_in_transit_qty: number;
+  after_horizon_in_transit_qty: number;
+  overdue_in_transit_qty: number;
+  unallocated_in_transit_qty: number;
+  beyond_projection_in_transit_qty: number;
+  in_transit_batch_total_qty: number;
+  in_transit_mismatch: boolean;
+  bridge_gap_qty: number;
+  required_qty_raw: number;
+  arrival_after_stockout: boolean;
+  pre_arrival_stockout_days: number;
+  in_transit_batches: InboundBatch[];
+  supply_warnings: SupplyWarning[];
   d1: number;
   d2: number;
   d3: number;
@@ -483,6 +516,13 @@ export interface ReplenishmentSummary {
   budget_exceeded: boolean;
   budget_utilization_pct: number;
   by_classification: Record<string, number>;
+  in_transit_warning_sku_count: number;
+  late_in_transit_sku_count: number;
+  late_in_transit_qty_total: number;
+  on_time_in_transit_qty_total: number;
+  overdue_in_transit_sku_count: number;
+  unallocated_in_transit_sku_count: number;
+  arrival_after_stockout_count: number;
 }
 
 export interface ReplenishmentPolicy {

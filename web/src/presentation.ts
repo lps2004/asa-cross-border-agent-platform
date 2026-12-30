@@ -481,6 +481,18 @@ export function promoUpliftSourceLabel(source?: string | null): string {
   return "—";
 }
 
+export function inboundBatchStatusDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "ON_TIME": return { label: "及时", color: "green" };
+    case "LATE": return { label: "迟到", color: "red" };
+    case "OVERDUE": return { label: "逾期未到", color: "orange" };
+    case "AFTER_HORIZON": return { label: "计划期外", color: "gold" };
+    case "BEYOND_PROJECTION": return { label: "超出投影", color: "default" };
+    case "MISMATCH": return { label: "数据不一致", color: "red" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
 const REPLENISHMENT_CLASS_RANK: Record<string, number> = {
   STOCKOUT_RISK: 0,
   PROMO_STOCK: 1,

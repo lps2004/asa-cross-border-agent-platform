@@ -3,6 +3,7 @@ import {
   evaluationStatusDisplay,
   formatMoneyCents,
   friendlyStatusLabel,
+  inboundBatchStatusDisplay,
   promoUpliftSourceLabel,
   qualitySummary,
   replenishmentClassDisplay,
@@ -57,6 +58,11 @@ describe("presentation helpers", () => {
     expect(promoUpliftSourceLabel("historical")).toBe("历史促销样本");
     expect(promoUpliftSourceLabel("policy_fallback")).toBe("策略兜底");
     expect(promoUpliftSourceLabel("other")).toBe("—");
+    expect(inboundBatchStatusDisplay("ON_TIME")).toEqual({ label: "及时", color: "green" });
+    expect(inboundBatchStatusDisplay("LATE")).toEqual({ label: "迟到", color: "red" });
+    expect(inboundBatchStatusDisplay("OVERDUE")).toEqual({ label: "逾期未到", color: "orange" });
+    expect(inboundBatchStatusDisplay("MISMATCH")).toEqual({ label: "数据不一致", color: "red" });
+    expect(inboundBatchStatusDisplay("OTHER")).toEqual({ label: "OTHER", color: "default" });
 
     const rows = [
       { sku_id: "SKU-1015", classification: "SLOW_MOVING", suggested_qty: 0, order_urgent: false, coverage_days: null },

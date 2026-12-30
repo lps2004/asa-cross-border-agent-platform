@@ -21,7 +21,14 @@ export default defineConfig({
   },
   projects: [
     {
-      name: "chromium",
+      name: "workflows",
+      testMatch: /workflows\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "smoke",
+      testMatch: /smoke\.spec\.ts/,
+      dependencies: ["workflows"],
       use: { ...devices["Desktop Chrome"] },
     },
   ],

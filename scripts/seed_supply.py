@@ -151,7 +151,7 @@ def build_rows() -> dict[str, list]:
 def _counts(cur, db: str) -> dict[str, int]:
     counts: dict[str, int] = {}
     for table in ("warehouses", "suppliers", "skus", "supply_policies", "inventory_snapshots",
-                  "inventory_items", "sales_history", "promo_calendar"):
+                  "inventory_items", "inventory_inbound_batches", "sales_history", "promo_calendar"):
         cur.execute(f"SELECT COUNT(*) FROM `{db}`.`{table}`")
         counts[table] = cur.fetchone()[0]
     return counts
@@ -164,6 +164,7 @@ EXPECTED_COUNTS = {
     "supply_policies": 1,
     "inventory_snapshots": 1,
     "inventory_items": 16,
+    "inventory_inbound_batches": 0,
     "sales_history": 448,
     "promo_calendar": 6,
 }

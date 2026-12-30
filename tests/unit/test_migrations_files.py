@@ -10,6 +10,7 @@ MIGRATION_FILES = {
     "migrations/control/0001_init.sql",
     "migrations/control/0002_v03_crm_ticket.sql",
     "migrations/supply/0001_init.sql",
+    "migrations/supply/0002_inbound_batches.sql",
     "migrations/trade/0001_init.sql",
     "migrations/intel/0001_init.sql",
     "migrations/intel/0002_m5_governance.sql",
@@ -56,3 +57,13 @@ def test_m5_import_jobs_migration_is_single_append_only_table():
     assert "fk_import_connector" in sql
     for token in ("'PENDING'", "'RUNNING'", "'PARTIAL'", "'COMPLETED'", "'FAILED'"):
         assert token in sql
+
+
+def test_v3_inbound_batches_migration_is_single_append_only_table():
+    sql = (ROOT / "migrations/supply/0002_inbound_batches.sql").read_text(encoding="utf-8")
+    assert sql.count("CREATE TABLE ") == 1
+    assert "CREATE TABLE inventory_inbound_batches" in sql
+    for token in ("snapshot_version", "batch_id", "sku_id", "warehouse_id", "qty", "eta_date", "source_ref"):
+        assert token in sql
+    assert "CHECK (qty > 0)" in sql
+    assert "CREATE TRIGGER" not in sql

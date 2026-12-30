@@ -1,4 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { seedDemo } from "./demo-seed";
+
+test.beforeAll(() => {
+  seedDemo("workflow");
+});
 
 async function loginAs(page: Page, userId: string) {
   await page.goto("/login");

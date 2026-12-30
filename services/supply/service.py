@@ -11,11 +11,12 @@ from app.domain.errors import AppError, ErrorCode
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, format_db_iso, sha256_hex
 from app.rules.common import to_local_date, to_local_naive_datetime
-from app.rules.replenishment_v2 import (
-    ReplenishmentPolicyV2,
-    SkuInputV2,
-    build_workbench_v2,
-    evaluate_sku_v2,
+from app.rules.replenishment_v3 import (
+    InboundBatch,
+    ReplenishmentPolicyV3,
+    SkuInputV3,
+    build_workbench_v3,
+    evaluate_sku_v3,
 )
 from app.rules.supply import (
     SkuInput,
@@ -274,15 +275,16 @@ class SupplyService:
         sku_ids: Iterable[str] | None = None,
         as_of: datetime | str | None = None,
     ) -> dict[str, Any]:
-        """Read-only SP-2027-01-v2 replenishment workbench (legacy v1 stays frozen)."""
+        """Read-only SP-2027-02-v3 replenishment workbench (v1/v2 stay frozen)."""
         snap = self.get_snapshot(warehouse_id, as_of=as_of, sku_ids=sku_ids)
         base_policy = SupplyPolicy.from_payload(snap["policy"])
-        policy = ReplenishmentPolicyV2.from_supply_policy(base_policy)
+        policy = ReplenishmentPolicyV3.from_supply_policy(base_policy)
         d0 = to_local_date(snap["as_of"] if as_of is None else as_of)
         items = snap["items"]
         sales_map: dict[str, dict[date, int]] = {i["sku_id"]: {} for i in items}
         flag_map: dict[str, set[date]] = {i["sku_id"]: set() for i in items}
         promo_map: dict[str, set[date]] = {i["sku_id"]: set() for i in items}
+        batch_map: dict[str, list[InboundBatch]] = {i["sku_id"]: [] for i in items}
         if items:
             conn = self._connect()
             try:
@@ -310,13 +312,29 @@ class SupplyService:
                     )
                     for row in cur.fetchall():
                         promo_map[row["sku_id"]].add(to_local_date(row["promo_date"]))
+                    cur.execute(
+                        f"SELECT sku_id, batch_id, qty, eta_date, transport_mode, source_ref "
+                        f"FROM inventory_inbound_batches "
+                        f"WHERE snapshot_version=%s AND status='IN_TRANSIT' "
+                        f"AND sku_id IN ({placeholders}) "
+                        f"ORDER BY sku_id, eta_date, batch_id",
+                        (snap["snapshot_version"], *ids),
+                    )
+                    for row in cur.fetchall():
+                        batch_map[row["sku_id"]].append(InboundBatch(
+                            batch_id=row["batch_id"],
+                            qty=int(row["qty"]),
+                            eta_date=to_local_date(row["eta_date"]),
+                            transport_mode=row.get("transport_mode"),
+                            source_ref=row.get("source_ref"),
+                        ))
             finally:
                 conn.close()
 
         evaluations = []
         for item in items:
             sku_id = item["sku_id"]
-            sku = SkuInputV2(
+            sku = SkuInputV3(
                 sku_id=sku_id,
                 title=str(item.get("title") or ""),
                 warehouse_id=warehouse_id,
@@ -330,15 +348,21 @@ class SupplyService:
                 sales_by_date=sales_map[sku_id],
                 promo_flag_dates=flag_map[sku_id],
                 calendar_promo_dates=promo_map[sku_id],
+                inbound_batches=tuple(batch_map[sku_id]),
             )
-            evaluations.append(evaluate_sku_v2(sku, policy, d0))
+            evaluations.append(evaluate_sku_v3(sku, policy, d0))
 
-        result = build_workbench_v2(evaluations, policy, d0, warehouse_id=warehouse_id)
+        result = build_workbench_v3(evaluations, policy, d0, warehouse_id=warehouse_id)
         promo_citations = [
             f"promo_calendar:{sku_id}:{d.isoformat()}"
             for sku_id in sorted(promo_map)
             for d in sorted(promo_map[sku_id])
             if d0 <= d <= d0 + timedelta(days=policy.horizon_days - 1)
+        ]
+        batch_citations = [
+            f"inventory_inbound_batches:{snap['snapshot_version']}:{sku_id}:{b.batch_id}"
+            for sku_id in sorted(batch_map)
+            for b in batch_map[sku_id]
         ]
         result.update({
             "snapshot_version": snap["snapshot_version"],
@@ -347,14 +371,18 @@ class SupplyService:
             "warehouse_name": snap["warehouse"].get("name") if snap.get("warehouse") else None,
             "citations": (
                 [f"snapshot:{snap['snapshot_version']}:inventory_items"]
+                + [f"snapshot:{snap['snapshot_version']}:inventory_inbound_batches"]
                 + [f"sales_history:{i['sku_id']}:{policy.lookback_days}d" for i in sorted(items, key=lambda x: x["sku_id"])]
                 + promo_citations
+                + batch_citations
                 + [f"supply_policy:{policy.version}:service_level_bps"]
             ),
             "assumptions": [
-                "在途库存没有批次 ETA，按当前快照统一并入预测起始库存。",
+                "在途库存按批次 ETA 逐日入账：仅预计在断货日前能到的批次参与本次断货模拟；到货日当天计入当日供给。",
+                "14 天计划期目标只扣减 ETA 在 14 天内的批次；计划期内的迟到在途不能避免先发生的断货，若存在订单到货前过渡缺口会另行建议补货。",
+                "逾期未到、未分批、批次合计大于在途合计数或超过 37 天投影窗口的在途保守不计入可用供给，并在页面提示核对。",
                 "历史断货识别为启发式：回看窗口内有正销量的 SKU，其 0 销量日按疑似断货剔除。",
-                "v1 策略与旧分析/评测输出保持冻结；本工作台使用独立的 v2 策略版本。",
+                "v1/v2 策略与旧分析/评测输出保持冻结；本工作台默认使用独立的 v3 策略版本。",
             ],
         })
         return result

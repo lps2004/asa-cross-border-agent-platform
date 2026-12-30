@@ -25,9 +25,9 @@ class _CountingSupply(SupplyService):
 def test_workbench_uses_two_batched_queries_and_is_deterministic(m4_env):
     svc = _CountingSupply(database=m4_env["supply_db"])
     plan = svc.replenishment_workbench("WH-US-01", as_of="2026-12-28T12:00:00+08:00")
-    # 1 connection for snapshot/policy + 1 connection for 2 batched queries (sales, promos)
+    # 1 connection for snapshot/policy + 1 connection for 3 batched queries (sales, promos, inbound batches)
     assert svc.connects == 2
-    assert plan["policy_version"] == "SP-2027-01-v2"
+    assert plan["policy_version"] == "SP-2027-02-v3"
     assert plan["snapshot_version"] == 1
     assert plan["snapshot_as_of"].startswith("2026-12-28T12:00:00")
     assert len(plan["lines"]) == 8
@@ -50,6 +50,12 @@ def test_workbench_uses_two_batched_queries_and_is_deterministic(m4_env):
     assert sku1001["stockout_date"] == "2027-01-03"
     assert sku1001["latest_order_date"] == "2026-12-27" and sku1001["order_urgent"] is True
     assert len(sku1001["projection"]) == 37
+    assert sku1001["available_now"] == 12
+    assert sku1001["counted_in_transit_qty"] == 0
+    assert sku1001["on_time_in_transit_qty"] == 0 and sku1001["late_in_transit_qty"] == 0
+    assert sku1001["in_transit_batches"] == []
+    assert sku1001["arrival_after_stockout"] is True and sku1001["pre_arrival_stockout_days"] == 1
+    assert {w["code"] for w in sku1001["supply_warnings"]} == {"ARRIVAL_AFTER_STOCKOUT"}
 
     sku1005 = by_sku["SKU-1005"]
     assert sku1005["classification"] == "PROMO_STOCK"
@@ -66,6 +72,8 @@ def test_workbench_uses_two_batched_queries_and_is_deterministic(m4_env):
     assert plan["summary"]["urgent_order_count"] == 2
     assert plan["summary"]["earliest_stockout_date"] == "2027-01-03"
     assert plan["summary"]["promo_days_total"] == 3
+    assert plan["summary"]["in_transit_warning_sku_count"] == 0
+    assert plan["summary"]["arrival_after_stockout_count"] == 2
     assert plan["assumptions"] and plan["citations"]
 
     # Legacy v1 stays frozen for existing analysis / golden tests.
@@ -79,7 +87,7 @@ def test_replenishment_route_contract_and_scope(topology, m4_env):
     ok = client.get("/api/v1/replenishment/plan?warehouse_id=WH-US-01", headers=H_2001)
     assert ok.status_code == 200
     body = ok.json()
-    assert body["policy_version"] == "SP-2027-01-v2"
+    assert body["policy_version"] == "SP-2027-02-v3"
     assert body["summary"]["suggestion_count"] == 6
     assert len(body["lines"]) == 8
     assert ok.headers.get("X-Trace-Id")

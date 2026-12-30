@@ -1,4 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { seedDemo } from "./demo-seed";
+
+test.beforeAll(() => {
+  seedDemo("in-transit");
+});
 
 async function loginAsDefault(page: Page) {
   await page.goto("/login");
@@ -19,13 +24,14 @@ test("登录后进入驾驶舱，API 就绪且核心摘要卡可见", async ({ p
   await expect(page.getByText("评测摘要", { exact: true })).toBeVisible();
 });
 
-test("补货计划展示 v2 策略、SKU 拆解抽屉与跳转审批入口", async ({ page }) => {
+test("补货计划展示 v3 策略、在途批次提示、SKU 拆解抽屉与跳转审批入口", async ({ page }) => {
   await loginAsDefault(page);
   await page.getByRole("menuitem", { name: "补货计划" }).click();
   await expect(page).toHaveURL(/\/replenishment$/);
   await expect(page.getByRole("heading", { name: "补货计划", level: 1 })).toBeVisible();
 
-  await expect(page.getByText("SP-2027-01-v2").first()).toBeVisible();
+  await expect(page.getByText("SP-2027-02-v3").first()).toBeVisible();
+  await expect(page.getByText("在途批次风险提示", { exact: false })).toBeVisible();
   await expect(page.getByText("建议补货 SKU")).toBeVisible();
   await expect(page.getByText("预计最早断货日")).toBeVisible();
   await expect(page.getByText("计划采购金额")).toBeVisible();
@@ -36,6 +42,9 @@ test("补货计划展示 v2 策略、SKU 拆解抽屉与跳转审批入口", asy
   await expect(drawer).toBeVisible();
   await expect(drawer.getByText("为什么建议这个数量")).toBeVisible();
   await expect(drawer.getByText("1. 历史清洗")).toBeVisible();
+  await expect(drawer.getByText("在途批次（ETA 排期）")).toBeVisible();
+  await expect(drawer.locator(".replenishment-sku-title").filter({ hasText: "B-1001-LATE" }).first()).toBeVisible();
+  await expect(drawer.getByText("在途批次提示")).toBeVisible();
   await expect(drawer.getByText("库存投影（37 天）")).toBeVisible();
 
   await drawer.getByRole("button", { name: "前往审批与执行" }).click();
@@ -71,6 +80,7 @@ test.describe("窄屏响应式冒烟", () => {
     await expect(page.getByRole("heading", { name: "补货计划", level: 1 })).toBeVisible();
     await expect(page.getByText("建议补货 SKU")).toBeVisible();
     await expect(page.getByText("计划采购金额")).toBeVisible();
+    await expect(page.getByText("SP-2027-02-v3").first()).toBeVisible();
     await expect(page.getByText("SKU-1001").first()).toBeVisible();
     await expect(page.locator(".ant-layout-sider")).toHaveClass(/ant-layout-sider-collapsed/);
     await page.waitForTimeout(300);

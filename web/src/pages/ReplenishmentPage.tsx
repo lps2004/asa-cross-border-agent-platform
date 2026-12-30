@@ -7,9 +7,10 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { ReloadOutlined } from "@ant-design/icons";
 import { api, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
-import type { InventoryProjectionPoint, ReplenishmentLine, ReplenishmentPlan } from "../api/types";
+import type { InboundBatch, InventoryProjectionPoint, ReplenishmentLine, ReplenishmentPlan } from "../api/types";
 import {
   formatMoneyCents,
+  inboundBatchStatusDisplay,
   promoUpliftSourceLabel,
   replenishmentClassDisplay,
   sortReplenishmentLines,
@@ -60,6 +61,9 @@ function InventoryProjectionChart({ line }: { line: ReplenishmentLine }) {
     .join(" ");
   const step = points.length > 1 ? plotW / (points.length - 1) : plotW;
   const arrivalIndex = points.findIndex((p) => p.arrival_qty > 0);
+  const inboundMarkers = points
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => (p.inbound_arrival_qty ?? 0) > 0);
   const yTicks = Array.from(new Set([maxY, 0, minY].map((v) => Math.round(v))))
     .filter((v) => v >= minY && v <= maxY);
   const xTickIndexes = Array.from(new Set([0, Math.floor((points.length - 1) / 2), points.length - 1]));
@@ -97,6 +101,20 @@ function InventoryProjectionChart({ line }: { line: ReplenishmentLine }) {
               <title>{`${p.date} 计划结存 ${p.planned_qty}（不补货基线 ${p.baseline_qty}）`}</title>
             </circle>
           ))}
+          {inboundMarkers.map(({ p, i }) => (
+            <g key={`inbound-${p.date}`}>
+              <circle cx={xAt(i)} cy={yAt(p.planned_qty)} r={4} fill="#fa8c16" stroke="#fff" strokeWidth={1.5} />
+              <text
+                x={Math.min(Math.max(xAt(i) - 6, pad.left + 2), W - pad.right - 2)}
+                y={Math.max(yAt(p.planned_qty) - 8, pad.top + 12)}
+                textAnchor="end"
+                fontSize={10}
+                fill="#b45309"
+              >
+                {`在途到货 +${p.inbound_arrival_qty}`}
+              </text>
+            </g>
+          ))}
           {arrivalIndex >= 0 && (
             <g>
               <circle cx={xAt(arrivalIndex)} cy={yAt(points[arrivalIndex].planned_qty)} r={4.5} fill="#1677ff" stroke="#fff" strokeWidth={1.5} />
@@ -107,7 +125,7 @@ function InventoryProjectionChart({ line }: { line: ReplenishmentLine }) {
                 fontSize={11}
                 fill="#1d4ed8"
               >
-                {`到货 +${points[arrivalIndex].arrival_qty}`}
+                {`建议到货 +${points[arrivalIndex].arrival_qty}`}
               </text>
             </g>
           )}
@@ -129,10 +147,12 @@ function InventoryProjectionChart({ line }: { line: ReplenishmentLine }) {
         <span className="legend-item"><i className="legend-swatch baseline" />不补货基线</span>
         <span className="legend-item"><i className="legend-swatch planned" />补货后计划</span>
         <span className="legend-item"><i className="legend-swatch promo" />促销日</span>
+        <span className="legend-item"><i className="legend-swatch" style={{ background: "#fa8c16" }} />在途批次到货</span>
+        <span className="legend-item"><i className="legend-swatch" style={{ background: "#1677ff" }} />建议补货到货</span>
         <span className="legend-item"><i className="legend-swatch zero" />0 库存线 / 断货</span>
       </div>
       <div className="identity-meta mt-8">
-        起始库存 = 可用在库 + 在途（在途未拆 ETA，按当前快照统一并入起始供给）；计划曲线在预计到货日加入建议补货量。
+        起始库存 = 可用在库（在途不并入起始库存，按批次 ETA 到货日当天入账）；橙色点=在途批次到货，蓝色点=建议补货到货。
       </div>
     </div>
   );
@@ -142,6 +162,34 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
   const navigate = useNavigate();
   const cls = replenishmentClassDisplay(line.classification);
   const promoDates = line.promo_dates.length ? line.promo_dates.join("、") : "无";
+  const warnings = line.supply_warnings ?? [];
+  const batches = line.in_transit_batches ?? [];
+  const batchColumns: ColumnsType<InboundBatch> = [
+    {
+      title: "批次 / 来源", dataIndex: "batch_id", width: 148,
+      render: (_: unknown, b) => (
+        <div>
+          <div className="replenishment-sku-title">{b.batch_id}</div>
+          <div className="identity-meta">{b.source_ref || "—"}</div>
+        </div>
+      ),
+    },
+    { title: "数量", dataIndex: "qty", width: 62, render: (v: number) => `${v} 件` },
+    { title: "预计到货 ETA", dataIndex: "eta_date", width: 106 },
+    { title: "运输", dataIndex: "transport_mode", width: 68, render: (v: string | null) => transportLabel(v) },
+    {
+      title: "状态", dataIndex: "status", width: 104,
+      render: (value: string, b) => {
+        const meta = inboundBatchStatusDisplay(value);
+        return (
+          <div>
+            <Tag color={meta.color}>{meta.label}</Tag>
+            {b.late_days > 0 && <div className="identity-meta text-danger">晚于断货 {b.late_days} 天</div>}
+          </div>
+        );
+      },
+    },
+  ];
   return (
     <div>
       <Space size={6} wrap>
@@ -149,6 +197,10 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
         {line.order_urgent && <Tag color="red">已过最晚下单日</Tag>}
         {line.transport && <Tag color={line.transport === "air" ? "blue" : "cyan"}>{transportLabel(line.transport)}</Tag>}
         {line.promo_days > 0 && <Tag color="gold">促销日 {line.promo_days} 天</Tag>}
+        {line.late_in_transit_qty > 0 && <Tag color="red">迟到在途 {line.late_in_transit_qty} 件</Tag>}
+        {line.overdue_in_transit_qty > 0 && <Tag color="orange">逾期未到 {line.overdue_in_transit_qty} 件</Tag>}
+        {line.unallocated_in_transit_qty > 0 && <Tag color="gold">未分批在途 {line.unallocated_in_transit_qty} 件</Tag>}
+        {line.arrival_after_stockout && <Tag color="red">到货晚于断货日 {line.pre_arrival_stockout_days} 天</Tag>}
         <Tag>建议 {line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "暂不补货"}</Tag>
       </Space>
 
@@ -166,10 +218,32 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
             ? `（计划到货前仍缺货：${line.stockout_after_plan_date}）`
             : ""}
         </Descriptions.Item>
-        <Descriptions.Item label="有效供给（在库可用 + 在途）">
-          {line.effective_supply}（可用在库 {Math.max(0, line.on_hand_qty - line.reserved_qty)} + 在途 {line.in_transit_qty}）
+        <Descriptions.Item label="可用在库 / 目标可计入在途 / 14 天目标供给">
+          <strong>{line.available_now} / {line.counted_in_transit_qty} / {line.effective_supply}</strong>
+          <span className="identity-meta">（目标可计入在途 = ETA 不晚于 14 天计划期末的批次，含迟到在途）</span>
+        </Descriptions.Item>
+        <Descriptions.Item label="目标缺口 / 过渡缺口 / 原始补货需求">
+          {line.gap_qty} / {formatNumber(line.bridge_gap_qty)} / {formatNumber(line.required_qty_raw)} 件
+          <span className="identity-meta">（过渡缺口=新单到货后至计划期末的缺口；原始需求取两者较大值）</span>
+        </Descriptions.Item>
+        <Descriptions.Item label="在途批次合计">
+          {line.in_transit_qty} 件（及时 {line.on_time_in_transit_qty} · 迟到 {line.late_in_transit_qty} · 逾期 {line.overdue_in_transit_qty} · 未分批 {line.unallocated_in_transit_qty} · 计划期外 {line.after_horizon_in_transit_qty} · 超出投影 {line.beyond_projection_in_transit_qty}）
         </Descriptions.Item>
       </Descriptions>
+
+      {warnings.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          className="mb-12"
+          message="在途批次提示"
+          description={(
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {warnings.map((w, idx) => <li key={`${w.code}-${idx}`}>{w.message}</li>)}
+            </ul>
+          )}
+        />
+      )}
 
       <div className="drawer-section">
         <div className="section-label">为什么建议这个数量</div>
@@ -196,11 +270,22 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
           </div>
           <div className="explain-step">
             <strong>5. 目标与取整</strong>：目标 {line.forecast_14d} + 安全 {line.safety_stock} = {line.target_qty}；
-            有效供给 {line.effective_supply}；缺口 {line.gap_qty}；按箱规 {line.pack_size}、MOQ 向上取整 {line.moq_qty}
+            可用在库 {line.available_now}；按 ETA 计入 14 天目标供给的在途 {line.counted_in_transit_qty}（及时 {line.on_time_in_transit_qty}、迟到 {line.late_in_transit_qty}）；
+            目标供给 {line.effective_supply}；目标缺口 {line.gap_qty}；新单到货后至计划期末过渡缺口 {formatNumber(line.bridge_gap_qty)}；
+            原始需求 {formatNumber(line.required_qty_raw)} 件，按箱规 {line.pack_size}、MOQ 向上取整 {line.moq_qty}
             → 建议 {line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "不补货"}。
           </div>
           <div className="explain-step">
-            <strong>6. 时间风险</strong>：不补货基线预计 {line.stockout_date ?? "窗口内不断货"} 断货；
+            <strong>6. 在途按 ETA 排期</strong>：起始库存只取可用在库 {line.available_now} 件，在途合计 {line.in_transit_qty} 件不并入起始库存，
+            按批次 ETA 到货日逐日入账；逾期未到 {line.overdue_in_transit_qty} 件、未分批 {line.unallocated_in_transit_qty} 件、
+            计划期外 {line.after_horizon_in_transit_qty} 件、超出投影 {line.beyond_projection_in_transit_qty} 件均保守不计入可用供给。
+            迟到在途不能避免断货日前的缺口，需用上面的过渡缺口单独覆盖
+            {line.arrival_after_stockout && line.arrival_date
+              ? `；最早到货 ${line.arrival_date} 晚于预计断货日 ${line.pre_arrival_stockout_days} 天，需同步催货/调拨/加急`
+              : ""}。
+          </div>
+          <div className="explain-step">
+            <strong>7. 时间风险</strong>：不补货基线预计 {line.stockout_date ?? "窗口内不断货"} 断货；
             立即下单预计 {line.arrival_date ?? "—"} 到货；最晚下单日 {line.latest_order_date ?? "—"}
             {line.order_urgent ? "（已晚于数据时点，需立即处理）" : ""}。
           </div>
@@ -210,6 +295,26 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
       <div className="drawer-section">
         <div className="section-label">库存投影（{plan.policy.projection_days} 天）</div>
         <InventoryProjectionChart line={line} />
+      </div>
+
+      <div className="drawer-section">
+        <div className="section-label">在途批次（ETA 排期）</div>
+        {batches.length === 0 ? (
+          <div className="identity-meta">
+            {line.in_transit_qty > 0
+              ? `在途合计 ${line.in_transit_qty} 件但没有批次明细，差额按未分批处理并保守不计入供给。`
+              : "当前快照没有在途批次。"}
+          </div>
+        ) : (
+          <Table<InboundBatch>
+            rowKey="batch_id"
+            size="small"
+            columns={batchColumns}
+            dataSource={batches}
+            pagination={false}
+            scroll={{ x: 520 }}
+          />
+        )}
       </div>
 
       <div className="drawer-section">
@@ -301,12 +406,24 @@ export default function ReplenishmentPage() {
       ),
     },
     {
-      title: "有效供给 / 缺口", key: "supply", width: 136,
+      title: "可用在库 / 在途", key: "supply", width: 188,
       render: (_: unknown, r) => (
         <div>
-          <strong>{r.effective_supply}</strong>
+          <strong>{r.available_now}</strong>
+          <div className="identity-meta">及时 {r.on_time_in_transit_qty} · 迟到 {r.late_in_transit_qty}</div>
+          {(r.overdue_in_transit_qty > 0 || r.unallocated_in_transit_qty > 0) && (
+            <div className="identity-meta text-danger">
+              逾期 {r.overdue_in_transit_qty} · 未分批 {r.unallocated_in_transit_qty}
+            </div>
+          )}
+          {(r.beyond_projection_in_transit_qty > 0 || r.in_transit_mismatch) && (
+            <div className="identity-meta text-danger">
+              {r.in_transit_mismatch ? "批次数据不一致" : `超投影 ${r.beyond_projection_in_transit_qty}`}
+            </div>
+          )}
           <div className={`identity-meta${r.gap_qty > 0 ? " text-danger" : ""}`}>
-            缺口 {r.gap_qty > 0 ? `+${r.gap_qty}` : r.gap_qty}
+            目标缺口 {r.gap_qty > 0 ? `+${r.gap_qty}` : r.gap_qty}
+            {r.bridge_gap_qty > 0 ? ` · 过渡 ${formatNumber(r.bridge_gap_qty)}` : ""}
           </div>
         </div>
       ),
@@ -364,7 +481,7 @@ export default function ReplenishmentPage() {
         <div>
           <h1 className="page-title">补货计划</h1>
           <div className="page-subtitle">
-            按 SKU 展示清洗后日均、促销增量、统计安全库存、预计断货日与最晚下单日；只读决策支持，不直接写入采购单。
+            按 SKU 展示清洗后日均、促销增量、统计安全库存、在途批次 ETA 逐日模拟、预计断货日与最晚下单日；只读决策支持，不直接写入采购单。
           </div>
         </div>
         <Space wrap>
@@ -400,13 +517,20 @@ export default function ReplenishmentPage() {
           <Alert
             type="info" showIcon
             message={`策略 ${data.policy_version} · 快照 v${data.snapshot_version} · 数据时点 ${fmtTime(data.snapshot_as_of)} · ${data.warehouse_id}`}
-            description="v2 工作台口径：28 天清洗销量、未来 14 天促销日历、95% 服务水平统计安全库存；历史 v1 分析口径保持冻结。"
+            description="v3 工作台口径：可用在库起算、在途按批次 ETA 逐日入账、28 天清洗销量、未来 14 天促销日历、95% 服务水平统计安全库存；历史 v1/v2 策略口径保持冻结。"
           />
           {data.summary.urgent_order_count > 0 && (
             <Alert
               type="warning" showIcon
               message={`${data.summary.urgent_order_count} 个 SKU 已过最晚下单日`}
-              description="按当前交期与在途合并口径，立即下单最早到货日仍晚于预计断货日，需优先处理。"
+              description="按当前交期与在途批次 ETA 逐日模拟，立即下单最早到货日仍晚于预计断货日，需优先处理并同步催在途/调拨/加急。"
+            />
+          )}
+          {data.summary.in_transit_warning_sku_count > 0 && (
+            <Alert
+              type="warning" showIcon
+              message={`${data.summary.in_transit_warning_sku_count} 个 SKU 存在在途批次风险提示`}
+              description={`迟到在途 ${data.summary.late_in_transit_sku_count} 个 SKU（${data.summary.late_in_transit_qty_total} 件）、逾期未到 ${data.summary.overdue_in_transit_sku_count} 个、未分批在途 ${data.summary.unallocated_in_transit_sku_count} 个；这些在途不会按总数直接抵扣供给，请展开 SKU 核对批次 ETA。`}
             />
           )}
           {data.budget_exceeded && (
@@ -426,6 +550,9 @@ export default function ReplenishmentPage() {
               </div>
               <div className="summary-card-footer">
                 <Tag color={data.summary.urgent_order_count > 0 ? "red" : "green"}>立即下单 {data.summary.urgent_order_count} 个</Tag>
+                {data.summary.in_transit_warning_sku_count > 0 && (
+                  <Tag color="orange">在途提示 {data.summary.in_transit_warning_sku_count} 个</Tag>
+                )}
                 <span className="identity-meta">全部候选按规则评估</span>
               </div>
             </Card>
@@ -434,7 +561,7 @@ export default function ReplenishmentPage() {
               <div className="kpi-value">{data.summary.earliest_stockout_date ?? "无"}</div>
               <div className="summary-card-footer">
                 <Tag color={data.summary.stockout_risk_count > 0 ? "red" : "green"}>断货风险 {data.summary.stockout_risk_count} 个</Tag>
-                <span className="identity-meta">按需补货 SKU 的不补货基线</span>
+                <span className="identity-meta">按需补货 SKU 的不补货基线（含在途 ETA 批次）</span>
               </div>
             </Card>
             <Card size="small" className="summary-card">
@@ -479,7 +606,7 @@ export default function ReplenishmentPage() {
               columns={columns}
               dataSource={visibleLines}
               pagination={false}
-              scroll={{ x: 1230 }}
+              scroll={{ x: 1360 }}
               rowClassName={(record) => (record.order_urgent ? "replenishment-urgent-row" : "")}
               onRow={(record) => ({
                 onClick: () => setSelectedSku(record.sku_id),

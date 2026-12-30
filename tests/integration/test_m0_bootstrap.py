@@ -9,7 +9,7 @@ from tests.conftest import connect_root, connect_user
 
 EXPECTED_COUNTS = {
     "control": (19, 0, 8),
-    "supply": (17, 0, 12),
+    "supply": (18, 0, 12),
     "trade": (12, 1, 6),
     "intel": (40, 0, 3),
 }
@@ -54,7 +54,7 @@ def test_schema_object_counts(root_db, topology, schema_key, env_slot):
 @pytest.mark.parametrize("env_slot", [0, 1], ids=["main", "test"])
 def test_migration_versions_recorded(root_db, topology, env_slot):
     names = _names(topology)
-    expected = {"control": [1, 2], "supply": [1], "trade": [1]}
+    expected = {"control": [1, 2], "supply": [1, 2], "trade": [1]}
     for key, versions in expected.items():
         db_name = names[key][env_slot]
         with root_db.cursor() as cur:

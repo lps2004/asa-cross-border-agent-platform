@@ -16,10 +16,20 @@ if (-not $Python) {
     }
 }
 
-Write-Host "[M11] prepare demo data (dev only): $Python scripts\seed_demo_workflow.py"
+Write-Host "[M11/M15] prepare demo data (dev only): restore canonical snapshot, seed workflow, then seed v3 in-transit demo snapshot"
+& $Python "scripts\seed_demo_in_transit.py" --restore
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "prepare_demo failed: seed_demo_in_transit.py --restore exit code $LASTEXITCODE"
+    exit $LASTEXITCODE
+}
 & $Python "scripts\seed_demo_workflow.py"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "prepare_demo failed: seed_demo_workflow.py exit code $LASTEXITCODE"
+    exit $LASTEXITCODE
+}
+& $Python "scripts\seed_demo_in_transit.py"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "prepare_demo failed: seed_demo_in_transit.py exit code $LASTEXITCODE"
     exit $LASTEXITCODE
 }
 
