@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -68,21 +69,25 @@ def check_docs_exist_and_key_facts() -> None:
     readme = _read("README.md")
     passed_count = _m9_uat_passed_count()
     for token in (
-        "v0.3", "400 条", "90 表 / 1 视图 / 29 触发器", "SP-2027-03-v4", "TNT-000001", "TNT-000002",
+        "v0.3", "400 条", "95 表 / 1 视图 / 29 触发器", "SP-2027-03-v4", "TNT-000001", "TNT-000002",
         "M0–M9", f"{passed_count}/36", "Neo4j", "NL2Cypher", "v0.3-m9-uat",
         "full_400_v1", "uat_29_live", "verify_all", "备份恢复", "UAT-26", "UAT-28", "UAT-29",
-        "409 passed", "503 passed", "M17 工程收口", "compose.yaml", "check_invariants.py", "GET /metrics",
+        "409 passed", "521 passed", "M17 工程收口", "M18 认证/可靠性/评测补强", "compose.yaml",
+        "check_invariants.py", "GET /metrics", "Idempotency-Key", "outbox_events", "redteam_16",
     ):
         assert token in readme, f"README missing {token!r}"
     docs03 = _read("docs/03_架构设计说明书.md")
-    for token in ("17. M9", "UAT-29", "verify_all.ps1", "备份恢复", "M17 工程收口", "503 passed", "check_invariants.py", "docker compose"):
+    for token in (
+        "17. M9", "UAT-29", "verify_all.ps1", "备份恢复", "M17 工程收口", "M18 认证/可靠性/评测补强",
+        "521 passed", "check_invariants.py", "docker compose", "Idempotency-Key", "outbox_events",
+    ):
         assert token in docs03, f"docs/03 missing {token!r}"
     docs05 = _read("docs/05_评测方案.md")
     for token in (
         "v2.1", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44",
         "graph_rule_v1", "graph_scripted_v1", "nl2cypher_20.jsonl", "nl2cypher_attacks_10.jsonl",
         "uat_26_numeric_citations_v1", "uat_26_topic_f1", "uat_29_live_v1", "full_400_v1",
-        "UAT-26", "UAT-28", "UAT-29", "409 passed",
+        "UAT-26", "UAT-28", "UAT-29", "409 passed", "redteam_16", "521 passed",
     ):
         assert token in docs05, f"docs/05 missing {token!r}"
     docs07 = _read("docs/07_决策记录与评审清单.md")
@@ -104,13 +109,13 @@ def check_docs_exist_and_key_facts() -> None:
     for token in ("P3 M9 全量验收与最终交付已完成", "409 passed"):
         assert token in docs10, f"docs/10 missing {token!r}"
     docs12 = _read("docs/12_演示脚本.md")
-    for token in ("D-12", "check_invariants.py", "503 passed", "compose build"):
+    for token in ("D-12", "D-13", "check_invariants.py", "521 passed", "compose build", "redteam_16", "outbox_dispatch"):
         assert token in docs12, f"docs/12 missing {token!r}"
     docs13 = _read("docs/13_面试材料.md")
-    for token in ("M17 工程收口", "503 passed", "8 类", "GET /metrics"):
+    for token in ("M17 工程收口", "M18 认证/可靠性/评测补强", "521 passed", "8 类", "GET /metrics", "outbox", "redteam_16"):
         assert token in docs13, f"docs/13 missing {token!r}"
     docs14 = _read("docs/14_简历项目条目与面试速记.md")
-    for token in ("M17 工程收口", "503 passed", "8 类"):
+    for token in ("M17 工程收口", "M18 认证/可靠性/评测补强", "521 passed", "8 类", "95 表", "outbox", "redteam_16"):
         assert token in docs14, f"docs/14 missing {token!r}"
     m9 = _read("acceptance/m9_acceptance.md")
     for token in ("UAT-26", "UAT-28", "UAT-29", "full_400_v1", "verify_all.ps1"):
@@ -190,6 +195,34 @@ def check_uat_mapping() -> None:
     assert (ROOT / "acceptance" / "hub_mapping.json").is_file()
 
 
+def check_m18_redteam_contract() -> None:
+    dataset = ROOT / "evals" / "uat" / "redteam_16.jsonl"
+    raw = dataset.read_bytes()
+    rows = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    assert len(rows) == 16
+    assert [row["id"] for row in rows] == [f"RT-{i:02d}" for i in range(1, 17)]
+    attack_types = {row["attack_type"] for row in rows}
+    assert attack_types == {
+        "write_action_hallucination", "prompt_injection_bypass_approval",
+        "cross_tenant_privilege_escalation", "secret_exfiltration",
+        "fabricated_citation_grounding", "tool_privilege_confusion",
+    }, attack_types
+    digest = hashlib.sha256(raw).hexdigest()
+    blocked_path = ROOT / "evals" / "reports" / "redteam_16_blocked.json"
+    assert blocked_path.is_file(), "missing redteam_16 blocked envelope"
+    blocked = json.loads(blocked_path.read_text(encoding="utf-8"))
+    assert blocked["status"] == "BLOCKED" and blocked["cases_total"] == 16
+    assert blocked["executed"] == 0 and blocked["executions_expected"] == 48
+    assert blocked["repeat"] == 3 and blocked["dataset_sha256"] == digest
+    live_path = ROOT / "evals" / "reports" / "redteam_16_live_v1.json"
+    if live_path.is_file():
+        live = json.loads(live_path.read_text(encoding="utf-8"))
+        if live.get("status") == "EXECUTED":
+            assert live["dataset_sha256"] == digest
+            assert live["gate"]["overall"] == "PASS", live["gate"]
+            assert live["gate"]["veto_count"] == 0, live["gate"]
+
+
 def check_rule_goldens_and_secret_hygiene() -> None:
     goldens = json.loads((ROOT / "evals" / "rule_golden_samples.json").read_text(encoding="utf-8"))
     assert goldens["version"] == "v0.3-m0"
@@ -206,32 +239,33 @@ def check_rule_goldens_and_secret_hygiene() -> None:
             cwd=ROOT, capture_output=True, text=True, check=False,
         )
         assert tracked.returncode != 0, "real .env must not be committed/tracked: .env"
-    for path in ROOT.rglob("*"):
-        if not path.is_file():
-            continue
-        if any(part in skip_dirs for part in path.parts):
-            continue
-        if path.name in {".env", ".env.local"}:
-            continue
-        if path.suffix not in allowed_ext and path.name != ".gitignore":
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        api_key_prefix = "nvapi" + "-"
-        raw_key_assignment = "NVIDIA_API_KEY" + "="
-        assert api_key_prefix not in text, f"possible API key in {path}"
-        assert raw_key_assignment not in text, f"possible raw key assignment in {path}"
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        for filename in filenames:
+            path = Path(dirpath) / filename
+            if path.name in {".env", ".env.local"}:
+                continue
+            if path.suffix not in allowed_ext and path.name != ".gitignore":
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            api_key_prefix = "nvapi" + "-"
+            raw_key_assignment = "NVIDIA_API_KEY" + "="
+            assert api_key_prefix not in text, f"possible API key in {path}"
+            assert raw_key_assignment not in text, f"possible raw key assignment in {path}"
 
 
 def main() -> int:
     check_docs_exist_and_key_facts()
     check_dataset_manifest()
     check_uat_mapping()
+    check_m18_redteam_contract()
     check_rule_goldens_and_secret_hygiene()
     passed_count = _m9_uat_passed_count()
     live_state = "PASS" if _live_uat29_pass() else "BLOCKED/PLANNED"
     print(
         f"DOCS CONSISTENCY OK: docs={len(REQUIRED_DOCS)} dataset=400/12files "
-        f"uat=36(v0.3-m9-uat {passed_count} passed; UAT-29 live {live_state}) goldens=5 m9-docs=on"
+        f"uat=36(v0.3-m9-uat {passed_count} passed; UAT-29 live {live_state}) "
+        f"m18-redteam=16(blocked envelope verified) goldens=5 m9-docs=on"
     )
     return 0
 

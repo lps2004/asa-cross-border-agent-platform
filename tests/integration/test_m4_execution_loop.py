@@ -115,6 +115,11 @@ def test_supply_replenishment_partial_approval_end_to_end(m4_env):
     assert approved["task_status"] == "READY" and approved["run_status"] == "IN_PROGRESS"
     assert approved["consumer_generation"] == 3
     assert approved["apply_expires_at"] == "2026-12-28T12:15:00"
+    gate_events = _q(
+        m4_env["control_db"],
+        "SELECT event_type, aggregate_id, status FROM outbox_events WHERE event_type='gate.decided'",
+    )
+    assert any(e[1] == stage["gate_id"] and e[2] == "PENDING" for e in gate_events)
 
     out = svc.execution.apply_change(
         stage["change_id"], actor_role="X01", consumer_generation=3, now=NOW + timedelta(minutes=1),
@@ -139,6 +144,11 @@ def test_supply_replenishment_partial_approval_end_to_end(m4_env):
         stage["change_id"], actor_role="X01", consumer_generation=3, now=NOW + timedelta(minutes=2),
     )
     assert replay["state"] == "SUCCEEDED" and replay["reused"] is True
+    exec_events = _q(
+        m4_env["control_db"],
+        "SELECT event_type, aggregate_id, status FROM outbox_events WHERE event_type='execution.succeeded'",
+    )
+    assert exec_events == [("execution.succeeded", stage["change_id"], "PENDING")]
     po_rows = _q(m4_env["supply_db"], "SELECT po_no FROM purchase_orders WHERE idempotency_key=%s", (stage["change_id"],))
     assert sorted(r[0] for r in po_rows) == sorted(po["po_no"] for po in receipt["purchase_orders"])
 

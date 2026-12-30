@@ -152,7 +152,7 @@ class ExecutionService(ExecutionLifecycleMixin):
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT e.*, c.run_id, c.session_id, c.action, c.amount_cents, c.payload_hash, "
+                    "SELECT e.*, c.run_id, c.session_id, c.user_id, c.action, c.amount_cents, c.payload_hash, "
                     " t.task_id FROM executions e JOIN changes c ON c.change_id=e.change_id "
                     " JOIN tasks t ON t.change_id=c.change_id WHERE e.change_id=%s FOR UPDATE",
                     (change_id,),
@@ -198,6 +198,18 @@ class ExecutionService(ExecutionLifecycleMixin):
                     cur, at=now, actor="execution_service", actor_role="X01",
                     action="execution.succeed", target=change_id, run_id=row["run_id"],
                     change_id=change_id, result="SUCCEEDED", detail=summary,
+                )
+                from app.infrastructure.outbox import enqueue_event, resolve_outbox_scope
+
+                outbox_tenant, outbox_env = resolve_outbox_scope(self.control_database, row["user_id"])
+                enqueue_event(
+                    cur, tenant_id=outbox_tenant, env_id=outbox_env, event_type="execution.succeeded",
+                    aggregate_type="execution", aggregate_id=change_id,
+                    payload={
+                        "change_id": change_id, "execution_id": row["execution_id"],
+                        "run_id": row["run_id"], "action": row["action"], **summary,
+                    },
+                    now=now,
                 )
                 cur.execute(
                     "SELECT e.*, c.run_id, c.session_id, c.action, c.amount_cents, c.payload_hash, "
@@ -283,7 +295,7 @@ class ExecutionService(ExecutionLifecycleMixin):
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT e.*, c.run_id, c.session_id, c.action, c.amount_cents, c.payload_hash, "
+                    "SELECT e.*, c.run_id, c.session_id, c.user_id, c.action, c.amount_cents, c.payload_hash, "
                     " t.task_id FROM executions e JOIN changes c ON c.change_id=e.change_id "
                     " JOIN tasks t ON t.change_id=c.change_id WHERE e.change_id IS NOT NULL "
                     " AND e.change_id=%s FOR UPDATE",
@@ -323,6 +335,19 @@ class ExecutionService(ExecutionLifecycleMixin):
                     action="execution.fail", target=change_id, run_id=row["run_id"],
                     change_id=change_id, result="FAILED", error_code=error_code,
                     detail={"message": message[:200]},
+                )
+                from app.infrastructure.outbox import enqueue_event, resolve_outbox_scope
+
+                outbox_tenant, outbox_env = resolve_outbox_scope(self.control_database, row["user_id"])
+                enqueue_event(
+                    cur, tenant_id=outbox_tenant, env_id=outbox_env, event_type="execution.failed",
+                    aggregate_type="execution", aggregate_id=change_id,
+                    payload={
+                        "change_id": change_id, "execution_id": row["execution_id"],
+                        "run_id": row["run_id"], "action": row["action"],
+                        "error_code": error_code, "message": message[:200],
+                    },
+                    now=now,
                 )
             conn.commit()
         except Exception:

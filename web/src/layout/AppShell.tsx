@@ -6,7 +6,7 @@ import {
   MessageOutlined, SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { checkReady, clearIdentity, fmtTime, identityScope, loadIdentity } from "../api/client";
+import { checkReady, fmtTime, identityScope, loadIdentity, logoutSession } from "../api/client";
 
 const { Header, Sider, Content } = Layout;
 
@@ -97,7 +97,7 @@ export default function AppShell() {
               icon={<LogoutOutlined />}
               onClick={() => {
                 queryClient.clear();
-                clearIdentity();
+                void logoutSession();
                 navigate("/login", { replace: true });
               }}
             >

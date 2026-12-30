@@ -45,6 +45,8 @@ TRADE_TEST_TABLES = (
 )
 
 CONTROL_DELETE_ORDER = (
+    "outbox_events",
+    "idempotency_records",
     "executions",
     "attempts",
     "tasks",

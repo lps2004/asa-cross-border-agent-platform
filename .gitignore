@@ -52,5 +52,9 @@ evals/reports/*
 !evals/reports/uat_29_live_v1.json
 !evals/reports/uat_29_live_blocked.md
 !evals/reports/uat_29_live_blocked.json
+!evals/reports/redteam_16_blocked.md
+!evals/reports/redteam_16_blocked.json
+!evals/reports/redteam_16_live_v1.md
+!evals/reports/redteam_16_live_v1.json
 !evals/reports/full_400_v1.md
 !evals/reports/full_400_v1.json

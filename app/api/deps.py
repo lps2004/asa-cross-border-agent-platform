@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import Request
 
 from app.domain.errors import AppError, ErrorCode
+from app.identity.auth import AuthService, auth_mode
 from app.identity.models import Principal
 from app.identity.service import IdentityService
 from app.infrastructure.db import business_connect
@@ -95,30 +96,44 @@ def _warehouse_guard(principal: Principal, warehouse_id: Any) -> None:
 
 
 async def require_auth(request: Request) -> AuthContext:
-    tenant_id = (request.headers.get("X-Tenant-Id") or "").strip()
-    env_id = (request.headers.get("X-Environment-Id") or "").strip()
-    user_id = (request.headers.get("X-User-Id") or "").strip()
-    if not tenant_id or not env_id or not user_id:
-        raise AppError(ErrorCode.UNAUTHORIZED, "missing development identity headers")
     rt = runtime_from(request)
-    identity = IdentityService(database=rt.database)
-    principal = identity.load_principal(tenant_id, user_id)
-    if principal is None:
-        raise AppError(ErrorCode.UNAUTHORIZED, "unknown or inactive principal")
+    if auth_mode() == "jwt":
+        authorization = (request.headers.get("Authorization") or "").strip()
+        if not authorization.lower().startswith("bearer "):
+            raise AppError(ErrorCode.UNAUTHORIZED, "missing bearer access token")
+        token = authorization.split(" ", 1)[1].strip()
+        try:
+            principal, env_id = AuthService(database=rt.database).authenticate_access_token(token)
+        except AppError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise AppError(ErrorCode.UNAUTHORIZED, "invalid access token") from exc
+        tenant_id = principal.tenant_id
+        user_id = principal.user_id
+    else:
+        tenant_id = (request.headers.get("X-Tenant-Id") or "").strip()
+        env_id = (request.headers.get("X-Environment-Id") or "").strip()
+        user_id = (request.headers.get("X-User-Id") or "").strip()
+        if not tenant_id or not env_id or not user_id:
+            raise AppError(ErrorCode.UNAUTHORIZED, "missing development identity headers")
+        identity = IdentityService(database=rt.database)
+        principal = identity.load_principal(tenant_id, user_id)
+        if principal is None:
+            raise AppError(ErrorCode.UNAUTHORIZED, "unknown or inactive principal")
 
-    conn = business_connect("intel", rt.database, autocommit=True, dict_cursor=True)
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT tenant_id FROM environments WHERE env_id=%s", (env_id,))
-            row = cur.fetchone()
-    finally:
-        conn.close()
-    if row is None:
-        raise AppError(ErrorCode.FORBIDDEN, "environment not found")
-    if row["tenant_id"] != tenant_id:
-        raise AppError(ErrorCode.FORBIDDEN, "environment does not belong to tenant")
+        conn = business_connect("intel", rt.database, autocommit=True, dict_cursor=True)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT tenant_id FROM environments WHERE env_id=%s", (env_id,))
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            raise AppError(ErrorCode.FORBIDDEN, "environment not found")
+        if row["tenant_id"] != tenant_id:
+            raise AppError(ErrorCode.FORBIDDEN, "environment does not belong to tenant")
 
-    # Identity must only come from headers; reject forged query/body fields.
+    # Identity must only come from headers/bearer; reject forged query/body fields.
     for key in request.query_params.keys():
         if key in {"tenant_id", "user_id", "env_id"}:
             value = request.query_params.get(key)

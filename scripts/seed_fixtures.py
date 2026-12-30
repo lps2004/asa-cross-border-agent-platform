@@ -10,6 +10,7 @@ Idempotent via deterministic IDs + ON DUPLICATE KEY UPDATE. Synthetic data only.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -19,6 +20,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 ROOT = SCRIPTS_DIR.parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 import _env  # noqa: E402
 
 FIXED_AT = "2026-12-28 00:00:00.000"
@@ -124,6 +127,26 @@ def seed_target(env_name: str, topology: dict[str, dict[str, str]]) -> tuple[int
                 "customer_id=VALUES(customer_id), granted_at=VALUES(granted_at)",
                 grants,
             )
+            # M18 demo credentials (username = lowercase user_id, default password asa-demo-pass).
+            from app.identity.auth import DEMO_CREDENTIAL_USERS, DEMO_PASSWORD, hash_password
+
+            _env.load_env()
+            demo_password = os.environ.get("ASA_DEMO_PASSWORD") or DEMO_PASSWORD
+            cur.execute("SELECT username FROM auth_credentials")
+            existing_usernames = {row[0] for row in cur.fetchall()}
+            user_tenants = {item[0]: item[1] for item in USER_GRANTS}
+            for demo_user in DEMO_CREDENTIAL_USERS:
+                username = demo_user.lower()
+                if username in existing_usernames:
+                    continue
+                cur.execute(
+                    "INSERT INTO auth_credentials (credential_id, tenant_id, user_id, username, "
+                    " password_hash, status, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,'ACTIVE',%s,%s)",
+                    (
+                        f"CRED-{demo_user}", user_tenants[demo_user], demo_user, username,
+                        hash_password(demo_password), FIXED_AT, FIXED_AT,
+                    ),
+                )
 
             cur.execute(f"SELECT COUNT(*) FROM `{intel_db}`.tenants WHERE tenant_id IN ('TNT-000001','TNT-000002')")
             tenant_count = cur.fetchone()[0]

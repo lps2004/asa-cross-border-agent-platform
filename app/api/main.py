@@ -16,11 +16,13 @@ from fastapi.responses import JSONResponse
 from app.api.deps import resolve_control_database
 from app.api.errors import envelope, install_error_handlers, trace_id_for
 from app.api.routes import (
-    analyses, decisions, evaluations, execution, governance, observability, replenishment, workbench,
+    analyses, auth, decisions, evaluations, execution, governance, observability, replenishment, workbench,
 )
 from app.api.schemas import HealthResponse, ReadyResponse
 from app.api.worker import AnalysisWorker
+from app.identity.auth import validate_auth_settings
 from app.infrastructure.db import business_connect
+from app.infrastructure.idempotency import IdempotencyMiddleware
 from app.infrastructure.metrics import record_http_request
 
 logger = logging.getLogger("asa.api")
@@ -71,11 +73,14 @@ def create_app(
         redoc_url=None,
         lifespan=lifespan,
     )
+    validate_auth_settings()
     app.state.database = _select_database(database)
     app.state.control_database = control_database or resolve_control_database(database)
     app.state.analysis_worker = analysis_worker or AnalysisWorker(
         database=app.state.database, control_database=app.state.control_database,
     )
+    # Trace middleware is declared after this, so it wraps idempotency (outermost).
+    app.add_middleware(IdempotencyMiddleware)
 
     @app.middleware("http")
     async def _trace_middleware(request: Request, call_next):  # noqa: ANN001
@@ -148,6 +153,7 @@ def create_app(
                 status_code=503, trace_id=trace,
             )
 
+    app.include_router(auth.router)
     app.include_router(workbench.router)
     app.include_router(analyses.router)
     app.include_router(decisions.router)

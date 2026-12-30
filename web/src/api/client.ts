@@ -6,6 +6,43 @@ import type {
 
 const STORAGE_KEY = "asa.workbench.identity";
 
+// M18: JWT access token lives in memory only; refresh token stays in an HttpOnly cookie.
+let accessToken: string | null = null;
+let authMode: "dev" | "jwt" | null = null;
+let refreshPromise: Promise<boolean> | null = null;
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function getAuthMode(): "dev" | "jwt" | null {
+  return authMode;
+}
+
+export interface PrincipalPayload {
+  tenant_id: string;
+  env_id: string;
+  user_id: string;
+  display_name: string;
+  roles: string[];
+  warehouse_id?: string | null;
+}
+
+export function identityFromPrincipal(principal: PrincipalPayload): Identity {
+  return {
+    tenant_id: principal.tenant_id,
+    env_id: principal.env_id,
+    user_id: principal.user_id,
+    label: principal.display_name || principal.user_id,
+    roles: principal.roles || [],
+    warehouse_id: principal.warehouse_id || undefined,
+  };
+}
+
 export const FIXTURE_IDENTITIES: Identity[] = [
   { tenant_id: "TNT-000001", env_id: "ENV-000001", user_id: "U-2001", label: "操作员一（采购 · WH-US-01）", roles: ["BUYER"], warehouse_id: "WH-US-01" },
   { tenant_id: "TNT-000001", env_id: "ENV-000001", user_id: "A-01", label: "审批人一（MANAGER）", roles: ["MANAGER"] },
@@ -50,6 +87,9 @@ export function clearIdentity(): void {
 }
 
 export function authHeaders(identity: Identity): Record<string, string> {
+  if (accessToken) {
+    return { Authorization: `Bearer ${accessToken}` };
+  }
   return {
     "X-Tenant-Id": identity.tenant_id,
     "X-Environment-Id": identity.env_id,
@@ -63,19 +103,119 @@ export function identityScope(identity: Pick<Identity, "tenant_id" | "env_id" | 
 
 function requireIdentity(): Identity {
   const identity = loadIdentity();
-  if (!identity) throw new ApiError(401, "UNAUTHORIZED", "请先选择开发身份登录");
+  if (!identity) throw new ApiError(401, "UNAUTHORIZED", "请先登录工作台");
   return identity;
+}
+
+function newIdempotencyKey(): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  return `idem-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+/** Single-flight refresh: concurrent 401s share one /auth/refresh call. */
+export async function refreshAccess(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise;
+  const attempt = (async () => {
+    try {
+      const response = await fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" });
+      if (!response.ok) return false;
+      const data = (await response.json()) as { access_token?: string; principal?: PrincipalPayload };
+      if (!data.access_token || !data.principal) return false;
+      accessToken = data.access_token;
+      saveIdentity(identityFromPrincipal(data.principal));
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  refreshPromise = attempt;
+  try {
+    return await attempt;
+  } finally {
+    if (refreshPromise === attempt) refreshPromise = null;
+  }
+}
+
+export async function getAuthConfig(): Promise<{ mode: "dev" | "jwt"; password_login: boolean }> {
+  const response = await fetch("/api/v1/auth/config");
+  if (!response.ok) throw new ApiError(response.status, `HTTP_${response.status}`, "无法读取认证配置");
+  const data = (await response.json()) as { mode: "dev" | "jwt"; password_login?: boolean };
+  authMode = data.mode;
+  return { mode: data.mode, password_login: Boolean(data.password_login) };
+}
+
+export async function loginWithPassword(username: string, password: string, envId?: string): Promise<Identity> {
+  const body: Record<string, string> = { username, password };
+  if (envId && envId.trim()) body.env_id = envId.trim();
+  const response = await fetch("/api/v1/auth/login", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let env: ErrorEnvelope = { error_code: `HTTP_${response.status}`, message: response.statusText };
+    try {
+      const data = await response.json();
+      env = {
+        error_code: String(data.error_code ?? env.error_code),
+        message: String(data.message ?? env.message),
+        trace_id: data.trace_id ? String(data.trace_id) : undefined,
+      };
+    } catch {
+      // keep fallback
+    }
+    throw new ApiError(response.status, env.error_code, env.message, env.trace_id);
+  }
+  const data = (await response.json()) as { access_token: string; principal: PrincipalPayload };
+  accessToken = data.access_token;
+  authMode = "jwt";
+  const identity = identityFromPrincipal(data.principal);
+  saveIdentity(identity);
+  return identity;
+}
+
+export async function logoutSession(): Promise<void> {
+  try {
+    await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" });
+  } catch {
+    // logout is best-effort; local state is always cleared
+  } finally {
+    accessToken = null;
+    clearIdentity();
+  }
+}
+
+async function doFetch(path: string, init: RequestInit, headers: Record<string, string>): Promise<Response> {
+  try {
+    return await fetch(path, { ...init, headers });
+  } catch (err) {
+    throw new ApiError(0, "NETWORK_ERROR", `无法连接后端：${(err as Error).message}`);
+  }
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}, identity?: Identity): Promise<T> {
   const who = identity ?? requireIdentity();
+  const method = (init.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = { ...authHeaders(who), ...(init.headers as Record<string, string> | undefined) };
   if (init.body !== undefined && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-  let response: Response;
-  try {
-    response = await fetch(path, { ...init, headers });
-  } catch (err) {
-    throw new ApiError(0, "NETWORK_ERROR", `无法连接后端：${(err as Error).message}`);
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !path.startsWith("/api/v1/auth/") && !headers["Idempotency-Key"]) {
+    headers["Idempotency-Key"] = newIdempotencyKey();
+  }
+  let response: Response = await doFetch(path, init, headers);
+  if (response.status === 401 && !path.startsWith("/api/v1/auth/")) {
+    const refreshed = await refreshAccess();
+    if (refreshed) {
+      const nextIdentity = loadIdentity() ?? who;
+      const retryHeaders: Record<string, string> = {
+        ...authHeaders(nextIdentity),
+        ...(init.headers as Record<string, string> | undefined),
+      };
+      if (init.body !== undefined && !retryHeaders["Content-Type"]) retryHeaders["Content-Type"] = "application/json";
+      if (headers["Idempotency-Key"]) retryHeaders["Idempotency-Key"] = headers["Idempotency-Key"];
+      response = await doFetch(path, init, retryHeaders);
+    }
   }
   if (!response.ok) {
     let env: ErrorEnvelope = { error_code: `HTTP_${response.status}`, message: response.statusText };
@@ -192,6 +332,8 @@ const ERROR_HINTS: Record<string, string> = {
   CONSUMER_FENCED: "执行代际已被更新，请刷新页面后重试",
   SNAPSHOT_CHANGED: "快照已变化，该变更不能按旧快照执行，请重新发起分析",
   IDEMPOTENCY_CONFLICT: "幂等记录冲突：同一变更不能重复写入，请到回执页查看结果",
+  IDEMPOTENCY_IN_PROGRESS: "相同请求正在处理中，请稍候重试，避免重复提交",
+  BUDGET_EXHAUSTED: "请求过于频繁或登录失败次数过多，请稍后再试",
   TOOL_TIMEOUT: "执行请求超时，结果可能为待确认；请先轮询回执，不要重复提交",
   TOOL_EXECUTION_FAILED: "执行服务暂时失败，请查看回执或稍后重试",
   CONNECTOR_UNAVAILABLE: "沙箱服务暂时不可用，请稍后重试或联系管理员",
@@ -226,14 +368,25 @@ export async function consumeSse(
   identity: Identity,
   options: { lastEventId?: number | null; signal: AbortSignal; onFrame: (frame: SseFrame) => void; onOpen?: () => void },
 ): Promise<void> {
-  const headers: Record<string, string> = {
-    ...authHeaders(identity),
-    Accept: "text/event-stream",
+  const buildHeaders = (who: Identity) => {
+    const next: Record<string, string> = {
+      ...authHeaders(who),
+      Accept: "text/event-stream",
+    };
+    if (options.lastEventId !== undefined && options.lastEventId !== null) {
+      next["Last-Event-ID"] = String(options.lastEventId);
+    }
+    return next;
   };
-  if (options.lastEventId !== undefined && options.lastEventId !== null) {
-    headers["Last-Event-ID"] = String(options.lastEventId);
+  let headers = buildHeaders(identity);
+  let response = await fetch(url, { headers, signal: options.signal });
+  if (response.status === 401) {
+    const refreshed = await refreshAccess();
+    if (refreshed) {
+      headers = buildHeaders(loadIdentity() ?? identity);
+      response = await fetch(url, { headers, signal: options.signal });
+    }
   }
-  const response = await fetch(url, { headers, signal: options.signal });
   if (!response.ok) {
     let message = response.statusText;
     let code = `HTTP_${response.status}`;

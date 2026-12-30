@@ -69,6 +69,11 @@ services:
       ASA_LLM_API_KEY: ${ASA_LLM_API_KEY:-}
       ASA_LLM_RETRY_BACKOFF_S: ${ASA_LLM_RETRY_BACKOFF_S:-0.5}
       ASA_METRICS_TOKEN: ${ASA_METRICS_TOKEN:-}
+      ASA_AUTH_MODE: ${ASA_AUTH_MODE:-dev}
+      ASA_JWT_SECRET: ${ASA_JWT_SECRET:-}
+      ASA_DEMO_PASSWORD: ${ASA_DEMO_PASSWORD:-asa-demo-pass}
+      ASA_OUTBOX_WEBHOOK_URL: ${ASA_OUTBOX_WEBHOOK_URL:-}
+      ASA_OUTBOX_WEBHOOK_SECRET: ${ASA_OUTBOX_WEBHOOK_SECRET:-asa-outbox-dev-secret}
       ASA_CHECKPOINT_DB_PATH: /app/data/checkpoints.sqlite3
     command: ["python", "scripts/compose_bootstrap.py"]
     restart: "no"

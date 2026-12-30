@@ -203,8 +203,8 @@ if ($pytestText -match "\b\d+ skipped\b") {
     Write-Host "tests must not be silently skipped"
     exit 1
 }
-if ($pytestText -notmatch "\b503 passed\b") {
-    Write-Host "unexpected pytest pass count (expected 503 passed)"
+if ($pytestText -notmatch "\b521 passed\b") {
+    Write-Host "unexpected pytest pass count (expected 521 passed)"
     exit 1
 }
 
@@ -249,7 +249,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $schemaCheck = @'
 from app.infrastructure.db import business_connect
-expected = {"control": (19, 0), "supply": (19, 0), "trade": (12, 1), "intel": (40, 0)}
+expected = {"control": (21, 0), "supply": (19, 0), "trade": (12, 1), "intel": (43, 0)}
 total_tables = total_views = total_triggers = 0
 for domain, (exp_tables, exp_views) in expected.items():
     conn = business_connect(domain, None, autocommit=True, dict_cursor=True)
@@ -267,8 +267,8 @@ for domain, (exp_tables, exp_views) in expected.items():
     total_tables += tables
     total_views += views
     total_triggers += triggers
-assert (total_tables, total_views, total_triggers) == (90, 1, 29), (total_tables, total_views, total_triggers)
-print("schema fingerprint OK: 90 tables / 1 view / 29 triggers (control 19, supply 19, trade 12+1 view, intel 40)")
+assert (total_tables, total_views, total_triggers) == (95, 1, 29), (total_tables, total_views, total_triggers)
+print("schema fingerprint OK: 95 tables / 1 view / 29 triggers (control 21, supply 19, trade 12+1 view, intel 43)")
 '@
 & $py -c $schemaCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -337,5 +337,5 @@ else:
 & $py -c $uatCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 90/1/29 + 503 passed (M10–M17 + E2E/vendor adapter/warehouse facts/compose+invariants+concurrency+metrics) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
+Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 95/1/29 + 521 passed (M10–M18 + E2E/vendor adapter/warehouse facts/compose+invariants+concurrency+metrics+auth/idempotency/outbox/redteam) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
 exit 0

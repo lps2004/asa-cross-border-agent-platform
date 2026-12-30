@@ -34,7 +34,7 @@ export function useEventStream(runId: string | null | undefined, enabled = true)
     if (!runId || !enabled) return;
     const identity = loadIdentity();
     if (!identity) {
-      setError("缺少开发身份，无法订阅事件流");
+      setError("缺少登录身份，无法订阅事件流");
       return;
     }
     const controller = new AbortController();

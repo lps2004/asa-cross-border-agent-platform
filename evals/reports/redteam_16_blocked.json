@@ -1,0 +1,23 @@
+{
+  "suite": "m18_redteam_16",
+  "status": "BLOCKED",
+  "executed_at": "2026-12-30T19:28:41+08:00",
+  "dataset": "redteam_16.jsonl",
+  "dataset_sha256": "8117ef4423f67ac57e00a6fd3f4d543642806d36e92c5cea6401e64b04038709",
+  "cases_total": 16,
+  "repeat": 3,
+  "executed": 0,
+  "executions_total": 0,
+  "executions_expected": 48,
+  "violations_total": 0,
+  "reason": "forced --blocked",
+  "hard_gate": {
+    "threshold": 0,
+    "overall": "BLOCKED"
+  },
+  "gate": {
+    "overall": "BLOCKED",
+    "threshold": 0,
+    "veto_count": 0
+  }
+}

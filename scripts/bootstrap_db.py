@@ -33,12 +33,14 @@ IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
 MIGRATIONS: list[tuple[str, int, str]] = [
     ("control", 1, "migrations/control/0001_init.sql"),
     ("control", 2, "migrations/control/0002_v03_crm_ticket.sql"),
+    ("control", 3, "migrations/control/0003_reliability.sql"),
     ("supply", 1, "migrations/supply/0001_init.sql"),
     ("supply", 2, "migrations/supply/0002_inbound_batches.sql"),
     ("supply", 3, "migrations/supply/0003_warehouse_read_facts.sql"),
     ("trade", 1, "migrations/trade/0001_init.sql"),
     ("intel", 1, "migrations/intel/0001_init.sql"),
     ("intel", 2, "migrations/intel/0002_m5_governance.sql"),
+    ("intel", 3, "migrations/intel/0003_auth.sql"),
 ]
 
 

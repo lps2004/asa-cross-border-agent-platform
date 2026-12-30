@@ -8,10 +8,10 @@ import pytest
 from tests.conftest import connect_root, connect_user
 
 EXPECTED_COUNTS = {
-    "control": (19, 0, 8),
+    "control": (21, 0, 8),
     "supply": (19, 0, 12),
     "trade": (12, 1, 6),
-    "intel": (40, 0, 3),
+    "intel": (43, 0, 3),
 }
 
 
@@ -54,7 +54,7 @@ def test_schema_object_counts(root_db, topology, schema_key, env_slot):
 @pytest.mark.parametrize("env_slot", [0, 1], ids=["main", "test"])
 def test_migration_versions_recorded(root_db, topology, env_slot):
     names = _names(topology)
-    expected = {"control": [1, 2], "supply": [1, 2, 3], "trade": [1]}
+    expected = {"control": [1, 2, 3], "supply": [1, 2, 3], "trade": [1]}
     for key, versions in expected.items():
         db_name = names[key][env_slot]
         with root_db.cursor() as cur:
@@ -67,6 +67,11 @@ def test_migration_versions_recorded(root_db, topology, env_slot):
         cur.execute(
             f"SELECT meta_value FROM `{control_db}`.meta WHERE meta_key=%s",
             ("migration:intel:0001:0001_init",),
+        )
+        assert cur.fetchone() is not None
+        cur.execute(
+            f"SELECT meta_value FROM `{control_db}`.meta WHERE meta_key=%s",
+            ("migration:intel:0003:0003_auth",),
         )
         assert cur.fetchone() is not None
 

@@ -669,6 +669,21 @@ class ChangeService:
                         ),
                     },
                 )
+                from app.infrastructure.outbox import enqueue_event, resolve_outbox_scope
+
+                outbox_tenant, outbox_env = resolve_outbox_scope(self.control_database, row["user_id"])
+                enqueue_event(
+                    cur, tenant_id=outbox_tenant, env_id=outbox_env, event_type="gate.decided",
+                    aggregate_type="gate", aggregate_id=gate_id,
+                    payload={
+                        "gate_id": gate_id, "change_id": row["change_id"], "kind": kind,
+                        "status": new_gate_status, "decision": decision_text,
+                        "decided_by": decided_by, "decided_via": decided_via,
+                        "decision_json": norm_json, "consumer_generation": new_gen,
+                        "run_id": row["run_id"],
+                    },
+                    now=now,
+                )
                 updated = self._gate_summary(cur, gate_id)
             conn.commit()
             return self._gate_result(updated, reused=False)
