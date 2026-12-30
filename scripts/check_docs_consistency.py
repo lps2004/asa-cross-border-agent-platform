@@ -72,14 +72,14 @@ def check_docs_exist_and_key_facts() -> None:
         "v0.3", "400 条", "95 表 / 1 视图 / 29 触发器", "SP-2027-03-v4", "TNT-000001", "TNT-000002",
         "M0–M9", f"{passed_count}/36", "Neo4j", "NL2Cypher", "v0.3-m9-uat",
         "full_400_v1", "uat_29_live", "verify_all", "备份恢复", "UAT-26", "UAT-28", "UAT-29",
-        "409 passed", "521 passed", "M17 工程收口", "M18 认证/可靠性/评测补强", "compose.yaml",
+        "409 passed", "523 passed", "M17 工程收口", "M18 认证/可靠性/评测补强", "compose.yaml",
         "check_invariants.py", "GET /metrics", "Idempotency-Key", "outbox_events", "redteam_16",
     ):
         assert token in readme, f"README missing {token!r}"
     docs03 = _read("docs/03_架构设计说明书.md")
     for token in (
         "17. M9", "UAT-29", "verify_all.ps1", "备份恢复", "M17 工程收口", "M18 认证/可靠性/评测补强",
-        "521 passed", "check_invariants.py", "docker compose", "Idempotency-Key", "outbox_events",
+        "523 passed", "check_invariants.py", "docker compose", "Idempotency-Key", "outbox_events",
     ):
         assert token in docs03, f"docs/03 missing {token!r}"
     docs05 = _read("docs/05_评测方案.md")
@@ -87,7 +87,7 @@ def check_docs_exist_and_key_facts() -> None:
         "v2.1", "manifest.json", "synthetic 300 + adversarial 100", "100 = 合成 56 + 对抗 44",
         "graph_rule_v1", "graph_scripted_v1", "nl2cypher_20.jsonl", "nl2cypher_attacks_10.jsonl",
         "uat_26_numeric_citations_v1", "uat_26_topic_f1", "uat_29_live_v1", "full_400_v1",
-        "UAT-26", "UAT-28", "UAT-29", "409 passed", "redteam_16", "521 passed",
+        "UAT-26", "UAT-28", "UAT-29", "409 passed", "redteam_16", "523 passed",
     ):
         assert token in docs05, f"docs/05 missing {token!r}"
     docs07 = _read("docs/07_决策记录与评审清单.md")
@@ -109,13 +109,13 @@ def check_docs_exist_and_key_facts() -> None:
     for token in ("P3 M9 全量验收与最终交付已完成", "409 passed"):
         assert token in docs10, f"docs/10 missing {token!r}"
     docs12 = _read("docs/12_演示脚本.md")
-    for token in ("D-12", "D-13", "check_invariants.py", "521 passed", "compose build", "redteam_16", "outbox_dispatch"):
+    for token in ("D-12", "D-13", "check_invariants.py", "523 passed", "compose build", "redteam_16", "outbox_dispatch"):
         assert token in docs12, f"docs/12 missing {token!r}"
     docs13 = _read("docs/13_面试材料.md")
-    for token in ("M17 工程收口", "M18 认证/可靠性/评测补强", "521 passed", "8 类", "GET /metrics", "outbox", "redteam_16"):
+    for token in ("M17 工程收口", "M18 认证/可靠性/评测补强", "523 passed", "8 类", "GET /metrics", "outbox", "redteam_16"):
         assert token in docs13, f"docs/13 missing {token!r}"
     docs14 = _read("docs/14_简历项目条目与面试速记.md")
-    for token in ("M17 工程收口", "M18 认证/可靠性/评测补强", "521 passed", "8 类", "95 表", "outbox", "redteam_16"):
+    for token in ("M17 工程收口", "M18 认证/可靠性/评测补强", "523 passed", "8 类", "95 表", "outbox", "redteam_16"):
         assert token in docs14, f"docs/14 missing {token!r}"
     m9 = _read("acceptance/m9_acceptance.md")
     for token in ("UAT-26", "UAT-28", "UAT-29", "full_400_v1", "verify_all.ps1"):

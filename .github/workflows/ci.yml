@@ -35,7 +35,7 @@ jobs:
           python -c "import json; d=json.load(open('/tmp/m18_redteam_blocked.json', encoding='utf-8')); assert d['status']=='BLOCKED' and d['cases_total']==16 and d['executed']==0, d"
 
   backend:
-    name: Backend tests (521) + Playwright E2E
+    name: Backend tests (523) + Playwright E2E
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -102,8 +102,8 @@ jobs:
             echo "tests must not be silently skipped"
             exit 1
           fi
-          if ! grep -Eq '521 passed' pytest.log; then
-            echo "unexpected pytest pass count (expected 521 passed)"
+          if ! grep -Eq '523 passed' pytest.log; then
+            echo "unexpected pytest pass count (expected 523 passed)"
             exit 1
           fi
       - name: Vendor adapter live HTTP smoke

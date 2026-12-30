@@ -203,8 +203,8 @@ if ($pytestText -match "\b\d+ skipped\b") {
     Write-Host "tests must not be silently skipped"
     exit 1
 }
-if ($pytestText -notmatch "\b521 passed\b") {
-    Write-Host "unexpected pytest pass count (expected 521 passed)"
+if ($pytestText -notmatch "\b523 passed\b") {
+    Write-Host "unexpected pytest pass count (expected 523 passed)"
     exit 1
 }
 
@@ -337,5 +337,5 @@ else:
 & $py -c $uatCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 95/1/29 + 521 passed (M10–M18 + E2E/vendor adapter/warehouse facts/compose+invariants+concurrency+metrics+auth/idempotency/outbox/redteam) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
+Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 95/1/29 + 523 passed (M10–M18 + E2E/vendor adapter/warehouse facts/compose+invariants+concurrency+metrics+auth/idempotency/outbox/redteam) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
 exit 0
