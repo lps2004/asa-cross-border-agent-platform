@@ -189,6 +189,21 @@ def _base_tables(cur, db: str) -> list[str]:
     return [r[0] for r in cur.fetchall()]
 
 
+def _normalize_trigger_statement(statement: str) -> str:
+    """Normalize semantically irrelevant trailing statement terminators.
+
+    MySQL may report a single-statement trigger body with or without its final
+    `;` depending on whether it was created directly from a multi-statement
+    migration file or restored from mysqldump. The terminator does not change
+    trigger behavior, so compare bodies with trailing whitespace/semicolons
+    stripped; everything else (name/event/timing/body text) stays exact.
+    """
+    text = statement.strip()
+    while text.endswith(";"):
+        text = text[:-1].rstrip()
+    return text
+
+
 def collect_db_fingerprint(databases: Iterable[str] = DEFAULT_TEST_DATABASES) -> dict[str, Any]:
     """Exact row counts for all base tables + schema objects + key-table checksums."""
     from tests.conftest import connect_root
@@ -213,7 +228,11 @@ def collect_db_fingerprint(databases: Iterable[str] = DEFAULT_TEST_DATABASES) ->
                     (db,),
                 )
                 trigger_rows = [
-                    [str(v) for v in row] for row in cur.fetchall()
+                    [
+                        str(row[0]), str(row[1]), str(row[2]),
+                        _normalize_trigger_statement(str(row[3])),
+                    ]
+                    for row in cur.fetchall()
                 ]
                 trigger_count = len(trigger_rows)
                 counts: dict[str, int] = {}
