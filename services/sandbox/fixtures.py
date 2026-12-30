@@ -21,9 +21,40 @@ DOMAIN_SOURCE_UPDATED_AT: dict[str, str] = {
     "orders": "2026-12-27T20:00:00+08:00",
     "customers": "2026-12-27T16:00:00+08:00",
     "warehouses": "2026-12-28T09:00:00+08:00",
+    "inbound_batches": "2026-12-28T09:45:00+08:00",
+    "receipts": "2026-12-28T09:30:00+08:00",
     "shops": "2026-12-28T09:30:00+08:00",
     "finance": "2026-12-28T08:00:00+08:00",
 }
+
+# M16 read-only warehouse fact fixtures (mock external WMS data, canonical SKUs only).
+INVENTORY_FROZEN_OVERRIDES = {"SKU-1001": 2, "SKU-1005": 3}
+INVENTORY_UNUSABLE_OVERRIDES = {"SKU-1001": 1}
+INVENTORY_TRANSIT_OVERRIDES = {"SKU-1015": 8, "SKU-1016": 4}
+INBOUND_BATCH_FIXTURES = (
+    {
+        "batch_id": "B-1015-ETA", "sku_id": "SKU-1015", "warehouse_id": "WH-US-01",
+        "qty": 8, "eta_date": "2027-01-02", "transport_mode": "sea",
+        "source_ref": "ASN-MOCK-1015", "status": "IN_TRANSIT",
+    },
+    {
+        "batch_id": "B-1016-ETA", "sku_id": "SKU-1016", "warehouse_id": "WH-DE-01",
+        "qty": 4, "eta_date": "2027-01-03", "transport_mode": "air",
+        "source_ref": "ASN-MOCK-1016", "status": "IN_TRANSIT",
+    },
+)
+RECEIPT_FIXTURES = (
+    {
+        "receipt_id": "RCV-1001", "sku_id": "SKU-1001", "warehouse_id": "WH-US-01",
+        "purchase_order_ref": "PO-2026-1201", "expected_qty": 10, "received_qty": 8,
+        "qualified_qty": 7, "inspection_status": "PARTIAL", "source_ref": "WMS-RCV-1001",
+    },
+    {
+        "receipt_id": "RCV-1005", "sku_id": "SKU-1005", "warehouse_id": "WH-US-01",
+        "purchase_order_ref": "PO-2026-1205", "expected_qty": 10, "received_qty": 10,
+        "qualified_qty": 10, "inspection_status": "PASSED", "source_ref": "WMS-RCV-1005",
+    },
+)
 
 
 def scope_allowed(tenant_id: str, env_id: str) -> bool:
@@ -56,12 +87,23 @@ def _records_for(domain: str) -> list[dict]:
                 "inventory",
                 f"WMS-{sku}",
                 {
+                    "sku": sku,
                     "warehouse_id": F.WAREHOUSES[(idx - 1) % len(F.WAREHOUSES)],
                     "on_hand_qty": on_hand,
-                    "in_transit_qty": in_transit,
+                    "in_transit_qty": INVENTORY_TRANSIT_OVERRIDES.get(sku, in_transit),
                     "reserved_qty": reserved,
+                    "frozen_qty": INVENTORY_FROZEN_OVERRIDES.get(sku, 0),
+                    "unusable_qty": INVENTORY_UNUSABLE_OVERRIDES.get(sku, 0),
                 },
             ))
+    elif domain == "inbound_batches":
+        for item in INBOUND_BATCH_FIXTURES:
+            payload = dict(item)
+            raw_records.append(("inbound_batch", item["batch_id"], payload))
+    elif domain == "receipts":
+        for item in RECEIPT_FIXTURES:
+            payload = dict(item)
+            raw_records.append(("receipt", item["receipt_id"], payload))
     elif domain == "orders":
         for order in F.ORDERS:
             raw_records.append((
@@ -162,7 +204,8 @@ def _records_for(domain: str) -> list[dict]:
 
 _DOMAIN_FIXTURES: dict[str, list[dict]] = {
     domain: _records_for(domain) for domain in (
-        "catalog", "inventory", "orders", "customers", "warehouses", "shops", "finance"
+        "catalog", "inventory", "orders", "customers", "warehouses",
+        "inbound_batches", "receipts", "shops", "finance",
     )
 }
 

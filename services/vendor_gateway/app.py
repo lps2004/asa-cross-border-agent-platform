@@ -58,17 +58,33 @@ ORDERS: list[dict[str, Any]] = [
 
 INVENTORY: list[dict[str, Any]] = [
     {"id": "INV-WH-US-01-SKU-1001", "sku": "SKU-1001", "warehouse_id": "WH-US-01",
-     "on_hand": 40, "available": 32, "updated_at": "2026-12-28T02:00:00Z"},
+     "on_hand": 40, "available": 32, "reserved": 8, "frozen": 0, "unusable": 0,
+     "in_transit": 4, "updated_at": "2026-12-28T02:00:00Z"},
     {"id": "INV-WH-US-01-SKU-1002", "sku": "SKU-1002", "warehouse_id": "WH-US-01",
-     "on_hand": 18, "available": 12, "updated_at": "2026-12-28T03:30:00Z"},
+     "on_hand": 18, "available": 12, "reserved": 6, "frozen": 0, "unusable": 0,
+     "in_transit": 0, "updated_at": "2026-12-28T03:30:00Z"},
     {"id": "INV-WH-EU-01-SKU-1001", "sku": "SKU-1001", "warehouse_id": "WH-EU-01",
-     "on_hand": 25, "available": 21, "updated_at": "2026-12-28T04:45:00Z"},
+     "on_hand": 25, "available": 21, "reserved": 4, "frozen": 0, "unusable": 0,
+     "in_transit": 0, "updated_at": "2026-12-28T04:45:00Z"},
 ]
 
 WAREHOUSES: list[dict[str, Any]] = [
     {"id": "WH-US-01", "name": "US East Warehouse", "country": "US",
      "updated_at": "2026-12-28T02:00:00Z"},
     {"id": "WH-EU-01", "name": "EU Central Warehouse", "country": "DE",
+     "updated_at": "2026-12-28T02:00:00Z"},
+]
+
+INBOUND_BATCHES: list[dict[str, Any]] = [
+    {"id": "VB-1001-ETA", "sku": "SKU-1001", "warehouse_id": "WH-US-01", "qty": 4,
+     "eta_date": "2027-01-05", "transport_mode": "sea", "source_ref": "V-ASN-1001",
+     "status": "IN_TRANSIT", "updated_at": "2026-12-28T02:00:00Z"},
+]
+
+RECEIPTS: list[dict[str, Any]] = [
+    {"id": "VR-1001", "sku": "SKU-1001", "warehouse_id": "WH-US-01",
+     "purchase_order_ref": "VPO-1001", "expected_qty": 10, "received_qty": 10,
+     "qualified_qty": 10, "inspection_status": "PASSED", "source_ref": "V-RCV-1001",
      "updated_at": "2026-12-28T02:00:00Z"},
 ]
 
@@ -201,6 +217,52 @@ def create_app() -> FastAPI:
             return err
         try:
             return _page(list(WAREHOUSES), cursor, limit)
+        except ValueError as exc:
+            return _error(400, "INVALID_ARGUMENT", str(exc))
+
+    @app.get("/v2/wms/inbound-batches")
+    def list_inbound_batches(
+        cursor: str | None = Query(default=None),
+        limit: int = Query(default=50),
+        sku: str | None = Query(default=None),
+        warehouse_id: str | None = Query(default=None),
+        x_vendor_api_key: str | None = Header(default=None),
+        x_vendor_tenant: str | None = Header(default=None),
+        x_vendor_env: str | None = Header(default=None),
+    ):
+        _, _, err = _scoped("WMS", x_vendor_api_key, x_vendor_tenant, x_vendor_env)
+        if err is not None:
+            return err
+        items = list(INBOUND_BATCHES)
+        if sku:
+            items = [b for b in items if b["sku"] == sku]
+        if warehouse_id:
+            items = [b for b in items if b["warehouse_id"] == warehouse_id]
+        try:
+            return _page(items, cursor, limit)
+        except ValueError as exc:
+            return _error(400, "INVALID_ARGUMENT", str(exc))
+
+    @app.get("/v2/wms/receipts")
+    def list_receipts(
+        cursor: str | None = Query(default=None),
+        limit: int = Query(default=50),
+        sku: str | None = Query(default=None),
+        warehouse_id: str | None = Query(default=None),
+        x_vendor_api_key: str | None = Header(default=None),
+        x_vendor_tenant: str | None = Header(default=None),
+        x_vendor_env: str | None = Header(default=None),
+    ):
+        _, _, err = _scoped("WMS", x_vendor_api_key, x_vendor_tenant, x_vendor_env)
+        if err is not None:
+            return err
+        items = list(RECEIPTS)
+        if sku:
+            items = [r for r in items if r["sku"] == sku]
+        if warehouse_id:
+            items = [r for r in items if r["warehouse_id"] == warehouse_id]
+        try:
+            return _page(items, cursor, limit)
         except ValueError as exc:
             return _error(400, "INVALID_ARGUMENT", str(exc))
 

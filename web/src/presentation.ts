@@ -493,6 +493,30 @@ export function inboundBatchStatusDisplay(status?: string | null): StatusMeta {
   }
 }
 
+export function receiptInspectionDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "PASSED": return { label: "质检合格", color: "green" };
+    case "PARTIAL": return { label: "部分合格", color: "orange" };
+    case "PENDING": return { label: "待检", color: "gold" };
+    case "FAILED": return { label: "质检不合格", color: "red" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+export function supplyBlockReasonLabel(code?: string | null): string {
+  switch (code) {
+    case "RECEIVING_DISCREPANCY": return "收货数量差异";
+    case "PENDING_INSPECTION": return "待检未完成";
+    case "QUALITY_DISCREPANCY": return "质检差异";
+    default: return code || "—";
+  }
+}
+
+export function receiptBlockReasonText(reasons?: string[] | null): string {
+  if (!reasons || reasons.length === 0) return "—";
+  return reasons.map(supplyBlockReasonLabel).join("、");
+}
+
 const REPLENISHMENT_CLASS_RANK: Record<string, number> = {
   STOCKOUT_RISK: 0,
   PROMO_STOCK: 1,

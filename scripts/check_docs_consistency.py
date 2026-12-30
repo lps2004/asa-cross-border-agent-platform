@@ -68,7 +68,7 @@ def check_docs_exist_and_key_facts() -> None:
     readme = _read("README.md")
     passed_count = _m9_uat_passed_count()
     for token in (
-        "v0.3", "400 条", "89 表 / 1 视图 / 29 触发器", "SP-2027-02-v3", "TNT-000001", "TNT-000002",
+        "v0.3", "400 条", "90 表 / 1 视图 / 29 触发器", "SP-2027-03-v4", "TNT-000001", "TNT-000002",
         "M0–M9", f"{passed_count}/36", "Neo4j", "NL2Cypher", "v0.3-m9-uat",
         "full_400_v1", "uat_29_live", "verify_all", "备份恢复", "UAT-26", "UAT-28", "UAT-29",
         "409 passed",

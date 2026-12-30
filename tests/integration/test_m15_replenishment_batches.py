@@ -64,7 +64,7 @@ def test_workbench_v3_reads_snapshot_batches_with_two_connections(m4_env):
     svc = _CountingSupply(database=supply_db)
     plan = svc.replenishment_workbench("WH-US-01", as_of=AS_OF)
     assert svc.connects == 2  # snapshot/policy connection + 1 batched connection (sales/promos/batches)
-    assert plan["policy_version"] == "SP-2027-02-v3"
+    assert plan["policy_version"] == "SP-2027-03-v4"
     assert plan["snapshot_version"] == 2
     by_sku = {line["sku_id"]: line for line in plan["lines"]}
 
@@ -123,7 +123,7 @@ def test_v3_route_returns_batch_fields_and_warnings(topology, m4_env):
     resp = client.get("/api/v1/replenishment/plan?warehouse_id=WH-US-01", headers=H_2001)
     assert resp.status_code == 200
     body = resp.json()
-    assert body["policy_version"] == "SP-2027-02-v3"
+    assert body["policy_version"] == "SP-2027-03-v4"
     assert body["snapshot_version"] == 2
     line = next(x for x in body["lines"] if x["sku_id"] == "SKU-1001")
     assert line["late_in_transit_qty"] == 40

@@ -25,6 +25,7 @@ data/crm_sandbox.sqlite3
 data/*.sqlite3-wal
 data/*.sqlite3-shm
 *.sqlite3-journal
+data/*.log
 data/backups/
 *.sql.gz
 

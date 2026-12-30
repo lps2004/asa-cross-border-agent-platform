@@ -11,6 +11,7 @@ MIGRATION_FILES = {
     "migrations/control/0002_v03_crm_ticket.sql",
     "migrations/supply/0001_init.sql",
     "migrations/supply/0002_inbound_batches.sql",
+    "migrations/supply/0003_warehouse_read_facts.sql",
     "migrations/trade/0001_init.sql",
     "migrations/intel/0001_init.sql",
     "migrations/intel/0002_m5_governance.sql",
@@ -66,4 +67,19 @@ def test_v3_inbound_batches_migration_is_single_append_only_table():
     for token in ("snapshot_version", "batch_id", "sku_id", "warehouse_id", "qty", "eta_date", "source_ref"):
         assert token in sql
     assert "CHECK (qty > 0)" in sql
+    assert "CREATE TRIGGER" not in sql
+
+
+def test_m16_warehouse_facts_migration_adds_buckets_schema_and_receipts():
+    sql = (ROOT / "migrations/supply/0003_warehouse_read_facts.sql").read_text(encoding="utf-8")
+    assert sql.count("CREATE TABLE ") == 1
+    assert "CREATE TABLE inventory_receipt_facts" in sql
+    for token in (
+        "snapshot_schema", "source_system", "source_ref", "frozen_qty", "unusable_qty",
+        "expected_qty", "received_qty", "qualified_qty", "inspection_status",
+        "'PENDING'", "'PASSED'", "'PARTIAL'", "'FAILED'",
+    ):
+        assert token in sql
+    assert "ALTER TABLE inventory_snapshots" in sql
+    assert "ALTER TABLE inventory_items" in sql
     assert "CREATE TRIGGER" not in sql

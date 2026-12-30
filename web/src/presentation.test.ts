@@ -6,10 +6,13 @@ import {
   inboundBatchStatusDisplay,
   promoUpliftSourceLabel,
   qualitySummary,
+  receiptBlockReasonText,
+  receiptInspectionDisplay,
   replenishmentClassDisplay,
   roleLabel,
   skipReasonLabel,
   sortReplenishmentLines,
+  supplyBlockReasonLabel,
 } from "./presentation";
 
 describe("presentation helpers", () => {
@@ -63,6 +66,18 @@ describe("presentation helpers", () => {
     expect(inboundBatchStatusDisplay("OVERDUE")).toEqual({ label: "逾期未到", color: "orange" });
     expect(inboundBatchStatusDisplay("MISMATCH")).toEqual({ label: "数据不一致", color: "red" });
     expect(inboundBatchStatusDisplay("OTHER")).toEqual({ label: "OTHER", color: "default" });
+    expect(receiptInspectionDisplay("PASSED")).toEqual({ label: "质检合格", color: "green" });
+    expect(receiptInspectionDisplay("PARTIAL")).toEqual({ label: "部分合格", color: "orange" });
+    expect(receiptInspectionDisplay("PENDING")).toEqual({ label: "待检", color: "gold" });
+    expect(receiptInspectionDisplay("FAILED")).toEqual({ label: "质检不合格", color: "red" });
+    expect(receiptInspectionDisplay("OTHER")).toEqual({ label: "OTHER", color: "default" });
+    expect(supplyBlockReasonLabel("RECEIVING_DISCREPANCY")).toBe("收货数量差异");
+    expect(supplyBlockReasonLabel("PENDING_INSPECTION")).toBe("待检未完成");
+    expect(supplyBlockReasonLabel("QUALITY_DISCREPANCY")).toBe("质检差异");
+    expect(supplyBlockReasonLabel("OTHER")).toBe("OTHER");
+    expect(receiptBlockReasonText(["RECEIVING_DISCREPANCY", "QUALITY_DISCREPANCY"])).toBe("收货数量差异、质检差异");
+    expect(receiptBlockReasonText(["QUALITY_DISCREPANCY"])).toBe("质检差异");
+    expect(receiptBlockReasonText([])).toBe("—");
 
     const rows = [
       { sku_id: "SKU-1015", classification: "SLOW_MOVING", suggested_qty: 0, order_urgent: false, coverage_days: null },

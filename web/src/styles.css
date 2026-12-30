@@ -94,6 +94,10 @@ body { background: #f3f5f8; color: #1f2937; }
 .replenishment-inline-tag { margin-left: 4px; }
 .replenishment-urgent-row > td { background: #fff7f6 !important; }
 .replenishment-urgent-row:hover > td { background: #ffefed !important; }
+.replenishment-blocked-row > td { background: #fff1f0 !important; }
+.replenishment-blocked-row:hover > td { background: #ffe4e1 !important; }
+.warehouse-fact-kpi { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 4px 0 10px; }
+.warehouse-fact-kpi > span { font-size: 13px; }
 .kpi-unit { font-size: 13px; font-weight: 500; color: #6b7280; margin-left: 4px; }
 .text-danger { color: #cf1322; }
 .replenishment-explain { display: flex; flex-direction: column; gap: 8px; }

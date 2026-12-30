@@ -436,6 +436,21 @@ export interface SupplyWarning {
   [key: string]: unknown;
 }
 
+export interface ReceiptFact {
+  receipt_id: string;
+  purchase_order_ref: string | null;
+  expected_qty: number;
+  received_qty: number;
+  qualified_qty: number;
+  inspection_status: string;
+  source_ref: string | null;
+  source_updated_at: string | null;
+  shortage_qty: number;
+  unqualified_qty: number;
+  blocked: boolean;
+  block_reasons: string[];
+}
+
 export interface ReplenishmentLine {
   sku_id: string;
   title: string;
@@ -447,8 +462,14 @@ export interface ReplenishmentLine {
   on_hand_qty: number;
   in_transit_qty: number;
   reserved_qty: number;
+  frozen_qty: number;
+  unusable_qty: number;
+  sellable_qty: number;
   effective_supply: number;
   available_now: number;
+  supply_blocked: boolean;
+  block_reasons: string[];
+  receipt_facts: ReceiptFact[];
   counted_in_transit_qty: number;
   on_time_in_transit_qty: number;
   late_in_transit_qty: number;
@@ -523,6 +544,16 @@ export interface ReplenishmentSummary {
   overdue_in_transit_sku_count: number;
   unallocated_in_transit_sku_count: number;
   arrival_after_stockout_count: number;
+  supply_blocked_sku_count: number;
+  receiving_discrepancy_sku_count: number;
+  pending_inspection_sku_count: number;
+  quality_discrepancy_sku_count: number;
+  blocked_reason_counts: Record<string, number>;
+  on_hand_qty_total: number;
+  reserved_qty_total: number;
+  frozen_qty_total: number;
+  unusable_qty_total: number;
+  sellable_qty_total: number;
 }
 
 export interface ReplenishmentPolicy {
@@ -551,7 +582,10 @@ export interface ReplenishmentPlan {
   as_of: string;
   snapshot_as_of: string;
   snapshot_version: number;
+  snapshot_schema: number;
   snapshot_hash: string;
+  source_system: string | null;
+  source_ref: string | null;
   warehouse_id: string;
   warehouse_name?: string | null;
   policy: ReplenishmentPolicy;

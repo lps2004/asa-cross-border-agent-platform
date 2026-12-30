@@ -28,7 +28,7 @@ def test_registry_registers_all_six_kinds_and_all_implemented(registry):
     expected = {
         "ERP": ["catalog"],
         "OMS": ["orders"],
-        "WMS": ["inventory", "warehouses"],
+        "WMS": ["inventory", "warehouses", "inbound_batches", "receipts"],
         "CRM": ["customers"],
         "FINANCE": ["finance"],
         "CHANNEL": ["shops"],
@@ -58,6 +58,8 @@ def test_sandbox_health_and_disabled_guard(monkeypatch, client):
         ("OMS", "orders", "order", 8),
         ("WMS", "inventory", "inventory", 16),
         ("WMS", "warehouses", "warehouse", 2),
+        ("WMS", "inbound_batches", "inbound_batch", 1),
+        ("WMS", "receipts", "receipt", 2),
         ("CRM", "customers", "customer", 8),
         ("FINANCE", "finance", "finance_fee", 4),
         ("CHANNEL", "shops", "shop", 2),

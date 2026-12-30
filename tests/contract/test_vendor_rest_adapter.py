@@ -93,8 +93,20 @@ def test_vendor_wms_read_and_capability_gates(gateway):
     assert page.records[0].entity_type == "inventory"
     assert page.records[0].payload["sku"] == "SKU-1001"
     assert page.records[0].payload["available_qty"] == 32
+    assert page.records[0].payload["reserved_qty"] == 8
+    assert page.records[0].payload["frozen_qty"] == 0
+    assert page.records[0].payload["unusable_qty"] == 0
+    assert page.records[0].payload["in_transit_qty"] == 4
     warehouses = wms.read_domain(T1, E1, "warehouses")
     assert [r.external_id for r in warehouses] == ["WH-US-01", "WH-EU-01"]
+    batches = wms.read_domain(T1, E1, "inbound_batches")
+    assert [r.external_id for r in batches] == ["VB-1001-ETA"]
+    assert batches[0].entity_type == "inbound_batch"
+    assert batches[0].payload["qty"] == 4 and batches[0].payload["eta_date"] == "2027-01-05"
+    receipts = wms.read_domain(T1, E1, "receipts")
+    assert [r.external_id for r in receipts] == ["VR-1001"]
+    assert receipts[0].entity_type == "receipt"
+    assert receipts[0].payload["expected_qty"] == 10 and receipts[0].payload["qualified_qty"] == 10
 
     with pytest.raises(AppError) as exc:
         wms.write_action(T1, E1, "refund", {"idempotency_key": "CHG-1", "order_id": "VO-1001"})

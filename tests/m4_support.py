@@ -18,6 +18,7 @@ SUPPLY_TEST_TABLES = (
     "promo_calendar",
     "sales_history",
     "inventory_items",
+    "inventory_receipt_facts",
     "inventory_inbound_batches",
     "inventory_snapshots",
     "supply_policies",

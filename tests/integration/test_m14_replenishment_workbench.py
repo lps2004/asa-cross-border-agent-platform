@@ -27,7 +27,7 @@ def test_workbench_uses_two_batched_queries_and_is_deterministic(m4_env):
     plan = svc.replenishment_workbench("WH-US-01", as_of="2026-12-28T12:00:00+08:00")
     # 1 connection for snapshot/policy + 1 connection for 3 batched queries (sales, promos, inbound batches)
     assert svc.connects == 2
-    assert plan["policy_version"] == "SP-2027-02-v3"
+    assert plan["policy_version"] == "SP-2027-03-v4"
     assert plan["snapshot_version"] == 1
     assert plan["snapshot_as_of"].startswith("2026-12-28T12:00:00")
     assert len(plan["lines"]) == 8
@@ -87,7 +87,7 @@ def test_replenishment_route_contract_and_scope(topology, m4_env):
     ok = client.get("/api/v1/replenishment/plan?warehouse_id=WH-US-01", headers=H_2001)
     assert ok.status_code == 200
     body = ok.json()
-    assert body["policy_version"] == "SP-2027-02-v3"
+    assert body["policy_version"] == "SP-2027-03-v4"
     assert body["summary"]["suggestion_count"] == 6
     assert len(body["lines"]) == 8
     assert ok.headers.get("X-Trace-Id")

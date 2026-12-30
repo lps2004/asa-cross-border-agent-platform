@@ -34,6 +34,8 @@ _RESOURCE_BY_DOMAIN = {
     "orders": "orders",
     "inventory": "inventory",
     "warehouses": "warehouses",
+    "inbound_batches": "inbound-batches",
+    "receipts": "receipts",
 }
 
 
@@ -192,12 +194,21 @@ class VendorRestAdapter:
                 )
             if domain == "inventory":
                 external_id = str(raw["id"])
+                on_hand = int(raw["on_hand"])
+                available = int(raw["available"])
+                reserved = int(raw.get("reserved", max(0, on_hand - available)))
+                frozen = int(raw.get("frozen", 0))
+                unusable = int(raw.get("unusable", 0))
                 payload = {
                     "inventory_id": external_id,
                     "sku": str(raw["sku"]),
                     "warehouse_id": str(raw["warehouse_id"]),
-                    "on_hand_qty": int(raw["on_hand"]),
-                    "available_qty": int(raw["available"]),
+                    "on_hand_qty": on_hand,
+                    "available_qty": available,
+                    "reserved_qty": reserved,
+                    "frozen_qty": frozen,
+                    "unusable_qty": unusable,
+                    "in_transit_qty": int(raw.get("in_transit", 0)),
                     "updated_at": raw.get("updated_at"),
                     "source": "vendor_rest",
                 }
@@ -217,6 +228,46 @@ class VendorRestAdapter:
                 }
                 return ConnectorRecord(
                     entity_type="warehouse", external_id=external_id, payload=payload,
+                    source_updated_at=raw.get("updated_at"), as_of=raw.get("updated_at"),
+                    cursor=external_id,
+                )
+            if domain == "inbound_batches":
+                external_id = str(raw["id"])
+                payload = {
+                    "batch_id": external_id,
+                    "sku_id": str(raw["sku"]),
+                    "warehouse_id": str(raw["warehouse_id"]),
+                    "qty": int(raw["qty"]),
+                    "eta_date": str(raw["eta_date"]),
+                    "transport_mode": raw.get("transport_mode"),
+                    "source_ref": raw.get("source_ref"),
+                    "status": str(raw.get("status") or "IN_TRANSIT"),
+                    "updated_at": raw.get("updated_at"),
+                    "source": "vendor_rest",
+                }
+                return ConnectorRecord(
+                    entity_type="inbound_batch", external_id=external_id, payload=payload,
+                    source_updated_at=raw.get("updated_at"), as_of=raw.get("updated_at"),
+                    cursor=external_id,
+                )
+            if domain == "receipts":
+                external_id = str(raw["id"])
+                payload = {
+                    "receipt_id": external_id,
+                    "sku_id": str(raw["sku"]),
+                    "warehouse_id": str(raw["warehouse_id"]),
+                    "purchase_order_ref": raw.get("purchase_order_ref"),
+                    "expected_qty": int(raw["expected_qty"]),
+                    "received_qty": int(raw["received_qty"]),
+                    "qualified_qty": int(raw["qualified_qty"]),
+                    "inspection_status": str(raw["inspection_status"]),
+                    "source_ref": raw.get("source_ref"),
+                    "source_updated_at": raw.get("updated_at"),
+                    "updated_at": raw.get("updated_at"),
+                    "source": "vendor_rest",
+                }
+                return ConnectorRecord(
+                    entity_type="receipt", external_id=external_id, payload=payload,
                     source_updated_at=raw.get("updated_at"), as_of=raw.get("updated_at"),
                     cursor=external_id,
                 )

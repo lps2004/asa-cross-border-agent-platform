@@ -25,7 +25,7 @@ def _caps(kind: str, read_domains: list[str], *, webhook: bool = False) -> dict:
 CONNECTOR_CAPABILITIES: dict[str, dict] = {
     ConnectorKind.ERP.value: _caps("ERP", ["catalog"]),
     ConnectorKind.OMS.value: _caps("OMS", ["orders"], webhook=True),
-    ConnectorKind.WMS.value: _caps("WMS", ["inventory", "warehouses"]),
+    ConnectorKind.WMS.value: _caps("WMS", ["inventory", "warehouses", "inbound_batches", "receipts"]),
     ConnectorKind.CRM.value: _caps("CRM", ["customers"]),
     ConnectorKind.FINANCE.value: _caps("FINANCE", ["finance"]),
     ConnectorKind.CHANNEL.value: _caps("CHANNEL", ["shops"], webhook=True),
@@ -51,7 +51,9 @@ VENDOR_CONNECTOR_CAPABILITIES: dict[str, dict] = {
     ConnectorKind.OMS.value: _vendor_caps(
         "OMS", ["orders"], write_actions=["refund"], receipt_query=True, webhook=True,
     ),
-    ConnectorKind.WMS.value: _vendor_caps("WMS", ["inventory", "warehouses"]),
+    ConnectorKind.WMS.value: _vendor_caps(
+        "WMS", ["inventory", "warehouses", "inbound_batches", "receipts"],
+    ),
 }
 
 DATA_DOMAIN_ENTITY: dict[str, str] = {
@@ -60,6 +62,8 @@ DATA_DOMAIN_ENTITY: dict[str, str] = {
     "orders": "order",
     "customers": "customer",
     "warehouses": "warehouse",
+    "inbound_batches": "inbound_batch",
+    "receipts": "receipt",
     "shops": "shop",
     "finance": "finance_fee",
 }

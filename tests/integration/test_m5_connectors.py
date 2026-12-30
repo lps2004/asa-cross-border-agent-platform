@@ -24,7 +24,7 @@ def _register_six(svc: ConnectorService) -> None:
     for kind, domains in (
         ("ERP", ["catalog"]),
         ("OMS", ["orders"]),
-        ("WMS", ["inventory", "warehouses"]),
+        ("WMS", ["inventory", "warehouses", "inbound_batches", "receipts"]),
         ("CRM", ["customers"]),
         ("FINANCE", ["finance"]),
         ("CHANNEL", ["shops"]),

@@ -61,10 +61,18 @@ def validate_entity(entity_type: str, payload: Any) -> Finding | None:
         for key in ("on_hand_qty", "in_transit_qty", "reserved_qty"):
             if not _is_int(payload.get(key)) or payload.get(key) < 0:
                 missing.append(f"missing/invalid {key}")
+        for key in ("frozen_qty", "unusable_qty"):
+            if key in payload and (not _is_int(payload.get(key)) or payload.get(key) < 0):
+                missing.append(f"missing/invalid {key}")
         if missing:
             return Finding("MISSING", "HIGH", tuple(missing))
         if payload["reserved_qty"] > payload["on_hand_qty"]:
             return Finding("CONFLICT", "HIGH", ("reserved_qty > on_hand_qty",))
+        locked = (
+            payload["reserved_qty"] + int(payload.get("frozen_qty", 0)) + int(payload.get("unusable_qty", 0))
+        )
+        if locked > payload["on_hand_qty"]:
+            return Finding("CONFLICT", "HIGH", ("reserved_qty + frozen_qty + unusable_qty > on_hand_qty",))
         return None
 
     if entity_type == "order":

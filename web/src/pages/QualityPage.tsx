@@ -4,7 +4,8 @@ import { ReloadOutlined } from "@ant-design/icons";
 import { api, emptyDash, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
 import {
   dataDomainLabel, entityTypeLabel, friendlyStatusLabel, importStatusDisplay,
-  issueStatusDisplay, issueTypeLabel, qualitySummary, severityDisplay,
+  issueStatusDisplay, issueTypeLabel, qualitySummary, receiptBlockReasonText, receiptInspectionDisplay,
+  severityDisplay,
 } from "../presentation";
 
 interface CoverageRow {
@@ -38,7 +39,16 @@ function JsonDetails({ value }: { value: unknown }) {
 export default function QualityPage() {
   const identity = loadIdentity()!;
   const health = useQuery({ queryKey: ["quality", ...identityScope(identity)], queryFn: api.quality, refetchInterval: 30000 });
+  const warehouseId = identity.warehouse_id ?? "WH-US-01";
+  const supplyFacts = useQuery({
+    queryKey: ["quality-supply-facts", ...identityScope(identity), warehouseId],
+    queryFn: () => api.replenishmentPlan(warehouseId),
+    retry: false,
+  });
   const data = health.data;
+  const plan = supplyFacts.data;
+  const blockedLines = plan?.lines.filter((line) => line.supply_blocked) ?? [];
+  const receiptLines = plan?.lines.filter((line) => line.receipt_facts.length > 0) ?? [];
   const coverage = data && data.coverage && typeof data.coverage === "object" ? (data.coverage as Record<string, CoverageRow>) : {};
   const coverageRows = Object.entries(coverage).map(([domain, row]) => ({ ...row, data_domain: row.data_domain ?? domain }));
   const issues = issueRows(data?.blocking_issues);
@@ -57,7 +67,7 @@ export default function QualityPage() {
           <h1 className="page-title">数据健康</h1>
           <div className="page-subtitle">覆盖率、新鲜度、阻断项、最近导入任务与最新分析快照。缺失字段显示空态，不补 0、不伪造健康。</div>
         </div>
-        <Button icon={<ReloadOutlined />} onClick={() => health.refetch()} loading={health.isFetching}>刷新</Button>
+        <Button icon={<ReloadOutlined />} onClick={() => { health.refetch(); supplyFacts.refetch(); }} loading={health.isFetching || supplyFacts.isFetching}>刷新</Button>
       </div>
 
       {health.isError && <Alert type="error" showIcon className="alert-banner" message="数据健康读模型加载失败" description={formatError(health.error)} />}
@@ -118,6 +128,87 @@ export default function QualityPage() {
               </div>
             </Card>
           </div>
+
+          <Card
+            size="small"
+            title="补货库存口径（只读仓储事实）"
+            extra={<span className="identity-meta">{warehouseId} · 只读，不写库存 / 不确认质检</span>}
+          >
+            {supplyFacts.isLoading && <div className="muted">正在加载补货快照口径…</div>}
+            {supplyFacts.isError && (
+              <div className="muted">当前身份无可见补货快照，或补货工作台暂不可用（不视为库存健康）。</div>
+            )}
+            {plan && (
+              <div>
+                <div className="identity-meta mb-8">
+                  策略 {plan.policy_version} · 快照 v{plan.snapshot_version}（schema {plan.snapshot_schema}）· 数据时点 {fmtTime(plan.snapshot_as_of)}
+                  {plan.source_system ? ` · 来源 ${plan.source_system}` : ""}
+                  {plan.source_ref ? ` · ${plan.source_ref}` : ""}
+                </div>
+                <div className="warehouse-fact-kpi">
+                  <span>在库 <strong>{plan.summary.on_hand_qty_total}</strong></span>
+                  <span>预留 <strong>{plan.summary.reserved_qty_total}</strong></span>
+                  <span>冻结 <strong>{plan.summary.frozen_qty_total}</strong></span>
+                  <span>不可售 <strong>{plan.summary.unusable_qty_total}</strong></span>
+                  <span>可售 <strong>{plan.summary.sellable_qty_total}</strong></span>
+                  <span>
+                    阻断 SKU{' '}
+                    <Tag color={plan.summary.supply_blocked_sku_count > 0 ? "red" : "green"}>
+                      {plan.summary.supply_blocked_sku_count}
+                    </Tag>
+                  </span>
+                  <span>收货差异 <strong>{plan.summary.receiving_discrepancy_sku_count}</strong></span>
+                  <span>待检 <strong>{plan.summary.pending_inspection_sku_count}</strong></span>
+                  <span>质检差异 <strong>{plan.summary.quality_discrepancy_sku_count}</strong></span>
+                </div>
+                {plan.snapshot_schema < 2 && (
+                  <div className="identity-meta">
+                    当前快照为 schema {plan.snapshot_schema}（旧版），不含冻结/不可售分桶与收货质检事实；分桶按 0、不触发阻断。
+                  </div>
+                )}
+                {blockedLines.length > 0 ? (
+                  <Table
+                    rowKey="sku_id"
+                    size="small"
+                    pagination={false}
+                    dataSource={blockedLines}
+                    scroll={{ x: 640 }}
+                    columns={[
+                      { title: "阻断 SKU", dataIndex: "sku_id", width: 130, render: (v: string) => <span className="mono">{v}</span> },
+                      { title: "可售 / 在库", width: 110, render: (_: unknown, r) => `${r.sellable_qty} / ${r.on_hand_qty}` },
+                      { title: "冻结 / 不可售", width: 110, render: (_: unknown, r) => `${r.frozen_qty} / ${r.unusable_qty}` },
+                      {
+                        title: "阻断原因", dataIndex: "block_reasons", width: 190,
+                        render: (reasons: string[]) => receiptBlockReasonText(reasons),
+                      },
+                      {
+                        title: "收货质检事实", key: "receipts",
+                        render: (_: unknown, r) => (r.receipt_facts.length === 0 ? <span className="muted">—</span> : (
+                          <div>
+                            {r.receipt_facts.map((f) => (
+                              <div key={f.receipt_id} className="identity-meta">
+                                {f.receipt_id}：{f.expected_qty}/{f.received_qty}/{f.qualified_qty}
+                                {' '}
+                                <Tag color={receiptInspectionDisplay(f.inspection_status).color}>
+                                  {receiptInspectionDisplay(f.inspection_status).label}
+                                </Tag>
+                              </div>
+                            ))}
+                          </div>
+                        )),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <div className="identity-meta">
+                    {receiptLines.length > 0
+                      ? `当前快照有 ${receiptLines.length} 个 SKU 带收货质检事实，均未触发阻断。`
+                      : "当前快照无收货/质检阻断 SKU。"}
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
 
           <Row gutter={16}>
             <Col xs={24} lg={14}>

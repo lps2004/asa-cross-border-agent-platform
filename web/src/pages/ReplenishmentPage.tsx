@@ -7,19 +7,25 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { ReloadOutlined } from "@ant-design/icons";
 import { api, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
-import type { InboundBatch, InventoryProjectionPoint, ReplenishmentLine, ReplenishmentPlan } from "../api/types";
+import type {
+  InboundBatch, InventoryProjectionPoint, ReceiptFact, ReplenishmentLine, ReplenishmentPlan,
+} from "../api/types";
 import {
   formatMoneyCents,
   inboundBatchStatusDisplay,
   promoUpliftSourceLabel,
+  receiptBlockReasonText,
+  receiptInspectionDisplay,
   replenishmentClassDisplay,
   sortReplenishmentLines,
+  supplyBlockReasonLabel,
   transportLabel,
 } from "../presentation";
 
 const FILTER_OPTIONS = [
   { value: "all", label: "全部" },
   { value: "suggested", label: "需补货" },
+  { value: "blocked", label: "已阻断" },
   { value: "STOCKOUT_RISK", label: "断货风险" },
   { value: "PROMO_STOCK", label: "促销备货" },
   { value: "REGULAR", label: "常规补货" },
@@ -152,7 +158,7 @@ function InventoryProjectionChart({ line }: { line: ReplenishmentLine }) {
         <span className="legend-item"><i className="legend-swatch zero" />0 库存线 / 断货</span>
       </div>
       <div className="identity-meta mt-8">
-        起始库存 = 可用在库（在途不并入起始库存，按批次 ETA 到货日当天入账）；橙色点=在途批次到货，蓝色点=建议补货到货。
+        起始库存 = 可售在库（在库 - 预留 - 冻结 - 不可售；在途不并入起始库存，按批次 ETA 到货日当天入账）；橙色点=在途批次到货，蓝色点=建议补货到货。
       </div>
     </div>
   );
@@ -163,7 +169,46 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
   const cls = replenishmentClassDisplay(line.classification);
   const promoDates = line.promo_dates.length ? line.promo_dates.join("、") : "无";
   const warnings = line.supply_warnings ?? [];
+  const blockedCodes = new Set(line.block_reasons ?? []);
+  const blockWarnings = warnings.filter((w) => blockedCodes.has(w.code));
+  const transitWarnings = warnings.filter((w) => !blockedCodes.has(w.code));
   const batches = line.in_transit_batches ?? [];
+  const receipts = line.receipt_facts ?? [];
+  const receiptColumns: ColumnsType<ReceiptFact> = [
+    {
+      title: "收货单 / 采购单", dataIndex: "receipt_id", width: 156,
+      render: (_: unknown, r) => (
+        <div>
+          <div className="replenishment-sku-title">{r.receipt_id}</div>
+          <div className="identity-meta">{r.purchase_order_ref || "—"} · {r.source_ref || "—"}</div>
+        </div>
+      ),
+    },
+    {
+      title: "计划 / 实收 / 合格", key: "qty", width: 120,
+      render: (_: unknown, r) => (
+        <div>
+          <strong>{r.expected_qty} / {r.received_qty} / {r.qualified_qty}</strong>
+          <div className="identity-meta">差异 {r.shortage_qty > 0 ? `-${r.shortage_qty}` : r.shortage_qty === 0 ? "0" : `+${Math.abs(r.shortage_qty)}`} · 不合格 {r.unqualified_qty}</div>
+        </div>
+      ),
+    },
+    {
+      title: "质检状态", dataIndex: "inspection_status", width: 108,
+      render: (value: string) => {
+        const meta = receiptInspectionDisplay(value);
+        return <Tag color={meta.color}>{meta.label}</Tag>;
+      },
+    },
+    {
+      title: "阻断原因", dataIndex: "block_reasons", width: 150,
+      render: (reasons: string[], r) => (r.blocked ? (
+        <Space size={4} wrap>
+          {reasons.map((code) => <Tag color="red" key={code}>{supplyBlockReasonLabel(code)}</Tag>)}
+        </Space>
+      ) : <span className="muted">无</span>),
+    },
+  ];
   const batchColumns: ColumnsType<InboundBatch> = [
     {
       title: "批次 / 来源", dataIndex: "batch_id", width: 148,
@@ -200,14 +245,28 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
         {line.late_in_transit_qty > 0 && <Tag color="red">迟到在途 {line.late_in_transit_qty} 件</Tag>}
         {line.overdue_in_transit_qty > 0 && <Tag color="orange">逾期未到 {line.overdue_in_transit_qty} 件</Tag>}
         {line.unallocated_in_transit_qty > 0 && <Tag color="gold">未分批在途 {line.unallocated_in_transit_qty} 件</Tag>}
-        {line.arrival_after_stockout && <Tag color="red">到货晚于断货日 {line.pre_arrival_stockout_days} 天</Tag>}
-        <Tag>建议 {line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "暂不补货"}</Tag>
+        {line.arrival_after_stockout && !line.supply_blocked && <Tag color="red">到货晚于断货日 {line.pre_arrival_stockout_days} 天</Tag>}
+        {line.supply_blocked && <Tag color="red">已阻断补货</Tag>}
+        {line.block_reasons.map((code) => <Tag color="red" key={code}>{supplyBlockReasonLabel(code)}</Tag>)}
+        <Tag>建议 {line.supply_blocked ? "阻断置 0" : line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "暂不补货"}</Tag>
       </Space>
 
       <Descriptions size="small" column={1} className="mt-16 mb-12">
-        <Descriptions.Item label="建议补货 / 成本">
-          <strong>{line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "—"}</strong>
-          {line.est_cost_cents > 0 ? ` · ${formatMoneyCents(line.est_cost_cents)}` : ""}
+        <Descriptions.Item label={line.supply_blocked ? "补货建议（已阻断）" : "建议补货 / 成本"}>
+          {line.supply_blocked ? (
+            <strong className="text-danger">暂不出建议（阻断原因：{receiptBlockReasonText(line.block_reasons)}）</strong>
+          ) : (
+            <>
+              <strong>{line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "—"}</strong>
+              {line.est_cost_cents > 0 ? ` · ${formatMoneyCents(line.est_cost_cents)}` : ""}
+            </>
+          )}
+        </Descriptions.Item>
+        <Descriptions.Item label="可售库存分桶">
+          <strong>{line.sellable_qty}</strong>
+          <span className="identity-meta">
+            （可售 = 在库 {line.on_hand_qty} - 预留 {line.reserved_qty} - 冻结 {line.frozen_qty} - 不可售 {line.unusable_qty}；冻结与不可售不参与补货预测）
+          </span>
         </Descriptions.Item>
         <Descriptions.Item label="预计到货 / 最晚下单">
           {line.arrival_date ?? "—"} / {line.latest_order_date ?? "—"}
@@ -218,7 +277,7 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
             ? `（计划到货前仍缺货：${line.stockout_after_plan_date}）`
             : ""}
         </Descriptions.Item>
-        <Descriptions.Item label="可用在库 / 目标可计入在途 / 14 天目标供给">
+        <Descriptions.Item label="可售在库 / 目标可计入在途 / 14 天目标供给">
           <strong>{line.available_now} / {line.counted_in_transit_qty} / {line.effective_supply}</strong>
           <span className="identity-meta">（目标可计入在途 = ETA 不晚于 14 天计划期末的批次，含迟到在途）</span>
         </Descriptions.Item>
@@ -231,7 +290,21 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
         </Descriptions.Item>
       </Descriptions>
 
-      {warnings.length > 0 && (
+      {blockWarnings.length > 0 && (
+        <Alert
+          type="error"
+          showIcon
+          className="mb-12"
+          message="收货质检阻断提示"
+          description={(
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {blockWarnings.map((w, idx) => <li key={`${w.code}-${idx}`}>{w.message}</li>)}
+            </ul>
+          )}
+        />
+      )}
+
+      {transitWarnings.length > 0 && (
         <Alert
           type="warning"
           showIcon
@@ -239,7 +312,7 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
           message="在途批次提示"
           description={(
             <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {warnings.map((w, idx) => <li key={`${w.code}-${idx}`}>{w.message}</li>)}
+              {transitWarnings.map((w, idx) => <li key={`${w.code}-${idx}`}>{w.message}</li>)}
             </ul>
           )}
         />
@@ -269,14 +342,17 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
             交期波动 σ={line.lead_time_sigma_days} 天）。
           </div>
           <div className="explain-step">
-            <strong>5. 目标与取整</strong>：目标 {line.forecast_14d} + 安全 {line.safety_stock} = {line.target_qty}；
-            可用在库 {line.available_now}；按 ETA 计入 14 天目标供给的在途 {line.counted_in_transit_qty}（及时 {line.on_time_in_transit_qty}、迟到 {line.late_in_transit_qty}）；
+            <strong>5. 库存分桶与目标取整</strong>：可售在库 {line.sellable_qty} = 在库 {line.on_hand_qty} - 预留 {line.reserved_qty}
+            - 冻结 {line.frozen_qty} - 不可售 {line.unusable_qty}；目标 {line.forecast_14d} + 安全 {line.safety_stock} = {line.target_qty}；
+            可售在库 {line.available_now}；按 ETA 计入 14 天目标供给的在途 {line.counted_in_transit_qty}（及时 {line.on_time_in_transit_qty}、迟到 {line.late_in_transit_qty}）；
             目标供给 {line.effective_supply}；目标缺口 {line.gap_qty}；新单到货后至计划期末过渡缺口 {formatNumber(line.bridge_gap_qty)}；
             原始需求 {formatNumber(line.required_qty_raw)} 件，按箱规 {line.pack_size}、MOQ 向上取整 {line.moq_qty}
-            → 建议 {line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "不补货"}。
+            → {line.supply_blocked
+              ? `收货/质检异常（${receiptBlockReasonText(line.block_reasons)}），不输出补货建议`
+              : `建议 ${line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "不补货"}`}。
           </div>
           <div className="explain-step">
-            <strong>6. 在途按 ETA 排期</strong>：起始库存只取可用在库 {line.available_now} 件，在途合计 {line.in_transit_qty} 件不并入起始库存，
+            <strong>6. 在途按 ETA 排期</strong>：起始库存只取可售在库 {line.available_now} 件，在途合计 {line.in_transit_qty} 件不并入起始库存，
             按批次 ETA 到货日逐日入账；逾期未到 {line.overdue_in_transit_qty} 件、未分批 {line.unallocated_in_transit_qty} 件、
             计划期外 {line.after_horizon_in_transit_qty} 件、超出投影 {line.beyond_projection_in_transit_qty} 件均保守不计入可用供给。
             迟到在途不能避免断货日前的缺口，需用上面的过渡缺口单独覆盖
@@ -287,9 +363,26 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
           <div className="explain-step">
             <strong>7. 时间风险</strong>：不补货基线预计 {line.stockout_date ?? "窗口内不断货"} 断货；
             立即下单预计 {line.arrival_date ?? "—"} 到货；最晚下单日 {line.latest_order_date ?? "—"}
-            {line.order_urgent ? "（已晚于数据时点，需立即处理）" : ""}。
+            {line.order_urgent ? "（已晚于数据时点，需立即处理）" : ""}
+            {line.supply_blocked ? "；当前已被收货/质检事实阻断，需先处理 WMS 收货或质检差异。" : "。"}
           </div>
         </div>
+      </div>
+
+      <div className="drawer-section">
+        <div className="section-label">收货与质检事实</div>
+        {receipts.length === 0 ? (
+          <div className="identity-meta">当前快照没有收货质检事实（schema {plan.snapshot_schema}），不触发收货/质检阻断。</div>
+        ) : (
+          <Table<ReceiptFact>
+            rowKey="receipt_id"
+            size="small"
+            columns={receiptColumns}
+            dataSource={receipts}
+            pagination={false}
+            scroll={{ x: 540 }}
+          />
+        )}
       </div>
 
       <div className="drawer-section">
@@ -357,6 +450,7 @@ export default function ReplenishmentPage() {
   const counts = useMemo(() => ({
     all: sortedLines.length,
     suggested: sortedLines.filter((l) => l.suggested_qty > 0).length,
+    blocked: sortedLines.filter((l) => l.supply_blocked).length,
     STOCKOUT_RISK: sortedLines.filter((l) => l.classification === "STOCKOUT_RISK").length,
     PROMO_STOCK: sortedLines.filter((l) => l.classification === "PROMO_STOCK").length,
     REGULAR: sortedLines.filter((l) => l.classification === "REGULAR").length,
@@ -366,6 +460,7 @@ export default function ReplenishmentPage() {
   const visibleLines = useMemo(() => {
     if (filter === "all") return sortedLines;
     if (filter === "suggested") return sortedLines.filter((l) => l.suggested_qty > 0);
+    if (filter === "blocked") return sortedLines.filter((l) => l.supply_blocked);
     return sortedLines.filter((l) => l.classification === filter);
   }, [filter, sortedLines]);
   const selectedLine = data?.lines.find((line) => line.sku_id === selectedSku) ?? null;
@@ -381,10 +476,15 @@ export default function ReplenishmentPage() {
       ),
     },
     {
-      title: "分类", dataIndex: "classification", width: 112,
-      render: (value: string) => {
+      title: "分类", dataIndex: "classification", width: 132,
+      render: (value: string, r) => {
         const cls = replenishmentClassDisplay(value);
-        return <Tag color={cls.color}>{cls.label}</Tag>;
+        return (
+          <Space size={4} wrap>
+            <Tag color={cls.color}>{cls.label}</Tag>
+            {r.supply_blocked && <Tag color="red">已阻断</Tag>}
+          </Space>
+        );
       },
     },
     {
@@ -406,11 +506,19 @@ export default function ReplenishmentPage() {
       ),
     },
     {
-      title: "可用在库 / 在途", key: "supply", width: 188,
+      title: "可售在库 / 在途", key: "supply", width: 208,
       render: (_: unknown, r) => (
         <div>
           <strong>{r.available_now}</strong>
+          <span className="identity-meta">
+            （在库 {r.on_hand_qty} · 预留 {r.reserved_qty} · 冻结 {r.frozen_qty} · 不可售 {r.unusable_qty}）
+          </span>
           <div className="identity-meta">及时 {r.on_time_in_transit_qty} · 迟到 {r.late_in_transit_qty}</div>
+          {r.receipt_facts.length > 0 && (
+            <div className={`identity-meta${r.supply_blocked ? " text-danger" : ""}`}>
+              收货质检 {r.receipt_facts.length} 条{r.supply_blocked ? ` · ${receiptBlockReasonText(r.block_reasons)}` : " · 无异常"}
+            </div>
+          )}
           {(r.overdue_in_transit_qty > 0 || r.unallocated_in_transit_qty > 0) && (
             <div className="identity-meta text-danger">
               逾期 {r.overdue_in_transit_qty} · 未分批 {r.unallocated_in_transit_qty}
@@ -429,13 +537,18 @@ export default function ReplenishmentPage() {
       ),
     },
     {
-      title: "建议补货", key: "suggested", width: 122,
-      render: (_: unknown, r) => (
+      title: "建议补货", key: "suggested", width: 140,
+      render: (_: unknown, r) => (r.supply_blocked ? (
+        <div>
+          <Tag color="red">阻断置 0</Tag>
+          <div className="identity-meta text-danger">{receiptBlockReasonText(r.block_reasons)}</div>
+        </div>
+      ) : (
         <div>
           <strong>{r.suggested_qty > 0 ? `${r.suggested_qty}` : "—"}</strong>
           <div className="identity-meta">箱规 {r.pack_size} · 成本 {r.est_cost_cents > 0 ? formatMoneyCents(r.est_cost_cents) : "—"}</div>
         </div>
-      ),
+      )),
     },
     {
       title: "运输 / 到货", key: "transport", width: 130,
@@ -516,9 +629,16 @@ export default function ReplenishmentPage() {
         <div className="stack">
           <Alert
             type="info" showIcon
-            message={`策略 ${data.policy_version} · 快照 v${data.snapshot_version} · 数据时点 ${fmtTime(data.snapshot_as_of)} · ${data.warehouse_id}`}
-            description="v3 工作台口径：可用在库起算、在途按批次 ETA 逐日入账、28 天清洗销量、未来 14 天促销日历、95% 服务水平统计安全库存；历史 v1/v2 策略口径保持冻结。"
+            message={`策略 ${data.policy_version} · 快照 v${data.snapshot_version} · schema ${data.snapshot_schema} · 数据时点 ${fmtTime(data.snapshot_as_of)} · ${data.warehouse_id}${data.source_system ? ` · 来源 ${data.source_system}` : ""}`}
+            description="v4 工作台口径：可售在库 = 在库 - 预留 - 冻结 - 不可售；在途按批次 ETA 逐日入账；收货/质检异常阻断建议；28 天清洗销量、未来 14 天促销日历、95% 服务水平统计安全库存；历史 v1/v2/v3 策略口径保持冻结。"
           />
+          {data.summary.supply_blocked_sku_count > 0 && (
+            <Alert
+              type="error" showIcon
+              message={`${data.summary.supply_blocked_sku_count} 个 SKU 被收货/质检事实阻断补货`}
+              description={`收货数量差异 ${data.summary.receiving_discrepancy_sku_count} 个 · 待检 ${data.summary.pending_inspection_sku_count} 个 · 质检差异 ${data.summary.quality_discrepancy_sku_count} 个；阻断 SKU 建议置 0，请先核对 WMS 收货单与质检结果，再重新导入只读快照。`}
+            />
+          )}
           {data.summary.urgent_order_count > 0 && (
             <Alert
               type="warning" showIcon
@@ -552,6 +672,9 @@ export default function ReplenishmentPage() {
                 <Tag color={data.summary.urgent_order_count > 0 ? "red" : "green"}>立即下单 {data.summary.urgent_order_count} 个</Tag>
                 {data.summary.in_transit_warning_sku_count > 0 && (
                   <Tag color="orange">在途提示 {data.summary.in_transit_warning_sku_count} 个</Tag>
+                )}
+                {data.summary.supply_blocked_sku_count > 0 && (
+                  <Tag color="red">收货/质检阻断 {data.summary.supply_blocked_sku_count} 个</Tag>
                 )}
                 <span className="identity-meta">全部候选按规则评估</span>
               </div>
@@ -606,8 +729,8 @@ export default function ReplenishmentPage() {
               columns={columns}
               dataSource={visibleLines}
               pagination={false}
-              scroll={{ x: 1360 }}
-              rowClassName={(record) => (record.order_urgent ? "replenishment-urgent-row" : "")}
+              scroll={{ x: 1400 }}
+              rowClassName={(record) => (record.supply_blocked ? "replenishment-blocked-row" : record.order_urgent ? "replenishment-urgent-row" : "")}
               onRow={(record) => ({
                 onClick: () => setSelectedSku(record.sku_id),
                 style: { cursor: "pointer" },

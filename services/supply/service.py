@@ -11,13 +11,15 @@ from app.domain.errors import AppError, ErrorCode
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, format_db_iso, sha256_hex
 from app.rules.common import to_local_date, to_local_naive_datetime
-from app.rules.replenishment_v3 import (
-    InboundBatch,
-    ReplenishmentPolicyV3,
-    SkuInputV3,
-    build_workbench_v3,
-    evaluate_sku_v3,
+from app.rules.replenishment_v3 import InboundBatch
+from app.rules.replenishment_v4 import (
+    ReceiptFact,
+    ReplenishmentPolicyV4,
+    SkuInputV4,
+    build_workbench_v4,
+    evaluate_sku_v4,
 )
+from app.rules.snapshot_hashes import snapshot_hash_v1, snapshot_hash_v2
 from app.rules.supply import (
     SkuInput,
     SupplyPolicy,
@@ -74,7 +76,8 @@ class SupplyService:
                 if not wh:
                     raise AppError(ErrorCode.OBJECT_NOT_FOUND, f"warehouse {warehouse_id} not found")
                 cur.execute(
-                    "SELECT snapshot_version, as_of, snapshot_hash FROM inventory_snapshots "
+                    "SELECT snapshot_version, as_of, snapshot_hash, snapshot_schema, source_system, source_ref "
+                    "FROM inventory_snapshots "
                     "WHERE as_of <= %s ORDER BY snapshot_version DESC LIMIT 1",
                     (as_of_dt,),
                 )
@@ -82,8 +85,10 @@ class SupplyService:
                 if not snap:
                     raise AppError(ErrorCode.DATA_INCOMPLETE, "inventory snapshot is missing")
                 version = int(snap["snapshot_version"])
+                schema = int(snap.get("snapshot_schema") or 1)
                 cur.execute(
                     "SELECT i.sku_id, i.on_hand_qty, i.in_transit_qty, i.reserved_qty, "
+                    "i.frozen_qty, i.unusable_qty, "
                     "s.title, s.category, s.supplier_id, s.unit_cost_cents, s.moq, s.pack_size "
                     "FROM inventory_items i JOIN skus s ON s.sku_id=i.sku_id "
                     "WHERE i.snapshot_version=%s AND s.warehouse_id=%s AND s.active=1 "
@@ -91,30 +96,39 @@ class SupplyService:
                     (version, warehouse_id),
                 )
                 all_rows = list(cur.fetchall())
-                # Verify snapshot hash against frozen as_of and all rows in snapshot.
+                # Verify snapshot hash against frozen as_of and every frozen fact row.
                 cur.execute(
-                    "SELECT i.sku_id, i.on_hand_qty, i.in_transit_qty, i.reserved_qty "
+                    "SELECT i.sku_id, i.on_hand_qty, i.in_transit_qty, i.reserved_qty, "
+                    "i.frozen_qty, i.unusable_qty "
                     "FROM inventory_items i WHERE i.snapshot_version=%s ORDER BY i.sku_id",
                     (version,),
                 )
                 hash_rows = list(cur.fetchall())
-                cur.execute("SELECT meta_value FROM meta WHERE meta_key='as_of_frozen'")
-                meta = cur.fetchone()
-                frozen_as_of = meta["meta_value"] if meta else format_db_iso(snap["as_of"])
-                payload = {
-                    "snapshot_version": version,
-                    "as_of": frozen_as_of,
-                    "items": [
-                        {
-                            "sku_id": r["sku_id"],
-                            "on_hand_qty": int(r["on_hand_qty"]),
-                            "in_transit_qty": int(r["in_transit_qty"]),
-                            "reserved_qty": int(r["reserved_qty"]),
-                        }
-                        for r in sorted(hash_rows, key=lambda x: x["sku_id"])
-                    ],
-                }
-                actual_hash = sha256_hex(canonical_json(payload))
+                if schema == 1:
+                    cur.execute("SELECT meta_value FROM meta WHERE meta_key='as_of_frozen'")
+                    meta = cur.fetchone()
+                    frozen_as_of = meta["meta_value"] if meta else format_db_iso(snap["as_of"])
+                    actual_hash = snapshot_hash_v1(version, frozen_as_of, hash_rows)
+                elif schema == 2:
+                    frozen_as_of = format_db_iso(snap["as_of"])
+                    cur.execute(
+                        "SELECT batch_id, sku_id, warehouse_id, qty, eta_date, transport_mode, source_ref, status "
+                        "FROM inventory_inbound_batches WHERE snapshot_version=%s ORDER BY batch_id",
+                        (version,),
+                    )
+                    hash_batches = list(cur.fetchall())
+                    cur.execute(
+                        "SELECT receipt_id, sku_id, warehouse_id, purchase_order_ref, expected_qty, "
+                        "received_qty, qualified_qty, inspection_status, source_ref, source_updated_at "
+                        "FROM inventory_receipt_facts WHERE snapshot_version=%s ORDER BY receipt_id",
+                        (version,),
+                    )
+                    hash_receipts = list(cur.fetchall())
+                    actual_hash = snapshot_hash_v2(
+                        version, frozen_as_of, hash_rows, hash_batches, hash_receipts,
+                    )
+                else:
+                    raise AppError(ErrorCode.DATA_INCOMPLETE, f"unsupported snapshot schema: {schema}")
                 if actual_hash != snap["snapshot_hash"]:
                     raise AppError(ErrorCode.SNAPSHOT_CONFLICT, "snapshot hash mismatch")
                 policy = self._load_policy(cur)
@@ -133,7 +147,12 @@ class SupplyService:
             items: list[dict[str, Any]] = []
             citations: list[str] = []
             for r in selected:
-                available = max(0, int(r["on_hand_qty"]) - int(r["reserved_qty"])) + int(r["in_transit_qty"])
+                on_hand_qty = int(r["on_hand_qty"])
+                reserved_qty = int(r["reserved_qty"])
+                frozen_qty = int(r.get("frozen_qty") or 0)
+                unusable_qty = int(r.get("unusable_qty") or 0)
+                available = max(0, on_hand_qty - reserved_qty) + int(r["in_transit_qty"])
+                sellable = max(0, on_hand_qty - reserved_qty - frozen_qty - unusable_qty)
                 item = {
                     "sku_id": r["sku_id"],
                     "warehouse_id": warehouse_id,
@@ -143,10 +162,13 @@ class SupplyService:
                     "unit_cost_cents": int(r["unit_cost_cents"]),
                     "moq": int(r["moq"]),
                     "pack_size": int(r["pack_size"]),
-                    "on_hand_qty": int(r["on_hand_qty"]),
+                    "on_hand_qty": on_hand_qty,
                     "in_transit_qty": int(r["in_transit_qty"]),
-                    "reserved_qty": int(r["reserved_qty"]),
+                    "reserved_qty": reserved_qty,
+                    "frozen_qty": frozen_qty,
+                    "unusable_qty": unusable_qty,
                     "available_qty": available,
+                    "sellable_qty": sellable,
                 }
                 items.append(item)
                 citations.append(f"inventory:{r['sku_id']}:on_hand_qty")
@@ -155,7 +177,10 @@ class SupplyService:
             return {
                 "warehouse": wh,
                 "snapshot_version": version,
+                "snapshot_schema": schema,
                 "snapshot_hash": snap["snapshot_hash"],
+                "source_system": snap.get("source_system"),
+                "source_ref": snap.get("source_ref"),
                 "as_of": frozen_as_of,
                 "policy": policy.to_payload(),
                 "policy_version": policy.version,
@@ -275,16 +300,17 @@ class SupplyService:
         sku_ids: Iterable[str] | None = None,
         as_of: datetime | str | None = None,
     ) -> dict[str, Any]:
-        """Read-only SP-2027-02-v3 replenishment workbench (v1/v2 stay frozen)."""
+        """Read-only SP-2027-03-v4 replenishment workbench (v1/v2/v3 stay frozen)."""
         snap = self.get_snapshot(warehouse_id, as_of=as_of, sku_ids=sku_ids)
         base_policy = SupplyPolicy.from_payload(snap["policy"])
-        policy = ReplenishmentPolicyV3.from_supply_policy(base_policy)
+        policy = ReplenishmentPolicyV4.from_supply_policy(base_policy)
         d0 = to_local_date(snap["as_of"] if as_of is None else as_of)
         items = snap["items"]
         sales_map: dict[str, dict[date, int]] = {i["sku_id"]: {} for i in items}
         flag_map: dict[str, set[date]] = {i["sku_id"]: set() for i in items}
         promo_map: dict[str, set[date]] = {i["sku_id"]: set() for i in items}
         batch_map: dict[str, list[InboundBatch]] = {i["sku_id"]: [] for i in items}
+        receipt_map: dict[str, list[ReceiptFact]] = {i["sku_id"]: [] for i in items}
         if items:
             conn = self._connect()
             try:
@@ -328,13 +354,32 @@ class SupplyService:
                             transport_mode=row.get("transport_mode"),
                             source_ref=row.get("source_ref"),
                         ))
+                    cur.execute(
+                        f"SELECT sku_id, receipt_id, purchase_order_ref, expected_qty, received_qty, "
+                        f"qualified_qty, inspection_status, source_ref, source_updated_at "
+                        f"FROM inventory_receipt_facts "
+                        f"WHERE snapshot_version=%s AND sku_id IN ({placeholders}) "
+                        f"ORDER BY sku_id, receipt_id",
+                        (snap["snapshot_version"], *ids),
+                    )
+                    for row in cur.fetchall():
+                        receipt_map[row["sku_id"]].append(ReceiptFact(
+                            receipt_id=row["receipt_id"],
+                            purchase_order_ref=row.get("purchase_order_ref"),
+                            expected_qty=int(row["expected_qty"]),
+                            received_qty=int(row["received_qty"]),
+                            qualified_qty=int(row["qualified_qty"]),
+                            inspection_status=row["inspection_status"],
+                            source_ref=row.get("source_ref"),
+                            source_updated_at=format_db_iso(row.get("source_updated_at")),
+                        ))
             finally:
                 conn.close()
 
         evaluations = []
         for item in items:
             sku_id = item["sku_id"]
-            sku = SkuInputV3(
+            sku = SkuInputV4(
                 sku_id=sku_id,
                 title=str(item.get("title") or ""),
                 warehouse_id=warehouse_id,
@@ -349,10 +394,13 @@ class SupplyService:
                 promo_flag_dates=flag_map[sku_id],
                 calendar_promo_dates=promo_map[sku_id],
                 inbound_batches=tuple(batch_map[sku_id]),
+                frozen_qty=int(item.get("frozen_qty") or 0),
+                unusable_qty=int(item.get("unusable_qty") or 0),
+                receipt_facts=tuple(receipt_map[sku_id]),
             )
-            evaluations.append(evaluate_sku_v3(sku, policy, d0))
+            evaluations.append(evaluate_sku_v4(sku, policy, d0))
 
-        result = build_workbench_v3(evaluations, policy, d0, warehouse_id=warehouse_id)
+        result = build_workbench_v4(evaluations, policy, d0, warehouse_id=warehouse_id)
         promo_citations = [
             f"promo_calendar:{sku_id}:{d.isoformat()}"
             for sku_id in sorted(promo_map)
@@ -364,25 +412,37 @@ class SupplyService:
             for sku_id in sorted(batch_map)
             for b in batch_map[sku_id]
         ]
+        receipt_citations = [
+            f"inventory_receipt_facts:{snap['snapshot_version']}:{sku_id}:{r.receipt_id}"
+            for sku_id in sorted(receipt_map)
+            for r in receipt_map[sku_id]
+        ]
         result.update({
             "snapshot_version": snap["snapshot_version"],
+            "snapshot_schema": snap.get("snapshot_schema", 1),
             "snapshot_hash": snap["snapshot_hash"],
             "snapshot_as_of": snap["as_of"],
+            "source_system": snap.get("source_system"),
+            "source_ref": snap.get("source_ref"),
             "warehouse_name": snap["warehouse"].get("name") if snap.get("warehouse") else None,
             "citations": (
                 [f"snapshot:{snap['snapshot_version']}:inventory_items"]
                 + [f"snapshot:{snap['snapshot_version']}:inventory_inbound_batches"]
+                + [f"snapshot:{snap['snapshot_version']}:inventory_receipt_facts"]
                 + [f"sales_history:{i['sku_id']}:{policy.lookback_days}d" for i in sorted(items, key=lambda x: x["sku_id"])]
                 + promo_citations
                 + batch_citations
+                + receipt_citations
                 + [f"supply_policy:{policy.version}:service_level_bps"]
             ),
             "assumptions": [
+                "可售在库 = max(0, 在库 - 预留 - 冻结 - 不可售)；冻结/不可售库存不计入可用供给。",
                 "在途库存按批次 ETA 逐日入账：仅预计在断货日前能到的批次参与本次断货模拟；到货日当天计入当日供给。",
                 "14 天计划期目标只扣减 ETA 在 14 天内的批次；计划期内的迟到在途不能避免先发生的断货，若存在订单到货前过渡缺口会另行建议补货。",
                 "逾期未到、未分批、批次合计大于在途合计数或超过 37 天投影窗口的在途保守不计入可用供给，并在页面提示核对。",
+                "收货质检事实存在短收/超收、待检、部分或不合格质检时阻断该 SKU 的补货建议，不把未确认数量当作可用供给。",
                 "历史断货识别为启发式：回看窗口内有正销量的 SKU，其 0 销量日按疑似断货剔除。",
-                "v1/v2 策略与旧分析/评测输出保持冻结；本工作台默认使用独立的 v3 策略版本。",
+                "v1/v2/v3 策略与旧分析/评测输出保持冻结；本工作台默认使用独立的 v4 策略版本。",
             ],
         })
         return result

@@ -208,14 +208,14 @@ def test_uat_28_backup_restore_drill_and_write_pause_gate(topology, tmp_path):
         assert len(pre_mapping["changes"]) == 3 and len(pre_mapping["executions"]) == 2
 
         pre_fp = collect_db_fingerprint(names)
-        assert pre_fp["total_tables"] == 89 and pre_fp["total_views"] == 1 and pre_fp["total_triggers"] == 29
+        assert pre_fp["total_tables"] == 90 and pre_fp["total_views"] == 1 and pre_fp["total_triggers"] == 29
         # Precondition: test schemas must be canonical (migration rows + paired intel marker present),
         # otherwise a backup/restore would faithfully preserve a corrupted state and silently pass.
         assert _rows(control_db, "SELECT version FROM schema_migrations ORDER BY version") == [
             {"version": 1}, {"version": 2},
         ]
         assert _rows(supply_db, "SELECT version FROM schema_migrations ORDER BY version") == [
-            {"version": 1}, {"version": 2},
+            {"version": 1}, {"version": 2}, {"version": 3},
         ]
         assert _rows(trade_db, "SELECT version FROM schema_migrations ORDER BY version") == [{"version": 1}]
         assert _rows(
@@ -237,7 +237,7 @@ def test_uat_28_backup_restore_drill_and_write_pause_gate(topology, tmp_path):
 
         # 5) Simulate loss of all tables across the four test databases.
         loss = truncate_all_tables(names)
-        assert loss["truncated_tables"] == 89
+        assert loss["truncated_tables"] == 90
         loss_fp = collect_db_fingerprint(names)
         assert loss_fp["total_rows"] == 0
         assert _rows(intel_db, "SELECT COUNT(*) AS n FROM analysis_reports")[0]["n"] == 0
@@ -257,7 +257,7 @@ def test_uat_28_backup_restore_drill_and_write_pause_gate(topology, tmp_path):
             {"version": 1}, {"version": 2},
         ]
         assert _rows(supply_db, "SELECT version FROM schema_migrations ORDER BY version") == [
-            {"version": 1}, {"version": 2},
+            {"version": 1}, {"version": 2}, {"version": 3},
         ]
         assert _rows(trade_db, "SELECT version FROM schema_migrations ORDER BY version") == [{"version": 1}]
         assert _rows(
