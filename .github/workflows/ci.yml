@@ -31,7 +31,7 @@ jobs:
           python scripts/check_acceptance.py
 
   backend:
-    name: Backend tests (433) + Playwright smoke
+    name: Backend tests (441) + Playwright E2E
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -97,11 +97,15 @@ jobs:
             echo "tests must not be silently skipped"
             exit 1
           fi
-          if ! grep -Eq '433 passed' pytest.log; then
-            echo "unexpected pytest pass count (expected 433 passed)"
+          if ! grep -Eq '441 passed' pytest.log; then
+            echo "unexpected pytest pass count (expected 441 passed)"
             exit 1
           fi
-      - name: Restore canonical seed before browser smoke
+      - name: Vendor adapter live HTTP smoke
+        run: |
+          set -euo pipefail
+          python scripts/demo_vendor_adapter.py
+      - name: Restore canonical seed before browser tests
         run: |
           set -euo pipefail
           python scripts/seed_fixtures.py --env all
@@ -109,6 +113,7 @@ jobs:
           python scripts/seed_supply.py --env all
           python scripts/seed_trade.py --env all
           python scripts/seed_m3.py
+          python scripts/seed_demo_workflow.py
           python scripts/build_graph_projection.py --all
       - uses: pnpm/action-setup@v6
         with:
@@ -124,7 +129,7 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium
-      - name: Start Runtime API for browser smoke
+      - name: Start Runtime API for browser tests
         run: |
           set -euo pipefail
           nohup python -c "import uvicorn; from app.api.main import create_app; uvicorn.run(create_app(), host='127.0.0.1', port=8030)" > api.log 2>&1 &
@@ -133,7 +138,7 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:8030/ready
-      - name: Run Playwright smoke tests
+      - name: Run Playwright E2E tests
         working-directory: web
         run: pnpm test:e2e
       - name: Upload Playwright report on failure

@@ -202,6 +202,16 @@ class ConnectorService:
             "kind_echo": probe.get("kind"),
         }
 
+    def test_configured_connection(self, connector_id: str, *, client: Any | None = None) -> dict[str, Any]:
+        """Resolve adapter from connector capabilities (sandbox or vendor_rest) and probe."""
+        from app.connectors.factory import adapter_for_connector
+
+        connector = self.get(connector_id)
+        if connector is None:
+            raise AppError(ErrorCode.CONNECTOR_NOT_FOUND, f"connector not found: {connector_id}")
+        adapter = adapter_for_connector(connector, client=client)
+        return self.test_connection(connector_id, adapter)
+
     def assert_capability(self, connector_id: str, capability: str, value: Any = None) -> dict[str, Any]:
         """Fail closed when a connector does not declare the requested capability."""
         connector = self.get(connector_id)

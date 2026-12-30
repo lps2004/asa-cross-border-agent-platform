@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from app.connectors.ports import ConnectorPort, PullPage
 from app.domain.errors import AppError, ErrorCode
@@ -162,6 +163,25 @@ class IngestionService:
             has_more=bool(page.has_more),
             cursor_committed=True,
         )
+
+    def pull_configured(
+        self,
+        connector_id: str,
+        data_domain: str,
+        *,
+        limit: int = 100,
+        observed_at: datetime | None = None,
+        client: Any | None = None,
+    ) -> PullSummary:
+        """Resolve the registered connector's adapter (sandbox or vendor_rest) and pull."""
+        from app.connectors.factory import adapter_for_connector
+        from app.connectors.service import ConnectorService
+
+        connector = ConnectorService(self.database).get(connector_id)
+        if connector is None:
+            raise AppError(ErrorCode.CONNECTOR_NOT_FOUND, f"connector not found: {connector_id}")
+        adapter = adapter_for_connector(connector, client=client)
+        return self.pull(connector_id, adapter, data_domain, limit=limit, observed_at=observed_at)
 
     def get_cursor(self, connector_id: str, data_domain: str) -> str | None:
         conn = intel_connect(self.database, autocommit=True)

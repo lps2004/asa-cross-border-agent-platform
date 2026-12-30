@@ -188,6 +188,8 @@ Write-Host "[4/8] UAT-26/28/29 + UAT/HUB mapping contract checks (real backup re
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $py scripts\check_acceptance.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $py scripts\demo_vendor_adapter.py
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "[5/8] full pytest: unit + integration + contract + security + e2e (no silent skips)"
 $pytestOut = & $py -m pytest -q tests\unit tests\integration tests\contract tests\security tests\e2e 2>&1
@@ -199,8 +201,8 @@ if ($pytestText -match "\b\d+ skipped\b") {
     Write-Host "tests must not be silently skipped"
     exit 1
 }
-if ($pytestText -notmatch "\b433 passed\b") {
-    Write-Host "unexpected pytest pass count (expected 433 passed)"
+if ($pytestText -notmatch "\b441 passed\b") {
+    Write-Host "unexpected pytest pass count (expected 441 passed)"
     exit 1
 }
 
@@ -333,5 +335,5 @@ else:
 & $py -c $uatCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 88/1/29 + 433 passed (M10–M14) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
+Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 88/1/29 + 441 passed (M10–M14 + E2E/vendor adapter) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
 exit 0

@@ -31,6 +31,29 @@ CONNECTOR_CAPABILITIES: dict[str, dict] = {
     ConnectorKind.CHANNEL.value: _caps("CHANNEL", ["shops"], webhook=True),
 }
 
+
+def _vendor_caps(kind: str, read_domains: list[str], *, write_actions: list[str] | None = None,
+                 receipt_query: bool = False, webhook: bool = False) -> dict:
+    caps = _caps(kind, read_domains, webhook=webhook)
+    caps.update({
+        "adapter_type": "vendor_rest",
+        "vendor": "vendor-reference-gateway",
+        "write_actions": list(write_actions or []),
+        "receipt_query": bool(receipt_query),
+    })
+    return caps
+
+
+# Real-protocol adapter (vendor-rest) slice: OMS orders + refund write/receipt,
+# WMS inventory/warehouses read. Register a connector with these capabilities
+# to route ingestion/write calls through VendorRestAdapter instead of sandbox.
+VENDOR_CONNECTOR_CAPABILITIES: dict[str, dict] = {
+    ConnectorKind.OMS.value: _vendor_caps(
+        "OMS", ["orders"], write_actions=["refund"], receipt_query=True, webhook=True,
+    ),
+    ConnectorKind.WMS.value: _vendor_caps("WMS", ["inventory", "warehouses"]),
+}
+
 DATA_DOMAIN_ENTITY: dict[str, str] = {
     "catalog": "product",
     "inventory": "inventory",
