@@ -108,7 +108,11 @@ pnpm install
 pnpm dev
 ```
 
-打开 `http://127.0.0.1:5173`，按 `docs/11_工作台手工验收清单.md` 选择 fixture 身份（`U-2001` / `A-01` / `U-1005` / `U-3001` 等）逐页验收；启动前按清单执行 `bootstrap_db.py --env all`、`seed_fixtures.py --env all`、`seed_supply.py`、`seed_trade.py`、`seed_m2.py`、`seed_m3.py`。本机未安装 Playwright 浏览器，自动化验收为后端测试 + `pnpm build`，手工步骤另见清单，不冒充浏览器自动化。
+打开 `http://127.0.0.1:5173`，按 `docs/11_工作台手工验收清单.md` 选择 fixture 身份（`U-2001` / `A-01` / `U-1005` / `U-3001` 等）逐页验收；启动前按清单执行 `bootstrap_db.py --env all`、`seed_fixtures.py --env all`、`seed_supply.py`、`seed_trade.py`、`seed_m2.py`、`seed_m3.py`。
+
+工作台自动化验收：在 `web/` 下运行 `pnpm verify`（ESLint + TypeScript + Vitest + Vite build）与 `pnpm test:e2e`（Playwright 4 条浏览器冒烟：登录驾驶舱、补货计划与 SKU 抽屉、数据健康/评测结论卡、390×844 窄屏无横向溢出；需本地 Runtime API `:8030` 可用；本地可设置 `PLAYWRIGHT_CHANNEL=chrome` 复用系统 Chrome，CI 自动下载 Chromium）。`docs/11_工作台手工验收清单.md` 保留为人工逐页复核与演示兜底。
+
+持续集成：GitHub Actions（`.github/workflows/ci.yml`）在 push 到 `main` 或 PR 时触发三个 job —— `docs`（文档/数据集/UAT/验收一致性）、`backend`（MySQL 8.0.46 + Neo4j 5.26，433 条全量 pytest + Playwright 4 条冒烟）、`web`（`pnpm verify`）。
 
 ---
 
