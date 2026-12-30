@@ -95,6 +95,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $py -c $seedCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $py scripts\check_invariants.py --env all
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "[3/8] historical reports (M4/M5/M6/M7/M8 + UAT-26) + full_400 summary consistency + UAT-29 live status"
 $reportCheck = @'
@@ -201,8 +203,8 @@ if ($pytestText -match "\b\d+ skipped\b") {
     Write-Host "tests must not be silently skipped"
     exit 1
 }
-if ($pytestText -notmatch "\b477 passed\b") {
-    Write-Host "unexpected pytest pass count (expected 477 passed)"
+if ($pytestText -notmatch "\b503 passed\b") {
+    Write-Host "unexpected pytest pass count (expected 503 passed)"
     exit 1
 }
 
@@ -335,5 +337,5 @@ else:
 & $py -c $uatCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 90/1/29 + 477 passed (M10–M16 + E2E/vendor adapter/warehouse read facts) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
+Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 90/1/29 + 503 passed (M10–M17 + E2E/vendor adapter/warehouse facts/compose+invariants+concurrency+metrics) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
 exit 0

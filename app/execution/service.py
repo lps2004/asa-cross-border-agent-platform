@@ -402,6 +402,12 @@ class ExecutionService(ExecutionLifecycleMixin):
                             return self._outcome(
                                 execution, parse_json(execution["receipt_json"]), reused=True,
                             )
+                        if existing_state == "EXECUTING":
+                            # Another apply call owns the in-flight domain write. Do not
+                            # poll/expire it here: a receipt may not exist yet and polling
+                            # would mark the live execution UNKNOWN. Return the current
+                            # in-progress snapshot; callers can poll receipt explicitly.
+                            return self._outcome(execution, None, reused=True)
                         # NEVER resend from apply; only receipt query.
                         allow_resend = False
                     else:
@@ -510,7 +516,7 @@ class ExecutionService(ExecutionLifecycleMixin):
         finally:
             conn.close()
 
-        if execution is not None and existing_state in {"UNKNOWN", "EXECUTING"}:
+        if execution is not None and existing_state == "UNKNOWN":
             return self.poll_receipt(change_id, allow_resend=False, now=now)
 
         # From here control intent is durable. Simulate network timeout if requested.

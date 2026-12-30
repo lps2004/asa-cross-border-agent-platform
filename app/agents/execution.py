@@ -67,8 +67,12 @@ class ExecutionControl:
             with conn.cursor() as cur:
                 cur.execute("SELECT session_id FROM sessions WHERE session_id=%s", (session,))
                 if cur.fetchone() is None:
+                    # Concurrent first runs can race on session creation; the no-op
+                    # ON DUPLICATE KEY keeps one session row and lets the runs unique
+                    # key decide the single active run below.
                     cur.execute(
-                        "INSERT INTO sessions (session_id, user_id, created_at, last_active_at) VALUES (%s,%s,%s,%s)",
+                        "INSERT INTO sessions (session_id, user_id, created_at, last_active_at) "
+                        "VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE session_id=session_id",
                         (session, user_id, now, now),
                     )
                 try:

@@ -1,0 +1,130 @@
+name: asa
+
+services:
+  mysql:
+    image: mysql:8.0.46
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ASA_MYSQL_ROOT_PASSWORD:-asa_root_dev}
+      MYSQL_ROOT_HOST: "%"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+    volumes:
+      - asa_mysql_data:/var/lib/mysql
+
+  neo4j:
+    image: neo4j:5.26
+    environment:
+      NEO4J_AUTH: neo4j/${ASA_NEO4J_ADMIN_PASSWORD:-asa_neo4j_admin_compose}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p '${ASA_NEO4J_ADMIN_PASSWORD:-asa_neo4j_admin_compose}' 'RETURN 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 15s
+    volumes:
+      - asa_neo4j_data:/data
+
+  bootstrap:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment: &backend-env
+      ASA_ENV: dev
+      ASA_MYSQL_HOST: mysql
+      ASA_MYSQL_PORT: "3306"
+      ASA_MYSQL_ROOT_USER: root
+      ASA_MYSQL_ROOT_PASSWORD: ${ASA_MYSQL_ROOT_PASSWORD:-asa_root_dev}
+      ASA_CONTROL_DB_NAME: asa_control
+      ASA_CONTROL_DB_USER: asa_app
+      ASA_CONTROL_DB_PASSWORD: ${ASA_CONTROL_DB_PASSWORD:-asa_app_dev}
+      ASA_SUPPLY_DB_NAME: asa_supply
+      ASA_SUPPLY_DB_USER: asa_supply
+      ASA_SUPPLY_DB_PASSWORD: ${ASA_SUPPLY_DB_PASSWORD:-asa_supply_dev}
+      ASA_TRADE_DB_NAME: asa_trade
+      ASA_TRADE_DB_USER: asa_trade
+      ASA_TRADE_DB_PASSWORD: ${ASA_TRADE_DB_PASSWORD:-asa_trade_dev}
+      ASA_INTEL_DB_NAME: asa_intel
+      ASA_INTEL_DB_USER: asa_intel_app
+      ASA_INTEL_DB_PASSWORD: ${ASA_INTEL_DB_PASSWORD:-asa_intel_dev}
+      ASA_NEO4J_URI: bolt://neo4j:7687
+      ASA_NEO4J_USER: asa_graph_reader
+      ASA_NEO4J_PASSWORD: ${ASA_NEO4J_PASSWORD:-asa_reader_compose_pass}
+      ASA_NEO4J_WRITE_USER: asa_graph_writer
+      ASA_NEO4J_WRITE_PASSWORD: ${ASA_NEO4J_WRITE_PASSWORD:-asa_writer_compose_pass}
+      ASA_NEO4J_ADMIN_USER: neo4j
+      ASA_NEO4J_ADMIN_PASSWORD: ${ASA_NEO4J_ADMIN_PASSWORD:-asa_neo4j_admin_compose}
+      ASA_SEED: "20261228"
+      ASA_AS_OF: 2026-12-28T12:00:00+08:00
+      ASA_MODEL_MODE: ${ASA_MODEL_MODE:-rule}
+      ASA_LLM_API_KEY: ${ASA_LLM_API_KEY:-}
+      ASA_LLM_RETRY_BACKOFF_S: ${ASA_LLM_RETRY_BACKOFF_S:-0.5}
+      ASA_METRICS_TOKEN: ${ASA_METRICS_TOKEN:-}
+      ASA_CHECKPOINT_DB_PATH: /app/data/checkpoints.sqlite3
+    command: ["python", "scripts/compose_bootstrap.py"]
+    restart: "no"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+
+  runtime:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment: *backend-env
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${ASA_RUNTIME_PORT:-8030}:8030"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/ready', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+    volumes:
+      - asa_runtime_data:/app/data
+
+  vendor-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "uvicorn", "services.vendor_gateway.app:app", "--host", "0.0.0.0", "--port", "8051"]
+    environment:
+      ASA_VENDOR_API_KEY: ${ASA_VENDOR_API_KEY:-vendor-dev-api-key}
+      ASA_VENDOR_WEBHOOK_SECRET: ${ASA_VENDOR_WEBHOOK_SECRET:-vendor-dev-webhook-secret}
+    ports:
+      - "127.0.0.1:${ASA_VENDOR_PORT:-8051}:8051"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8051/health', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    depends_on:
+      runtime:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ASA_WEB_PORT:-5174}:80"
+
+volumes:
+  asa_mysql_data:
+  asa_neo4j_data:
+  asa_runtime_data:

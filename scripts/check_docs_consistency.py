@@ -71,11 +71,11 @@ def check_docs_exist_and_key_facts() -> None:
         "v0.3", "400 条", "90 表 / 1 视图 / 29 触发器", "SP-2027-03-v4", "TNT-000001", "TNT-000002",
         "M0–M9", f"{passed_count}/36", "Neo4j", "NL2Cypher", "v0.3-m9-uat",
         "full_400_v1", "uat_29_live", "verify_all", "备份恢复", "UAT-26", "UAT-28", "UAT-29",
-        "409 passed",
+        "409 passed", "503 passed", "M17 工程收口", "compose.yaml", "check_invariants.py", "GET /metrics",
     ):
         assert token in readme, f"README missing {token!r}"
     docs03 = _read("docs/03_架构设计说明书.md")
-    for token in ("17. M9", "UAT-29", "verify_all.ps1", "备份恢复"):
+    for token in ("17. M9", "UAT-29", "verify_all.ps1", "备份恢复", "M17 工程收口", "503 passed", "check_invariants.py", "docker compose"):
         assert token in docs03, f"docs/03 missing {token!r}"
     docs05 = _read("docs/05_评测方案.md")
     for token in (
@@ -103,6 +103,15 @@ def check_docs_exist_and_key_facts() -> None:
     docs10 = _read("docs/10_v0.3_全功能平台重构蓝图.md")
     for token in ("P3 M9 全量验收与最终交付已完成", "409 passed"):
         assert token in docs10, f"docs/10 missing {token!r}"
+    docs12 = _read("docs/12_演示脚本.md")
+    for token in ("D-12", "check_invariants.py", "503 passed", "compose build"):
+        assert token in docs12, f"docs/12 missing {token!r}"
+    docs13 = _read("docs/13_面试材料.md")
+    for token in ("M17 工程收口", "503 passed", "8 类", "GET /metrics"):
+        assert token in docs13, f"docs/13 missing {token!r}"
+    docs14 = _read("docs/14_简历项目条目与面试速记.md")
+    for token in ("M17 工程收口", "503 passed", "8 类"):
+        assert token in docs14, f"docs/14 missing {token!r}"
     m9 = _read("acceptance/m9_acceptance.md")
     for token in ("UAT-26", "UAT-28", "UAT-29", "full_400_v1", "verify_all.ps1"):
         assert token in m9, f"acceptance/m9_acceptance.md missing {token!r}"

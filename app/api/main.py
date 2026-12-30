@@ -15,16 +15,31 @@ from fastapi.responses import JSONResponse
 
 from app.api.deps import resolve_control_database
 from app.api.errors import envelope, install_error_handlers, trace_id_for
-from app.api.routes import analyses, decisions, evaluations, execution, governance, replenishment, workbench
+from app.api.routes import (
+    analyses, decisions, evaluations, execution, governance, observability, replenishment, workbench,
+)
 from app.api.schemas import HealthResponse, ReadyResponse
 from app.api.worker import AnalysisWorker
 from app.infrastructure.db import business_connect
+from app.infrastructure.metrics import record_http_request
 
 logger = logging.getLogger("asa.api")
 
 
 def _select_database(database: str | None) -> str | None:
     return database
+
+
+def _route_template(request: Request) -> str:
+    route = request.scope.get("route")
+    if route is not None and getattr(route, "path", None):
+        return str(route.path)
+    path = request.url.path
+    for candidate in getattr(request.app.router, "routes", []):
+        path_regex = getattr(candidate, "path_regex", None)
+        if path_regex is not None and path_regex.match(path):
+            return str(getattr(candidate, "path", "unmatched"))
+    return "unmatched"
 
 
 def _project_version() -> str:
@@ -69,7 +84,9 @@ def create_app(
         try:
             response = await call_next(request)
         except Exception:
-            elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+            elapsed_s = time.perf_counter() - started
+            elapsed_ms = round(elapsed_s * 1000, 2)
+            record_http_request(request.method, _route_template(request), 500, elapsed_s)
             logger.exception(
                 "http_request trace_id=%s method=%s path=%s status=500 latency_ms=%.2f",
                 trace, request.method, request.url.path, elapsed_ms,
@@ -79,7 +96,9 @@ def create_app(
                 },
             )
             raise
-        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+        elapsed_s = time.perf_counter() - started
+        elapsed_ms = round(elapsed_s * 1000, 2)
+        record_http_request(request.method, _route_template(request), response.status_code, elapsed_s)
         response.headers.setdefault("X-Trace-Id", trace)
         logger.info(
             "http_request trace_id=%s method=%s path=%s status=%s latency_ms=%.2f",
@@ -136,6 +155,7 @@ def create_app(
     app.include_router(evaluations.router)
     app.include_router(execution.router)
     app.include_router(replenishment.router)
+    app.include_router(observability.router)
     return app
 
 

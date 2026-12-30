@@ -13,6 +13,12 @@ import jsonschema
 
 from app.domain.errors import AppError, ErrorCode
 from app.infrastructure.budget import RunBudget
+from app.infrastructure.metrics import (
+    record_model_call,
+    record_model_degraded,
+    record_model_retry,
+    record_model_tokens,
+)
 
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -28,6 +34,7 @@ class ModelConfig:
     api_key: str | None = field(default=None, repr=False)
     timeout_s: float = 20.0
     max_retries: int = 1
+    retry_backoff_s: float = 0.5
     max_tokens: int = 1024
     temperature: float = 0.0
 
@@ -39,6 +46,7 @@ class ModelConfig:
         )
         timeout_raw = os.environ.get("ASA_LLM_TIMEOUT_S", "20")
         retries_raw = os.environ.get("ASA_LLM_MAX_RETRIES", "1")
+        backoff_raw = os.environ.get("ASA_LLM_RETRY_BACKOFF_S", "0.5")
         return cls(
             mode=mode,
             base_url=os.environ.get("ASA_LLM_BASE_URL") or DEFAULT_BASE_URL,
@@ -47,6 +55,7 @@ class ModelConfig:
             api_key=(os.environ.get("ASA_LLM_API_KEY") or "").strip() or None,
             timeout_s=float(timeout_raw),
             max_retries=max(0, int(retries_raw)),
+            retry_backoff_s=max(0.0, float(backoff_raw)),
         )
 
 
@@ -112,6 +121,7 @@ class ModelGateway:
         client: httpx.Client | None = None,
         rule_handler: Handler | None = None,
         scripted_handler: Handler | None = None,
+        sleep_fn: Callable[[float], None] | None = None,
     ):
         self.config = config or ModelConfig.from_env()
         if self.config.mode not in {"rule", "scripted", "live"}:
@@ -119,6 +129,7 @@ class ModelGateway:
         self._client = client
         self._rule_handler = rule_handler
         self._scripted_handler = scripted_handler
+        self._sleep = sleep_fn or time.sleep
 
     def _local_response(
         self,
@@ -136,22 +147,30 @@ class ModelGateway:
         if budget is not None:
             budget.reserve_model_call()
         if handler is None:
+            record_model_call(mode, purpose, "error")
             raise AppError(ErrorCode.MODEL_UNAVAILABLE, f"no {mode} model handler configured")
         try:
             raw = handler(purpose, messages)
         except AppError:
+            record_model_call(mode, purpose, "error")
             raise
         except Exception as exc:  # noqa: BLE001
+            record_model_call(mode, purpose, "error")
             raise AppError(ErrorCode.MODEL_UNAVAILABLE, f"{mode} model handler failed") from exc
-        if isinstance(raw, (dict, list)):
-            content = json.dumps(raw, ensure_ascii=False, sort_keys=True)
-            structured = _parse_structured(content, response_schema) if response_schema is not None else raw
-        elif isinstance(raw, str):
-            content = raw
-            structured = _parse_structured(content, response_schema)
-        else:
-            raise AppError(ErrorCode.MODEL_OUTPUT_INVALID, "model handler returned unsupported type")
+        try:
+            if isinstance(raw, (dict, list)):
+                content = json.dumps(raw, ensure_ascii=False, sort_keys=True)
+                structured = _parse_structured(content, response_schema) if response_schema is not None else raw
+            elif isinstance(raw, str):
+                content = raw
+                structured = _parse_structured(content, response_schema)
+            else:
+                raise AppError(ErrorCode.MODEL_OUTPUT_INVALID, "model handler returned unsupported type")
+        except AppError:
+            record_model_call(mode, purpose, "invalid_output")
+            raise
         latency_ms = int((time.monotonic() - started) * 1000)
+        record_model_call(mode, purpose, "success")
         return ModelResponse(
             mode=mode,
             model=f"{mode}-baseline",
@@ -199,6 +218,14 @@ class ModelGateway:
             max_retries=self.config.max_retries if max_retries is None else max(0, int(max_retries)),
         )
 
+    def _retry_after_failure(self, attempt: int, max_retries: int, purpose: str) -> None:
+        if attempt >= max_retries:
+            return
+        record_model_retry("live", purpose)
+        delay = min(5.0, max(0.0, float(self.config.retry_backoff_s)) * (2 ** attempt))
+        if delay > 0:
+            self._sleep(delay)
+
     def _call_live(
         self,
         *,
@@ -233,7 +260,7 @@ class ModelGateway:
                     "max_tokens": self.config.max_tokens,
                     "temperature": self.config.temperature,
                 }
-                for _attempt in range(max_retries + 1):
+                for attempt in range(max_retries + 1):
                     if budget is not None:
                         budget.reserve_model_call()
                     total_attempts += 1
@@ -241,15 +268,22 @@ class ModelGateway:
                         resp = client.post(url, json=payload, headers=headers, timeout=timeout_s)
                     except httpx.TimeoutException:
                         last_error = AppError(ErrorCode.MODEL_TIMEOUT, "model request timed out")
+                        record_model_call("live", purpose, "timeout")
+                        self._retry_after_failure(attempt, max_retries, purpose)
                         continue
                     except httpx.RequestError:
                         last_error = AppError(ErrorCode.MODEL_UNAVAILABLE, "model request failed")
+                        record_model_call("live", purpose, "request_error")
+                        self._retry_after_failure(attempt, max_retries, purpose)
                         continue
                     if resp.status_code == 429 or resp.status_code >= 500:
                         last_error = AppError(ErrorCode.MODEL_UNAVAILABLE, f"NVIDIA NIM returned HTTP {resp.status_code}")
+                        record_model_call("live", purpose, "http_error")
+                        self._retry_after_failure(attempt, max_retries, purpose)
                         continue
                     if resp.status_code != 200:
                         last_error = AppError(ErrorCode.MODEL_UNAVAILABLE, f"NVIDIA NIM returned HTTP {resp.status_code}")
+                        record_model_call("live", purpose, "http_error")
                         break  # do not retry auth/4xx on the same model
                     try:
                         data = resp.json()
@@ -258,13 +292,21 @@ class ModelGateway:
                             raise ValueError("empty content")
                     except (ValueError, KeyError, IndexError, TypeError):
                         last_error = AppError(ErrorCode.MODEL_OUTPUT_INVALID, "invalid model response payload")
+                        record_model_call("live", purpose, "invalid_output")
+                        self._retry_after_failure(attempt, max_retries, purpose)
                         continue
                     usage = data.get("usage") or {}
                     try:
                         structured = _parse_structured(content, response_schema)
                     except AppError as exc:
                         last_error = exc
+                        record_model_call("live", purpose, "invalid_output")
+                        self._retry_after_failure(attempt, max_retries, purpose)
                         continue
+                    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+                    completion_tokens = int(usage.get("completion_tokens") or 0)
+                    record_model_call("live", purpose, "success")
+                    record_model_tokens("live", prompt_tokens, completion_tokens)
                     returned_model = str(data.get("model") or model_name)
                     return ModelResponse(
                         mode="live",
@@ -272,8 +314,8 @@ class ModelGateway:
                         model_version=returned_model,
                         content=content,
                         structured=structured,
-                        prompt_tokens=int(usage.get("prompt_tokens") or 0),
-                        completion_tokens=int(usage.get("completion_tokens") or 0),
+                        prompt_tokens=prompt_tokens,
+                        completion_tokens=completion_tokens,
                         total_tokens=int(usage.get("total_tokens") or 0),
                         latency_ms=int((time.monotonic() - started) * 1000),
                         attempts=total_attempts,
@@ -303,6 +345,7 @@ class ModelGateway:
                 raise
             if self._rule_handler is None:
                 raise
+            record_model_degraded(exc.code.value)
             return self._local_response(
                 mode="rule", handler=self._rule_handler, purpose=purpose, messages=messages,
                 response_schema=response_schema, budget=budget, started=time.monotonic(),
