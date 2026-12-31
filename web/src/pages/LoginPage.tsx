@@ -123,25 +123,22 @@ export default function LoginPage() {
               ASA 多 Agent 工作台 · 开发登录
             </Typography.Title>
             <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-              仅用于本地开发与验收：选择 fixtures 中的租户 / 用户 / 环境组合，身份写入 sessionStorage 并随请求头发送，
-              不保存密码、不接入真实认证。所有读写仍由服务端校验角色与数据范围。
+              仅用于本地开发与验收：选择租户 / 用户 / 环境后进入工作台。身份只在当前标签页会话内保存，
+              不保存密码、不接入真实认证；所有读写仍由服务端校验角色与数据范围。
             </Typography.Paragraph>
           </div>
 
-          <Alert
-            type="info"
-            showIcon
-            message="身份只在当前浏览器标签页会话内有效"
-            description="切换租户或角色可验证跨用户/跨环境隔离；写操作（审批、执行、认领/关闭预警）仍受服务端权限和二次确认保护。"
-          />
+          <Typography.Text type="secondary">
+            切换租户或角色可验证跨用户 / 跨环境隔离；审批、执行、认领 / 关闭预警等写操作仍受服务端权限与二次确认保护。
+          </Typography.Text>
 
           <Radio.Group
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
-            style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }}
+            className="identity-grid"
           >
             {FIXTURE_IDENTITIES.map((item, idx) => (
-              <Radio key={`${item.tenant_id}-${item.env_id}-${item.user_id}`} value={idx} style={{ width: "100%", padding: "8px 10px", border: "1px solid #e5e7eb", borderRadius: 6, margin: 0 }}>
+              <Radio key={`${item.tenant_id}-${item.env_id}-${item.user_id}`} value={idx}>
                 <div className="identity-option">
                   <Space size={6} wrap>
                     <strong>{item.user_id}</strong>
@@ -158,9 +155,10 @@ export default function LoginPage() {
           <Button type="primary" size="large" block icon={<ArrowRightOutlined />} onClick={enterDev}>
             以 {identity.user_id}（{identity.roles.join(" / ")}）进入工作台
           </Button>
-          <Typography.Text type="secondary" className="mono">
-            开发后端：http://127.0.0.1:8030 · 前端代理 /api → 8030
-          </Typography.Text>
+          <details className="tech-details" style={{ marginTop: 0 }}>
+            <summary>开发环境信息</summary>
+            <span className="mono">开发后端：http://127.0.0.1:8030 · 前端代理 /api → 8030</span>
+          </details>
         </Space>
       </Card>
     </div>

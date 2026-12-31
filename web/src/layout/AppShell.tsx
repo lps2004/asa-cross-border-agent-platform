@@ -93,7 +93,6 @@ export default function AppShell() {
               {identity.warehouse_id && <Tag color="cyan">{identity.warehouse_id}</Tag>}
             </Space>
             <Button
-              size="small"
               icon={<LogoutOutlined />}
               onClick={() => {
                 queryClient.clear();

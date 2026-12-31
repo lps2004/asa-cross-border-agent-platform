@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Col, Descriptions, Empty, Progress, Row, Space, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { api, emptyDash, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
+import StatusStrip from "../components/StatusStrip";
 import {
   dataDomainLabel, entityTypeLabel, friendlyStatusLabel, importStatusDisplay,
   issueStatusDisplay, issueTypeLabel, qualitySummary, receiptBlockReasonText, receiptInspectionDisplay,
@@ -75,17 +76,16 @@ export default function QualityPage() {
 
       {data && summary && (
         <div className="stack">
-          <Alert
-            type={data.blocked ? "error" : "success"}
-            showIcon
-            message={data.blocked ? `质量门禁：存在 ${issues.length} 个阻断项（待处理 / 已隔离）` : "质量门禁：当前无阻断项"}
-            description={`租户 ${data.tenant_id} · 环境 ${data.env_id} · 只读聚合展示（缺失字段不补 0、不伪造健康）`}
+          <StatusStrip
+            tone={data.blocked ? "danger" : "success"}
+            title={data.blocked ? `质量门禁：存在 ${issues.length} 个阻断项` : "质量门禁：当前无阻断项"}
+            detail={`租户 ${data.tenant_id} · 环境 ${data.env_id} · 缺失字段不补 0、不伪造健康`}
           />
 
           <div className="kpi-grid evaluation-summary-grid">
             <Card size="small" className="summary-card">
               <div className="kpi-label">质量门禁</div>
-              <div className="kpi-value" style={{ color: data.blocked ? "#cf1322" : "#389e0d" }}>{data.blocked ? "存在阻断" : "正常"}</div>
+              <div className={`kpi-value ${data.blocked ? "text-danger" : "text-success"}`}>{data.blocked ? "存在阻断" : "正常"}</div>
               <div className="kpi-label">阻断项 {summary.issueCount} 个</div>
               <div className="summary-card-footer">
                 <Tag color={data.blocked ? "red" : "green"}>{data.blocked ? "已阻断" : "通过"}</Tag>
@@ -260,9 +260,9 @@ export default function QualityPage() {
                 size="small"
                 dataSource={coverageRows}
                 pagination={false}
-                scroll={{ x: 1250 }}
+                scroll={{ x: 1000 }}
                 columns={[
-                  { title: "数据域", dataIndex: "data_domain", width: 140, render: (v: string) => <Tag color="geekblue" title={v}>{dataDomainLabel(v)}</Tag> },
+                  { title: "数据域", dataIndex: "data_domain", width: 160, render: (v: string) => <Tag color="geekblue" title={v}>{dataDomainLabel(v)}</Tag> },
                   {
                     title: "覆盖率", width: 220,
                     render: (_: unknown, r: CoverageRow) => r.expected_count === 0 ? (
@@ -274,11 +274,33 @@ export default function QualityPage() {
                       </div>
                     ),
                   },
-                  { title: "缺失 ID", width: 260, render: (_: unknown, r: CoverageRow) => r.missing_ids?.length ? <span className="mono break">{r.missing_ids.join(", ")}</span> : <span className="muted">无</span> },
-                  { title: "过期 ID", width: 260, render: (_: unknown, r: CoverageRow) => r.stale_ids?.length ? <span className="mono break">{r.stale_ids.join(", ")}</span> : <span className="muted">无</span> },
-                  { title: "新鲜", width: 80, render: (_: unknown, r: CoverageRow) => r.expected_count === 0 ? <Tag>—</Tag> : <Tag color={r.fresh ? "green" : "red"}>{r.fresh ? "是" : "否"}</Tag> },
-                  { title: "最近源更新", dataIndex: "last_source_updated_at", width: 165, render: (v: string | null) => <span className="mono">{v ? fmtTime(v) : "—"}</span> },
-                  { title: "最近观测", dataIndex: "last_observed_at", width: 165, render: (v: string | null) => <span className="mono">{v ? fmtTime(v) : "—"}</span> },
+                  {
+                    title: "缺失 / 过期 ID", width: 300,
+                    render: (_: unknown, r: CoverageRow) => {
+                      const missing = r.missing_ids ?? [];
+                      const stale = r.stale_ids ?? [];
+                      if (missing.length === 0 && stale.length === 0) return <span className="muted">无</span>;
+                      return (
+                        <details className="tech-details" style={{ marginTop: 0 }}>
+                          <summary>缺失 {missing.length} · 过期 {stale.length}（展开查看）</summary>
+                          <div className="mono break mt-8">
+                            <div>缺失：{missing.length ? missing.join(", ") : "无"}</div>
+                            <div>过期：{stale.length ? stale.join(", ") : "无"}</div>
+                          </div>
+                        </details>
+                      );
+                    },
+                  },
+                  { title: "新鲜度", width: 100, render: (_: unknown, r: CoverageRow) => r.expected_count === 0 ? <Tag>—</Tag> : <Tag color={r.fresh ? "green" : "red"}>{r.fresh ? "新鲜" : "过期"}</Tag> },
+                  {
+                    title: "最近源更新 / 观测", width: 220,
+                    render: (_: unknown, r: CoverageRow) => (
+                      <div className="mono" style={{ fontSize: 12, lineHeight: 1.5 }}>
+                        <div>源 {r.last_source_updated_at ? fmtTime(r.last_source_updated_at) : "—"}</div>
+                        <div className="muted">观测 {r.last_observed_at ? fmtTime(r.last_observed_at) : "—"}</div>
+                      </div>
+                    ),
+                  },
                 ]}
               />
             )}
@@ -317,16 +339,16 @@ export default function QualityPage() {
                 size="small"
                 dataSource={data.import_jobs}
                 pagination={false}
-                scroll={{ x: 1250 }}
+                scroll={{ x: 1080 }}
                 columns={[
-                  { title: "任务编号", dataIndex: "job_id", width: 190, render: (v: string) => <span className="mono">{v}</span> },
-                  { title: "连接器 / 数据域", width: 190, render: (_: unknown, r) => <span>{r.connector_id} <Tag title={r.data_domain}>{dataDomainLabel(r.data_domain)}</Tag></span> },
+                  { title: "任务编号", dataIndex: "job_id", width: 170, render: (v: string) => <span className="mono">{v}</span> },
+                  { title: "连接器 / 数据域", width: 170, render: (_: unknown, r) => <span>{r.connector_id} <Tag title={r.data_domain}>{dataDomainLabel(r.data_domain)}</Tag></span> },
                   { title: "文件名", dataIndex: "filename", ellipsis: true },
-                  { title: "状态", dataIndex: "status", width: 110, render: (v: string) => { const meta = importStatusDisplay(v); return <Tag color={meta.color}>{meta.label}</Tag>; } },
-                  { title: "已处理 / 总数", width: 110, render: (_: unknown, r) => `${r.processed_rows} / ${r.total_rows}` },
-                  { title: "新增 / 未变 / 无效", width: 150, render: (_: unknown, r) => `${r.inserted_rows} / ${r.unchanged_rows} / ${r.invalid_rows}` },
-                  { title: "错误", render: (_: unknown, r) => <JsonDetails value={r.errors} /> },
-                  { title: "创建 / 完成时间", width: 210, render: (_: unknown, r) => <span className="mono">{fmtTime(r.created_at)}<br />{fmtTime(r.finished_at)}</span> },
+                  { title: "状态", dataIndex: "status", width: 100, render: (v: string) => { const meta = importStatusDisplay(v); return <Tag color={meta.color}>{meta.label}</Tag>; } },
+                  { title: "已处理 / 总数", width: 100, render: (_: unknown, r) => `${r.processed_rows} / ${r.total_rows}` },
+                  { title: "新增 / 未变 / 无效", width: 130, render: (_: unknown, r) => `${r.inserted_rows} / ${r.unchanged_rows} / ${r.invalid_rows}` },
+                  { title: "错误", width: 80, render: (_: unknown, r) => <JsonDetails value={r.errors} /> },
+                  { title: "创建 / 完成时间", width: 190, render: (_: unknown, r) => <span className="mono">{fmtTime(r.created_at)}<br />{fmtTime(r.finished_at)}</span> },
                 ]}
               />
             )}

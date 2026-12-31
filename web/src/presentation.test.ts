@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  compareNullableDateAsc,
   evaluationStatusDisplay,
+  filterReplenishmentLines,
   formatMoneyCents,
   friendlyStatusLabel,
   inboundBatchStatusDisplay,
+  productDisplay,
   promoUpliftSourceLabel,
   qualitySummary,
   receiptBlockReasonText,
   receiptInspectionDisplay,
   replenishmentClassDisplay,
   roleLabel,
+  shortPolicyVersion,
   skipReasonLabel,
   sortReplenishmentLines,
   supplyBlockReasonLabel,
@@ -54,6 +58,28 @@ describe("presentation helpers", () => {
     }).snapshotVersion).toBeNull();
   });
 
+  it("maps every canonical SKU to readable demo product metadata and keeps a safe fallback", () => {
+    expect(productDisplay("SKU-1001", "合成商品 SKU-1001")).toEqual({
+      name: "折叠收纳箱",
+      spec: "30L 中号",
+      category: "家居收纳",
+      categoryKey: "home_storage",
+    });
+    expect(productDisplay("SKU-1007", "合成商品 SKU-1007")).toMatchObject({
+      name: "宠物自动饮水机",
+      category: "宠物用品",
+    });
+    const canonical = Array.from({ length: 16 }, (_, i) => productDisplay(`SKU-${1001 + i}`));
+    expect(canonical.every((item) => item.name !== "未命名商品" && item.spec !== "规格待补充")).toBe(true);
+    expect(productDisplay("SKU-9999", "合成商品 SKU-9999")).toMatchObject({
+      name: "未命名商品",
+      spec: "规格待补充",
+      category: "其他商品",
+      categoryKey: "other",
+    });
+    expect(productDisplay("SKU-9999", "折叠桌").name).toBe("折叠桌");
+  });
+
   it("maps replenishment classes and sorts actionable SKUs first", () => {
     expect(replenishmentClassDisplay("STOCKOUT_RISK")).toEqual({ label: "断货风险", color: "red" });
     expect(replenishmentClassDisplay("PROMO_STOCK")).toEqual({ label: "促销备货", color: "gold" });
@@ -89,5 +115,50 @@ describe("presentation helpers", () => {
     expect(sortReplenishmentLines(rows).map((r) => r.sku_id)).toEqual([
       "SKU-1001", "SKU-1005", "SKU-1009", "SKU-1013", "SKU-1015",
     ]);
+  });
+
+  it("filters replenishment lines by risk shortcut and classification", () => {
+    const rows = [
+      {
+        sku_id: "SKU-1001", classification: "STOCKOUT_RISK", suggested_qty: 40,
+        supply_blocked: false, order_urgent: true,
+        supply_warnings: [{ code: "LATE_IN_TRANSIT" }],
+      },
+      {
+        sku_id: "SKU-1002", classification: "STOCKOUT_RISK", suggested_qty: 0,
+        supply_blocked: true, order_urgent: false,
+        supply_warnings: [{ code: "PENDING_INSPECTION" }],
+      },
+      {
+        sku_id: "SKU-1003", classification: "HEALTHY", suggested_qty: 0,
+        supply_blocked: false, order_urgent: false,
+        supply_warnings: [{ code: "ARRIVAL_AFTER_STOCKOUT" }],
+      },
+      {
+        sku_id: "SKU-1004", classification: "PROMO_STOCK", suggested_qty: 10,
+        supply_blocked: false, order_urgent: false,
+        supply_warnings: [],
+      },
+    ];
+    expect(filterReplenishmentLines(rows, "all").map((r) => r.sku_id)).toEqual([
+      "SKU-1001", "SKU-1002", "SKU-1003", "SKU-1004",
+    ]);
+    expect(filterReplenishmentLines(rows, "suggested").map((r) => r.sku_id)).toEqual(["SKU-1001", "SKU-1004"]);
+    expect(filterReplenishmentLines(rows, "urgent").map((r) => r.sku_id)).toEqual(["SKU-1001"]);
+    expect(filterReplenishmentLines(rows, "blocked").map((r) => r.sku_id)).toEqual(["SKU-1002"]);
+    expect(filterReplenishmentLines(rows, "transit").map((r) => r.sku_id)).toEqual(["SKU-1001", "SKU-1002"]);
+    expect(filterReplenishmentLines(rows, "HEALTHY").map((r) => r.sku_id)).toEqual(["SKU-1003"]);
+    expect(filterReplenishmentLines(rows, "unknown")).toEqual([]);
+  });
+
+  it("sorts nullable dates with missing dates last and shortens policy versions", () => {
+    expect(["2027-01-05", null, "2026-12-31"].sort(compareNullableDateAsc)).toEqual([
+      "2026-12-31", "2027-01-05", null,
+    ]);
+    expect(compareNullableDateAsc(undefined, "2026-12-31")).toBeGreaterThan(0);
+    expect(compareNullableDateAsc("2026-12-31", null)).toBeLessThan(0);
+    expect(shortPolicyVersion("SP-2027-03-v4")).toBe("v4");
+    expect(shortPolicyVersion("CUSTOM-V12.3")).toBe("v12.3");
+    expect(shortPolicyVersion("draft")).toBe("draft");
   });
 });

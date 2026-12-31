@@ -464,6 +464,56 @@ export function evaluationSubtypeLabel(subtype: string): string {
   return labels[subtype] ?? subtype;
 }
 
+export type ProductCategoryKey =
+  | "home_storage"
+  | "kitchen"
+  | "outdoor"
+  | "pet"
+  | "electronics"
+  | "beauty"
+  | "travel"
+  | "other";
+
+export interface ProductDisplayInfo {
+  name: string;
+  spec: string;
+  category: string;
+  categoryKey: ProductCategoryKey;
+}
+
+// 仅用于工作台展示的仿真商品目录：保持 SKU 编号为稳定业务键，不修改冻结快照与补货口径。
+const PRODUCT_DISPLAY: Record<string, ProductDisplayInfo> = {
+  "SKU-1001": { name: "折叠收纳箱", spec: "30L 中号", category: "家居收纳", categoryKey: "home_storage" },
+  "SKU-1002": { name: "真空压缩收纳袋", spec: "8 件套", category: "家居收纳", categoryKey: "home_storage" },
+  "SKU-1003": { name: "不锈钢保温杯", spec: "500ml", category: "厨房用品", categoryKey: "kitchen" },
+  "SKU-1004": { name: "硅胶厨房工具套装", spec: "5 件套", category: "厨房用品", categoryKey: "kitchen" },
+  "SKU-1005": { name: "防水露营地垫", spec: "200×200cm", category: "户外运动", categoryKey: "outdoor" },
+  "SKU-1006": { name: "便携折叠露营椅", spec: "卡其色", category: "户外运动", categoryKey: "outdoor" },
+  "SKU-1007": { name: "宠物自动饮水机", spec: "2.5L", category: "宠物用品", categoryKey: "pet" },
+  "SKU-1008": { name: "猫抓板", spec: "耐磨瓦楞款", category: "宠物用品", categoryKey: "pet" },
+  "SKU-1009": { name: "桌面手机支架", spec: "可折叠", category: "3C 配件", categoryKey: "electronics" },
+  "SKU-1010": { name: "快充数据线", spec: "1.5m", category: "3C 配件", categoryKey: "electronics" },
+  "SKU-1011": { name: "无线蓝牙耳机", spec: "入耳式", category: "3C 配件", categoryKey: "electronics" },
+  "SKU-1012": { name: "旅行分装瓶套装", spec: "6 件套", category: "美妆个护", categoryKey: "beauty" },
+  "SKU-1013": { name: "便携化妆镜", spec: "LED 补光", category: "美妆个护", categoryKey: "beauty" },
+  "SKU-1014": { name: "双层化妆包", spec: "大容量", category: "美妆个护", categoryKey: "beauty" },
+  "SKU-1015": { name: "登山速干帽", spec: "均码", category: "户外运动", categoryKey: "outdoor" },
+  "SKU-1016": { name: "防水洗漱收纳包", spec: "旅行款", category: "旅行用品", categoryKey: "travel" },
+};
+
+export function productDisplay(skuId: string, fallbackTitle?: string | null): ProductDisplayInfo {
+  const known = PRODUCT_DISPLAY[skuId];
+  if (known) return known;
+  const cleaned = (fallbackTitle ?? "").replace(/^合成商品\s*/, "").trim();
+  const fallbackName = cleaned && cleaned !== skuId ? cleaned : "未命名商品";
+  return {
+    name: fallbackName,
+    spec: "规格待补充",
+    category: "其他商品",
+    categoryKey: "other",
+  };
+}
+
 export function replenishmentClassDisplay(classification?: string | null): StatusMeta {
   switch (classification) {
     case "STOCKOUT_RISK": return { label: "断货风险", color: "red" };
@@ -544,4 +594,42 @@ export function sortReplenishmentLines<
     }
     return String(ka[4]).localeCompare(String(kb[4]));
   });
+}
+
+type ReplenishmentFilterInput = {
+  classification: string;
+  suggested_qty: number;
+  supply_blocked: boolean;
+  order_urgent: boolean;
+  supply_warnings: ReadonlyArray<{ code: string }>;
+};
+
+export function hasInTransitWarning(
+  line: Pick<ReplenishmentFilterInput, "supply_warnings">,
+): boolean {
+  return line.supply_warnings.some((warning) => warning.code !== "ARRIVAL_AFTER_STOCKOUT");
+}
+
+export function filterReplenishmentLines<T extends ReplenishmentFilterInput>(
+  lines: T[],
+  filter: string,
+): T[] {
+  if (filter === "all") return lines;
+  if (filter === "suggested") return lines.filter((line) => line.suggested_qty > 0);
+  if (filter === "urgent") return lines.filter((line) => line.order_urgent);
+  if (filter === "blocked") return lines.filter((line) => line.supply_blocked);
+  if (filter === "transit") return lines.filter(hasInTransitWarning);
+  return lines.filter((line) => line.classification === filter);
+}
+
+export function compareNullableDateAsc(a?: string | null, b?: string | null): number {
+  if (a === b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  return a.localeCompare(b);
+}
+
+export function shortPolicyVersion(version: string): string {
+  const match = version.match(/(v\d+(?:\.\d+)*)$/i);
+  return match ? match[1].toLowerCase() : version;
 }

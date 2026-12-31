@@ -28,7 +28,7 @@ export default function DashboardPage() {
   const unknownReceipts = receipts.filter((r) => r.state === "UNKNOWN");
   const analysisScripted = evals.data?.analysis.scripted;
   const evalSummary = evals.data
-    ? `执行规则 ${evals.data.execution.rule.score ?? "—"} · 执行脚本 ${evals.data.execution.scripted.score ?? "—"} · 实时模式 ${friendlyStatusLabel(evals.data.execution.live.status)}`
+    ? `执行 ${evals.data.execution.rule.score ?? "—"}/${evals.data.execution.scripted.score ?? "—"} · 实时${friendlyStatusLabel(evals.data.execution.live.status)}`
     : "—";
   const blocking = quality.data?.blocking_issues?.length ?? 0;
 
@@ -44,12 +44,12 @@ export default function DashboardPage() {
   const latestAnalysis = analyses.data?.items[0];
 
   const kpis = [
-    { label: "数据健康阻断项", value: quality.isLoading ? "…" : quality.data ? blocking : "—", sub: quality.data ? (quality.data.blocked ? "存在阻断，质量门禁未通过" : "无阻断项") : "数据不可用", color: blocking > 0 ? "#cf1322" : "#389e0d", to: "/quality", extra: quality.data?.latest_snapshot ? `快照 v${quality.data.latest_snapshot.version}` : "无快照" },
-    { label: "待审批", value: overview.isLoading ? "…" : String(pendingApprovals.length), sub: `当前用户可见范围内共 ${approvals.length} 条审批记录`, color: pendingApprovals.length > 0 ? "#d46b08" : undefined, to: "/approvals", extra: pendingApprovals.some((a) => a.risk_tier === "HIGH") ? "含高风险，需双人审批提示" : "按服务端范围过滤" },
-    { label: "回执异常 / 结果待确认", value: overview.isLoading ? "…" : String(abnormalReceipts.length), sub: `其中结果待确认（UNKNOWN）${unknownReceipts.length} 条`, color: unknownReceipts.length > 0 ? "#d46b08" : abnormalReceipts.length > 0 ? "#cf1322" : "#389e0d", to: "/approvals?tab=receipts", extra: "结果待确认不显示为失败，不自动重发" },
-    { label: "待处理预警", value: alerts.isLoading ? "…" : String(alerts.data?.count ?? 0), sub: "当前环境待处理（OPEN）预警", color: (alerts.data?.count ?? 0) > 0 ? "#d46b08" : "#389e0d", to: "/alerts", extra: identity.tenant_id + " / " + identity.env_id },
-    { label: "最近分析", value: analyses.isLoading ? "…" : String(analyses.data?.total ?? 0), sub: "当前用户可见分析任务总数", to: "/analysis", extra: latestAnalysis ? `最近：${analysisStatusDisplay(latestAnalysis.status).label} · v${latestAnalysis.plan_version}` : "尚无分析" },
-    { label: "评测摘要（只读）", value: analysisScripted?.honest_score ?? "—", sub: "分析面脚本模式 · 真实通过 / 已执行", to: "/evaluations", extra: evalSummary },
+    { label: "数据健康阻断项", value: quality.isLoading ? "…" : quality.data ? blocking : "—", sub: quality.data ? (quality.data.blocked ? "存在阻断，质量门禁未通过" : "无阻断项") : "数据不可用", tone: blocking > 0 ? "danger" : "success", to: "/quality", extra: quality.data?.latest_snapshot ? `快照 v${quality.data.latest_snapshot.version}` : "无快照" },
+    { label: "待审批", value: overview.isLoading ? "…" : String(pendingApprovals.length), sub: `当前可见范围共 ${approvals.length} 条审批记录`, tone: pendingApprovals.length > 0 ? "warning" : undefined, to: "/approvals", extra: pendingApprovals.some((a) => a.risk_tier === "HIGH") ? "含高风险，需双人审批" : "按用户可见范围过滤" },
+    { label: "回执异常 / 待确认", value: overview.isLoading ? "…" : String(abnormalReceipts.length), sub: `待确认 UNKNOWN ${unknownReceipts.length} 条`, tone: unknownReceipts.length > 0 ? "warning" : abnormalReceipts.length > 0 ? "danger" : "success", to: "/approvals?tab=receipts", extra: "待确认不显示为失败，不自动重发" },
+    { label: "待处理预警", value: alerts.isLoading ? "…" : String(alerts.data?.count ?? 0), sub: "当前环境待处理（OPEN）预警", tone: (alerts.data?.count ?? 0) > 0 ? "warning" : "success", to: "/alerts", extra: `${identity.tenant_id} / ${identity.env_id}` },
+    { label: "最近分析", value: analyses.isLoading ? "…" : String(analyses.data?.total ?? 0), sub: "当前用户可见分析任务总数", to: "/analysis", extra: latestAnalysis ? `最近：${analysisStatusDisplay(latestAnalysis.status).label} · 计划 v${latestAnalysis.plan_version}` : "尚无分析任务" },
+    { label: "评测摘要（只读）", value: analysisScripted?.honest_score ?? "—", sub: "分析面真实通过 / 已执行", to: "/evaluations", extra: evalSummary },
   ];
 
   return (
@@ -70,12 +70,12 @@ export default function DashboardPage() {
         />
       )}
 
-      <div className="kpi-grid" style={{ marginBottom: 16 }}>
+      <div className="kpi-grid dashboard-kpi-grid" style={{ marginBottom: 12 }}>
         {kpis.map((kpi) => (
           <Link key={kpi.label} to={kpi.to} className="kpi-link">
             <Card className="kpi-card" size="small">
               <div className="kpi-label">{kpi.label}</div>
-              <div className="kpi-value" style={{ color: kpi.color }}>{kpi.value}</div>
+              <div className={`kpi-value${kpi.tone ? ` text-${kpi.tone}` : ""}`}>{kpi.value}</div>
               <div className="kpi-label">{kpi.sub}</div>
               <div className="identity-meta mt-8">{kpi.extra}</div>
             </Card>

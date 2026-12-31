@@ -20,6 +20,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       theme={{
         token: {
           colorPrimary: "#1f5fbf",
+          colorLink: "#0958d9",
+          colorTextSecondary: "#595959",
+          colorTextDescription: "#595959",
+          colorTextTertiary: "#595959",
           borderRadius: 6,
           colorBgLayout: "#f3f5f8",
           fontFamily: "'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif",

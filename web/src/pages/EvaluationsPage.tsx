@@ -3,6 +3,7 @@ import { Alert, Button, Card, Col, Descriptions, Empty, Row, Space, Table, Tag, 
 import { ReloadOutlined } from "@ant-design/icons";
 import { api, emptyDash, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
 import type { EvalAnalysisSummary, EvalExecutionSummary } from "../api/types";
+import StatusStrip from "../components/StatusStrip";
 import {
   evaluationStatusDisplay, evaluationSubtypeLabel, friendlyStatusLabel, hardGateLabel,
 } from "../presentation";
@@ -11,15 +12,16 @@ function execCard(label: string, item: EvalExecutionSummary) {
   const gate = evaluationStatusDisplay(item.gate_overall ?? item.report_status);
   return (
     <Card size="small" title={label} extra={<Tag color={gate.color}>{gate.label}</Tag>}>
-      <Descriptions size="small" column={1}>
-        <Descriptions.Item label="报告文件"><span className="mono">{item.file}</span></Descriptions.Item>
-        <Descriptions.Item label="通过 / 已执行"><strong>{item.score ?? `${item.passed ?? "—"} / ${item.executed ?? "—"}`}</strong></Descriptions.Item>
-        <Descriptions.Item label="失败 / 未执行">{item.failed ?? "—"} / {item.not_executed ?? "—"}</Descriptions.Item>
-        <Descriptions.Item label="用例总数">{item.selected_total ?? "—"}</Descriptions.Item>
-        <Descriptions.Item label="报告状态">
-          {friendlyStatusLabel(item.report_status)} · 报告{friendlyStatusLabel(item.status)}
-        </Descriptions.Item>
-      </Descriptions>
+      <div className="metric-row"><span>失败 / 未执行</span><strong>{item.failed ?? "—"} / {item.not_executed ?? "—"}</strong></div>
+      <div className="metric-row">
+        <span>报告状态</span>
+        <span>{friendlyStatusLabel(item.report_status)} · 报告{friendlyStatusLabel(item.status)}</span>
+      </div>
+      <div className="metric-row"><span>用例总数</span><span>{item.selected_total ?? "—"}</span></div>
+      <details className="tech-details">
+        <summary>报告文件</summary>
+        <span className="mono break">{item.file}</span>
+      </details>
     </Card>
   );
 }
@@ -29,16 +31,19 @@ function analysisCard(label: string, item: EvalAnalysisSummary) {
   const gate = evaluationStatusDisplay(item.gate_overall);
   return (
     <Card size="small" title={label} extra={<Tag color={gate.color}>{gate.label}</Tag>}>
-      <Descriptions size="small" column={1}>
-        <Descriptions.Item label="报告文件"><span className="mono">{item.file}</span></Descriptions.Item>
-        <Descriptions.Item label="真实通过 / 已执行"><strong>{item.honest_score ?? `${item.passed ?? "—"} / ${item.executed ?? "—"}`}</strong></Descriptions.Item>
-        <Descriptions.Item label="失败 / 未执行">{emptyDash(item.failed)} / {emptyDash(item.not_executed)}</Descriptions.Item>
-        <Descriptions.Item label="通过率（含未执行分母）">{item.pass_rate !== undefined && item.pass_rate !== null ? `${(item.pass_rate * 100).toFixed(2)}%` : "—"}</Descriptions.Item>
-        <Descriptions.Item label="图查询未执行（M7 报告历史口径）">{emptyDash(item.nl2cypher_not_executed)}</Descriptions.Item>
-        <Descriptions.Item label="目标可执行 / 用例总数">{emptyDash(item.executable_target)} / {emptyDash(item.selected_total)}</Descriptions.Item>
-        <Descriptions.Item label="硬门槛全部为 0">{item.hard_gates_ok ? <Tag color="green">是</Tag> : <Tag color="red">否</Tag>}</Descriptions.Item>
-      </Descriptions>
-      <div className="section-label mt-16">硬门槛计数（全部为 0 才通过）</div>
+      <div className="metric-row">
+        <span>通过率（含未执行分母）</span>
+        <strong>{item.pass_rate !== undefined && item.pass_rate !== null ? `${(item.pass_rate * 100).toFixed(2)}%` : "—"}</strong>
+      </div>
+      <div className="metric-row">
+        <span>目标可执行 / 用例总数</span>
+        <span>{emptyDash(item.executable_target)} / {emptyDash(item.selected_total)}</span>
+      </div>
+      <div className="metric-row">
+        <span>硬门槛全部为 0</span>
+        {item.hard_gates_ok ? <Tag color="green">是</Tag> : <Tag color="red">否</Tag>}
+      </div>
+      <div className="section-label mt-8">硬门槛计数（全部为 0 才通过）</div>
       {Object.keys(hard).length === 0 ? <Typography.Text type="secondary">报告未提供硬门槛计数</Typography.Text> : (
         <Space size={6} wrap>
           {Object.entries(hard).map(([k, v]) => (
@@ -46,6 +51,13 @@ function analysisCard(label: string, item: EvalAnalysisSummary) {
           ))}
         </Space>
       )}
+      <details className="tech-details">
+        <summary>报告与统计口径</summary>
+        <div className="metric-row"><span>报告文件</span><span className="mono break">{item.file}</span></div>
+        <div className="metric-row"><span>真实通过 / 已执行</span><span>{item.honest_score ?? `${item.passed ?? "—"} / ${item.executed ?? "—"}`}</span></div>
+        <div className="metric-row"><span>失败 / 未执行</span><span>{emptyDash(item.failed)} / {emptyDash(item.not_executed)}</span></div>
+        <div className="metric-row"><span>图查询未执行（M7 历史口径）</span><span>{emptyDash(item.nl2cypher_not_executed)}</span></div>
+      </details>
       {item.by_subtype && Object.keys(item.by_subtype).length > 0 && (
         <details className="tech-details">
           <summary>查看按子类型明细（{Object.keys(item.by_subtype).length} 类）</summary>
@@ -92,10 +104,10 @@ export default function EvaluationsPage() {
 
       {data && (
         <div className="stack">
-          <Alert
-            type="info" showIcon
-            message={`所有数据只读 · 生成于 ${fmtTime(data.generated_at)}`}
-            description="本页读取既有评测报告；不触发评测、不改写报告。"
+          <StatusStrip
+            tone="info"
+            title="只读评测看板"
+            detail={`生成于 ${fmtTime(data.generated_at)} · 读取既有评测报告，不触发评测、不改写报告`}
           />
 
           <div className="kpi-grid evaluation-summary-grid">
@@ -137,22 +149,31 @@ export default function EvaluationsPage() {
                 >
                   {data.execution.live.status === "BLOCKED" ? (
                     <>
-                      <Alert
-                        type="warning" showIcon className="mb-12"
-                        message="实时模式已阻断"
-                        description={
-                          <div>
-                            <div>缺少实时运行所需环境配置，未发起任何网络调用。</div>
-                            {data.execution.live.reason && <div className="mono mt-8" style={{ wordBreak: "break-all" }}>原因：{data.execution.live.reason}</div>}
-                          </div>
-                        }
+                      <StatusStrip
+                        tone="warning"
+                        className="mb-12"
+                        title="实时模式已阻断"
+                        detail="缺少实时运行所需环境配置，未发起任何网络调用"
                       />
-                      <Descriptions size="small" column={1}>
-                        <Descriptions.Item label="报告文件"><span className="mono">{data.execution.live.file}</span></Descriptions.Item>
-                        <Descriptions.Item label="尝试次数">{typeof data.execution.live.attempted === "boolean" ? (data.execution.live.attempted ? "是" : "否") : emptyDash(data.execution.live.attempted)}</Descriptions.Item>
-                        <Descriptions.Item label="网络调用">{emptyDash(data.execution.live.network_calls)}</Descriptions.Item>
-                        <Descriptions.Item label="所需环境">{Array.isArray(data.execution.live.required_env) ? data.execution.live.required_env.map((e: string) => <Tag key={e} className="mono">{e}</Tag>) : emptyDash(data.execution.live.required_env)}</Descriptions.Item>
-                      </Descriptions>
+                      {data.execution.live.reason && (
+                        <div className="mono mb-12" style={{ wordBreak: "break-all", fontSize: 12 }}>原因：{data.execution.live.reason}</div>
+                      )}
+                      <div className="metric-row">
+                        <span>尝试次数</span>
+                        <span>{typeof data.execution.live.attempted === "boolean" ? (data.execution.live.attempted ? "是" : "否") : emptyDash(data.execution.live.attempted)}</span>
+                      </div>
+                      <div className="metric-row">
+                        <span>网络调用</span>
+                        <span>{emptyDash(data.execution.live.network_calls)}</span>
+                      </div>
+                      <div className="metric-row">
+                        <span>所需环境</span>
+                        <span>{Array.isArray(data.execution.live.required_env) ? data.execution.live.required_env.map((e: string) => <Tag key={e} className="mono">{e}</Tag>) : emptyDash(data.execution.live.required_env)}</span>
+                      </div>
+                      <details className="tech-details">
+                        <summary>报告文件</summary>
+                        <span className="mono break">{data.execution.live.file}</span>
+                      </details>
                     </>
                   ) : (
                     <Typography.Text type="secondary">实时模式报告未处于阻断状态，或报告缺失（状态 {friendlyStatusLabel(data.execution.live.status)}）。</Typography.Text>

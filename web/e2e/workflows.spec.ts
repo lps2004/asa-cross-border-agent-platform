@@ -1,9 +1,28 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seedDemo } from "./demo-seed";
 
+test.use({ viewport: { width: 1440, height: 900 } });
+
 test.beforeAll(() => {
   seedDemo("workflow");
 });
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const metrics = await page.evaluate(() => {
+    const overflowingTables: string[] = [];
+    document.querySelectorAll<HTMLElement>(".ant-table-content, .ant-table-body").forEach((el) => {
+      if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2) {
+        overflowingTables.push(`${el.clientWidth}/${el.scrollWidth}`);
+      }
+    });
+    return {
+      pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      overflowingTables,
+    };
+  });
+  expect(metrics.pageOverflow, `page horizontal overflow: ${JSON.stringify(metrics)}`).toBeLessThanOrEqual(1);
+  expect(metrics.overflowingTables, `table inner horizontal overflow: ${JSON.stringify(metrics)}`).toEqual([]);
+}
 
 async function loginAs(page: Page, userId: string) {
   await page.goto("/login");
@@ -44,6 +63,59 @@ test("登录后逐页巡检全部工作台菜单且无页面异常", async ({ pa
     await expect(page.getByRole("heading", { name: stop.heading, level: 1 })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator(".ant-spin-spinning")).toHaveCount(0, { timeout: 15_000 });
     await expect(page.locator(".ant-alert-error")).toHaveCount(0);
+    await page.waitForTimeout(200);
+    await expectNoHorizontalOverflow(page);
+
+    if (stop.menu === "审批与执行" || stop.menu === "数据健康" || stop.menu === "评测看板") {
+      const strip = page.locator(".status-strip").first();
+      await expect(strip).toBeVisible();
+      const box = await strip.boundingBox();
+      expect(box!.height, `${stop.menu} status strip should stay compact`).toBeLessThanOrEqual(64);
+    }
+
+    if (stop.menu === "审批与执行") {
+      await expect(page.locator(".ant-table-cell-fix-right")).toHaveCount(0);
+    }
+
+    if (stop.menu === "预警与方案") {
+      await expect(page.locator(".ant-table-cell-fix-right")).toHaveCount(0);
+      const alertRow = page.locator(".ant-tabs-tabpane-active tbody tr.ant-table-row").first();
+      await expect(alertRow).toBeVisible({ timeout: 15_000 });
+      await alertRow.click();
+      await expect(page.getByText("时间窗", { exact: true })).toBeVisible();
+      await expect(page.getByText("规则版本", { exact: true })).toBeVisible();
+      await expect(page.getByText("认领人 / 时间", { exact: true })).toBeVisible();
+
+      await page.getByRole("tab", { name: /方案与候选比较/ }).click();
+      await expect(page.getByText("尚未选择方案")).toBeVisible();
+      await expect(page.getByRole("button", { name: "去预警列表选择" })).toBeVisible();
+
+      await page.getByRole("tab", { name: /效果观察/ }).click();
+      const obsRows = page.locator(".ant-tabs-tabpane-active tbody tr.ant-table-row");
+      if ((await obsRows.count()) > 0) {
+        await obsRows.first().getByRole("button", { name: "查看详情" }).click();
+        const drawer = page.locator(".ant-drawer-open");
+        await expect(drawer).toBeVisible();
+        await expect(drawer.getByText("基线", { exact: true })).toBeVisible();
+        await expect(drawer.getByText("观测值", { exact: true })).toBeVisible();
+        await expect(drawer.getByText("混杂因素", { exact: true })).toBeVisible();
+        await drawer.locator(".ant-drawer-close").click();
+        await expect(page.locator(".ant-drawer-open")).toHaveCount(0);
+      }
+      await page.getByRole("tab", { name: /预警列表/ }).click();
+    }
+
+    if (stop.menu === "经营问答") {
+      await expect(page.getByRole("button", { name: "提交分析" })).toBeVisible();
+      await expect(page.locator("details.tech-details")).toHaveCount(1);
+      await expect(page.getByText("知识检索词（可选）")).toHaveCount(0);
+      await page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select").click();
+      await page.locator(".ant-select-item-option").filter({ hasText: "知识问答" }).click();
+      await expect(page.getByText("知识检索词（可选）")).toBeVisible();
+      await page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select").click();
+      await page.locator(".ant-select-item-option").filter({ hasText: "补货建议" }).click();
+      await expect(page.getByText("知识检索词（可选）")).toHaveCount(0);
+    }
   }
 
   await expect(page.getByText("API 就绪")).toBeVisible();
@@ -56,6 +128,12 @@ test("A-01 部分批准补货 SKU，U-2001 触发执行并生成回执与核对"
   await loginAs(page, "A-01");
   await page.getByRole("menuitem", { name: "审批与执行" }).click();
   await expect(page.getByRole("heading", { name: "审批与执行", level: 1 })).toBeVisible();
+  await expect(page.locator(".status-strip").first()).toBeVisible();
+  const scopeItem = page.locator(".approval-toolbar .ant-select-selection-item").first();
+  await expect(scopeItem).toContainText("待审批 · 租户队列");
+  expect(await scopeItem.evaluate((el) => el.scrollWidth > el.clientWidth + 1), "scope option label should not be ellipsized").toBe(false);
+  await expectNoHorizontalOverflow(page);
+  await expect(page.locator(".ant-table-cell-fix-right")).toHaveCount(0);
 
   const pendingRow = page
     .locator("tbody tr.ant-table-row")
@@ -117,6 +195,11 @@ test("A-01 部分批准补货 SKU，U-2001 触发执行并生成回执与核对"
   const receiptRow = page.locator(".ant-tabs-tabpane-active tbody tr.ant-table-row").filter({ hasText: changeId }).first();
   await expect(receiptRow).toBeVisible({ timeout: 15_000 });
   await expect(receiptRow.getByText("执行成功", { exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await expect(page.locator(".ant-table-cell-fix-right")).toHaveCount(0);
+
+  await receiptRow.locator(".ant-table-row-expand-icon").click();
+  await expect(page.getByText("技术详情（原始回执 JSON）")).toBeVisible();
 
   await receiptRow.getByRole("button", { name: "轮询回执" }).click();
   await expect(page.locator(".ant-message").getByText(/回执轮询完成：执行成功/)).toBeVisible({ timeout: 15_000 });

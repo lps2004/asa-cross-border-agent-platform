@@ -7,6 +7,7 @@ import { api, fmtMoney, fmtTime, formatError, friendlyErrorCode, loadIdentity, p
 import type { StagedItem, WorkbenchApproval, WorkbenchReceipt } from "../api/types";
 import ApprovalDrawer from "../components/ApprovalDrawer";
 import ReconcileSummary from "../components/ReconcileSummary";
+import StatusStrip from "../components/StatusStrip";
 import {
   actionLabel, approvalBucket, approvalExpired, approvalStatusDisplay, approvalWriteLabels, approvedAmountCents,
   approvedScopeText, changeStatusDisplay, executionStateDisplay, gateStatusDisplay, identifierEntries,
@@ -197,8 +198,8 @@ export default function ApprovalsPage() {
   const unknownCount = receiptItems.filter((r) => r.state === "UNKNOWN").length;
 
   const scopeOptions = [
-    ...(canManaged ? [{ value: "managed", label: "待审批 · 租户队列（MANAGER/ADMIN）" }] : []),
-    ...(canExecuteRole ? [{ value: "executable", label: "待执行 · 已批准队列（EXECUTOR/ADMIN）" }] : []),
+    ...(canManaged ? [{ value: "managed", label: "待审批 · 租户队列" }] : []),
+    ...(canExecuteRole ? [{ value: "executable", label: "待执行 · 已批准队列" }] : []),
     { value: "mine", label: "我发起的变更" },
   ];
   const scopeDescription = scope === "managed"
@@ -247,10 +248,11 @@ export default function ApprovalsPage() {
 
   const queueColumns = [
     {
-      title: "动作 / 申请摘要", width: 340,
+      title: "动作 / 申请摘要", width: 330,
       render: (_: unknown, r: WorkbenchApproval) => {
         const label = actionLabel(r.action, r.action_label);
         const risk = riskDisplay(r.risk_tier);
+        const writes = approvalWriteLabels(r);
         return (
           <div>
             <Space size={4} wrap>
@@ -262,6 +264,11 @@ export default function ApprovalsPage() {
             <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
               申请人 {r.user_id}{r.target ? ` · 对象 ${r.target}` : ""} · 编号 {r.change_id}
             </div>
+            {writes.length > 0 && (
+              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                将生成：{writes.join("、")}
+              </div>
+            )}
           </div>
         );
       },
@@ -312,14 +319,7 @@ export default function ApprovalsPage() {
       },
     },
     {
-      title: "将生成的单据", width: 180,
-      render: (_: unknown, r: WorkbenchApproval) => {
-        const labels = approvalWriteLabels(r);
-        return labels.length ? labels.map((w) => <Tag key={w} color="cyan">{w}</Tag>) : "—";
-      },
-    },
-    {
-      title: "操作", fixed: "right" as const, width: 205,
+      title: "操作", width: 200,
       render: (_: unknown, r: WorkbenchApproval) => {
         const pending = r.status === "PENDING";
         const applyEnabled = r.status === "APPROVED" && r.change_status === "APPROVED" && !approvalExpired(r);
@@ -331,7 +331,7 @@ export default function ApprovalsPage() {
         return (
           <Space size={4} wrap>
             <Button
-              size="small"
+              className="table-action-btn"
               type={pending ? "primary" : "default"}
               onClick={() => { setSelected(r); setDrawerOpen(true); }}
             >
@@ -339,7 +339,7 @@ export default function ApprovalsPage() {
             </Button>
             {showExecute && (
               <Button
-                size="small"
+                className="table-action-btn"
                 icon={<PlayCircleOutlined />}
                 disabled={!applyEnabled || !canTrigger}
                 loading={apply.isPending}
@@ -365,7 +365,7 @@ export default function ApprovalsPage() {
 
   const receiptColumns = [
     {
-      title: "动作 / 变更", width: 235,
+      title: "动作 / 变更", width: 230,
       render: (_: unknown, r: WorkbenchReceipt) => (
         <div>
           <Space size={4} wrap>
@@ -379,17 +379,21 @@ export default function ApprovalsPage() {
       ),
     },
     {
-      title: "执行结论", width: 130,
+      title: "执行 / 核对", width: 140,
       render: (_: unknown, r: WorkbenchReceipt) => {
-        const meta = receiptStateDisplay(r.state);
-        return <Tag color={meta.color}>{meta.label}</Tag>;
-      },
-    },
-    {
-      title: "核对结论", width: 125,
-      render: (_: unknown, r: WorkbenchReceipt) => {
-        const meta = verifyStateDisplay(r.verify_state);
-        return <Tag color={meta.color}>{meta.label}</Tag>;
+        const stateMeta = receiptStateDisplay(r.state);
+        const verifyMeta = verifyStateDisplay(r.verify_state);
+        return (
+          <Space direction="vertical" size={2}>
+            <Tag color={stateMeta.color} style={{ marginInlineEnd: 0 }}>{stateMeta.label}</Tag>
+            <Tag color={verifyMeta.color} style={{ marginInlineEnd: 0 }}>{verifyMeta.label}</Tag>
+            {r.error_code && (
+              <span className="muted" style={{ fontSize: 12 }}>
+                {friendlyErrorCode(r.error_code)} <span className="mono">({r.error_code})</span>
+              </span>
+            )}
+          </Space>
+        );
       },
     },
     {
@@ -405,22 +409,16 @@ export default function ApprovalsPage() {
         ) : "—";
       },
     },
-    { title: "金额", dataIndex: "amount_cents", width: 110, render: (v: number | null) => fmtMoney(v) },
+    { title: "金额", dataIndex: "amount_cents", width: 90, render: (v: number | null) => fmtMoney(v) },
+    { title: "更新时间", dataIndex: "updated_at", width: 145, render: (v: string) => <span className="mono">{fmtTime(v)}</span> },
     {
-      title: "错误提示", width: 200,
-      render: (_: unknown, r: WorkbenchReceipt) => r.error_code
-        ? <span>{friendlyErrorCode(r.error_code)} <span className="mono muted">({r.error_code})</span></span>
-        : "—",
-    },
-    { title: "更新时间", dataIndex: "updated_at", width: 165, render: (v: string) => <span className="mono">{fmtTime(v)}</span> },
-    {
-      title: "操作", fixed: "right" as const, width: 280,
+      title: "操作", width: 210,
       render: (_: unknown, r: WorkbenchReceipt) => (
         <Space size={4} wrap>
-          <Button size="small" loading={poll.isPending} onClick={() => poll.mutate({ id: r.change_id, allowResend: false })}>轮询回执</Button>
-          <Button size="small" type="primary" loading={verify.isPending} onClick={() => verify.mutate(r.change_id)}>回读核对</Button>
+          <Button className="table-action-btn" loading={poll.isPending} onClick={() => poll.mutate({ id: r.change_id, allowResend: false })}>轮询回执</Button>
+          <Button className="table-action-btn" loading={verify.isPending} onClick={() => verify.mutate(r.change_id)}>回读核对</Button>
           {r.state === "UNKNOWN" && (
-            <Button size="small" danger loading={poll.isPending} onClick={() => confirmResend(r)}>允许重发</Button>
+            <Button className="table-action-btn" danger loading={poll.isPending} onClick={() => confirmResend(r)}>允许重发</Button>
           )}
         </Space>
       ),
@@ -532,7 +530,9 @@ export default function ApprovalsPage() {
         </Space>
       </div>
 
-      <Alert type={guide.type} showIcon className="alert-banner" message={guide.message} description={guide.description} />
+      {activeTab === "queue" && (
+        <StatusStrip tone={guide.type} title={guide.message} detail={guide.description} className="alert-banner" />
+      )}
 
       {lastApplyResult && lastResult && (
         <Alert
@@ -576,35 +576,39 @@ export default function ApprovalsPage() {
             label: `审批 / 待执行（${allQueueItems.length}）`,
             children: (
               <Card size="small">
-                <Space wrap style={{ marginBottom: 12, width: "100%", justifyContent: "space-between" }}>
-                  <Space wrap>
+                <div className="approval-toolbar">
+                  <div className="approval-toolbar-filters">
                     {scopeOptions.length > 1 && (
-                      <>
+                      <div className="approval-filter-field">
                         <span>查看范围</span>
                         <Select
                           value={scope}
-                          style={{ width: 290 }}
+                          style={{ width: 290, maxWidth: "100%" }}
                           onChange={(v: Scope) => { setScope(v); setStatusFilter("all"); }}
                           options={scopeOptions}
                         />
-                      </>
+                      </div>
                     )}
-                    <span>状态</span>
-                    <Segmented
-                      value={statusFilter}
-                      onChange={(v) => setStatusFilter(v as StatusFilter)}
-                      options={[
-                        { value: "all", label: `全部 ${allQueueItems.length}` },
-                        { value: "pending", label: `待审批 ${counts.pending}` },
-                        { value: "approved", label: `已批准待执行 ${counts.approved}` },
-                        { value: "closed", label: `已结束 ${counts.closed}` },
-                      ]}
-                    />
-                  </Space>
-                  <Typography.Text type="secondary">
+                    <div className="approval-filter-field">
+                      <span>状态</span>
+                      <div className="approval-segmented-scroll">
+                        <Segmented
+                          value={statusFilter}
+                          onChange={(v) => setStatusFilter(v as StatusFilter)}
+                          options={[
+                            { value: "all", label: `全部 ${allQueueItems.length}` },
+                            { value: "pending", label: `待审批 ${counts.pending}` },
+                            { value: "approved", label: `已批准待执行 ${counts.approved}` },
+                            { value: "closed", label: `已结束 ${counts.closed}` },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <Typography.Text type="secondary" className="approval-scope-note">
                     {scopeDescription} · 当前身份 {identity.user_id}（{identity.roles.join(" / ")}）
                   </Typography.Text>
-                </Space>
+                </div>
                 {approvals.isError && <Alert type="error" showIcon className="mb-12" message={formatError(approvals.error)} />}
                 <Table
                   rowKey="gate_id"
@@ -613,7 +617,7 @@ export default function ApprovalsPage() {
                   dataSource={queueItems}
                   columns={queueColumns as never}
                   pagination={{ pageSize: 10, showSizeChanger: false }}
-                  scroll={{ x: 1280 }}
+                  scroll={{ x: 1105 }}
                   locale={{
                     emptyText: statusFilter !== "all"
                       ? "当前筛选条件下没有记录"
@@ -643,10 +647,11 @@ export default function ApprovalsPage() {
                     dataSource={receiptItems}
                     columns={receiptColumns as never}
                     pagination={{ pageSize: 10, showSizeChanger: false }}
-                    scroll={{ x: 1420 }}
+                    scroll={{ x: 1115 }}
                     rowClassName={(r) => (r.state === "UNKNOWN" ? "receipt-unknown" : "")}
                     expandable={{
                       expandedRowRender: (r: WorkbenchReceipt) => <TechDetails data={r} label="技术详情（原始回执 JSON）" />,
+                      expandRowByClick: true,
                     }}
                     locale={{ emptyText: "暂无执行回执" }}
                   />
@@ -702,10 +707,10 @@ export default function ApprovalsPage() {
                     title={<span>{lookupAction} · 变更详情 <span className="muted mono" style={{ fontSize: 12 }}>{String(lookup.change_id)}</span></span>}
                     extra={
                       <Space wrap>
-                        <Button size="small" loading={poll.isPending} onClick={() => poll.mutate({ id: String(lookup.change_id), allowResend: false })}>轮询回执</Button>
-                        <Button size="small" type="primary" loading={verify.isPending} onClick={() => verify.mutate(String(lookup.change_id))}>回读核对</Button>
+                        <Button className="table-action-btn" loading={poll.isPending} onClick={() => poll.mutate({ id: String(lookup.change_id), allowResend: false })}>轮询回执</Button>
+                        <Button className="table-action-btn" type="primary" loading={verify.isPending} onClick={() => verify.mutate(String(lookup.change_id))}>回读核对</Button>
                         <Button
-                          size="small"
+                          className="table-action-btn"
                           icon={<PlayCircleOutlined />}
                           loading={apply.isPending}
                           disabled={!lookupCanApply}

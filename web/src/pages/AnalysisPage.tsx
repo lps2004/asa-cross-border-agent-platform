@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Form, Input, Radio, Row, Select, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Empty, Form, Input, Radio, Row, Select, Table, Tag, Typography } from "antd";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Link, useNavigate } from "react-router-dom";
 import { api, checkReady, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
@@ -23,6 +23,7 @@ export default function AnalysisPage() {
   const queryClient = useQueryClient();
   const identity = loadIdentity()!;
   const [form] = Form.useForm();
+  const scene = Form.useWatch("scene", form);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<{ analysis_id: string; run_id: string } | null>(null);
 
@@ -68,24 +69,29 @@ export default function AnalysisPage() {
       sku_ids: values.sku_ids ?? [],
       mode: values.mode,
     };
-    if (values.knowledge_query?.trim()) body.knowledge_query = values.knowledge_query.trim();
+    if (values.scene === "KNOWLEDGE" && values.knowledge_query?.trim()) {
+      body.knowledge_query = values.knowledge_query.trim();
+    }
     submit.mutate(body);
   };
 
   const columns = [
     {
-      title: "分析 ID", dataIndex: "analysis_id", width: 250,
-      render: (id: string) => <Link className="mono" to={`/analysis/${encodeURIComponent(id)}`}>{id}</Link>,
+      title: "分析 ID", dataIndex: "analysis_id", width: 190,
+      render: (id: string, row: { plan_version?: number }) => (
+        <div>
+          <Link className="mono" to={`/analysis/${encodeURIComponent(id)}`}>{id}</Link>
+          {row.plan_version !== undefined && <div className="identity-meta">计划 v{row.plan_version}</div>}
+        </div>
+      ),
     },
     {
-      title: "状态", dataIndex: "status", width: 120,
+      title: "状态", dataIndex: "status", width: 96,
       render: (s: string) => { const meta = analysisStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; },
     },
-    { title: "模式", dataIndex: "mode", width: 90, render: (m: string) => <Tag>{modeLabel(m)}</Tag> },
-    { title: "计划", dataIndex: "plan_version", width: 70, render: (v: number) => `v${v}` },
+    { title: "模式", dataIndex: "mode", width: 78, render: (m: string) => <Tag>{modeLabel(m)}</Tag> },
     { title: "问题", dataIndex: "question", ellipsis: true },
-    { title: "创建时间", dataIndex: "created_at", width: 160, render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
-    { title: "完成时间", dataIndex: "finished_at", width: 160, render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
+    { title: "创建时间", dataIndex: "created_at", width: 138, render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
   ];
 
   return (
@@ -138,16 +144,26 @@ export default function AnalysisPage() {
               <Form.Item
                 name="mode"
                 label="执行模式"
-                extra={`执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致（当前：${runtimeMode ? modeLabel(runtimeMode) : "探测中"}）；切换需以 ASA_MODEL_MODE=rule 或 scripted 重启 Runtime。`}
+                extra={(
+                  <div>
+                    <div>当前运行环境仅支持「{runtimeMode ? modeLabel(runtimeMode) : "探测中"}」，执行模式由管理员配置。</div>
+                    <details className="tech-details">
+                      <summary>技术说明</summary>
+                      <div>执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致；切换需以 ASA_MODEL_MODE=rule 或 scripted 重启 Runtime。</div>
+                    </details>
+                  </div>
+                )}
               >
                 <Radio.Group>
                   <Radio.Button value="rule" disabled={Boolean(runtimeMode) && runtimeMode !== "rule"}>规则模式</Radio.Button>
                   <Radio.Button value="scripted" disabled={Boolean(runtimeMode) && runtimeMode !== "scripted"}>脚本模式</Radio.Button>
                 </Radio.Group>
               </Form.Item>
-              <Form.Item name="knowledge_query" label="知识检索词（仅 KNOWLEDGE 场景可选）">
-                <Input placeholder="例如：补货策略 / 安全库存" />
-              </Form.Item>
+              {scene === "KNOWLEDGE" && (
+                <Form.Item name="knowledge_query" label="知识检索词（可选）">
+                  <Input placeholder="例如：补货策略 / 安全库存" />
+                </Form.Item>
+              )}
               {submitError && <Alert type="error" showIcon message={submitError} className="mb-12" />}
               {submitted && (
                 <Alert
@@ -181,8 +197,12 @@ export default function AnalysisPage() {
               dataSource={list.data?.items ?? []}
               columns={columns as never}
               pagination={{ pageSize: 10, showSizeChanger: false }}
-              scroll={{ x: 1050 }}
-              locale={{ emptyText: "暂无分析任务，提交左侧表单开始" }}
+              scroll={{ x: 640 }}
+              locale={{
+                emptyText: (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有分析任务。填写左侧经营问题并提交，即可查看协作过程与报告。" />
+                ),
+              }}
             />
           </Card>
         </Col>
