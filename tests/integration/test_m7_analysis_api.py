@@ -82,6 +82,7 @@ def test_submit_background_analysis_then_query_report_evidence_and_collaboration
     listed = client.get("/api/v1/analyses", headers=H_2001)
     assert listed.status_code == 200 and listed.json()["total"] == 1
     assert listed.json()["items"][0]["analysis_id"] == accepted["analysis_id"]
+    assert listed.json()["items"][0]["scene"] == "REPLENISHMENT"
 
     # Other user in the same tenant/env cannot see or access this analysis.
     assert client.get("/api/v1/analyses", headers=H_2002).json()["total"] == 0

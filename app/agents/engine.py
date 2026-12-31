@@ -374,7 +374,8 @@ class AnalysisEngine:
 
     def _upsert_report(self, state: dict[str, Any], report_payload: dict[str, Any],
                        snapshot_id: str, now: datetime,
-                       graph_fact_citations: list[str] | None = None) -> str:
+                       graph_fact_citations: list[str] | None = None,
+                       knowledge_fact_citations: list[str] | None = None) -> str:
         report_id = make_id("RPT-", state["analysis_id"], state.get("plan_version", 1))
         conn = self._conn()
         try:
@@ -434,6 +435,11 @@ class AnalysisEngine:
                 if graph_fact_citations is not None:
                     for idx, fact in enumerate(report_payload["facts"]):
                         cite = graph_fact_citations[idx] if idx < len(graph_fact_citations) else ""
+                        ev = citation_to_ev.get(cite)
+                        insert_claim("FACT", fact, [ev] if ev else all_ev)
+                if knowledge_fact_citations is not None:
+                    for idx, fact in enumerate(report_payload["facts"]):
+                        cite = knowledge_fact_citations[idx] if idx < len(knowledge_fact_citations) else ""
                         ev = citation_to_ev.get(cite)
                         insert_claim("FACT", fact, [ev] if ev else all_ev)
                 for hyp in report_payload["hypotheses"]:
@@ -1250,6 +1256,28 @@ class AnalysisEngine:
             base_summary = f"{request.warehouse_id} 当前没有需要补货的 SKU。"
         title = f"{request.warehouse_id} 补货分析报告"
         fact_citations: list[str] = []
+        knowledge_fact_citations: list[str] = []
+        if request.scene == "KNOWLEDGE":
+            knowledge_items = [it for it in bundle["items"] if it.get("type") == "KNOWLEDGE"]
+            knowledge_fact_citations = [str(it["citation"]) for it in knowledge_items]
+            knowledge_facts = [
+                str(it.get("summary") or "").strip()
+                for it in knowledge_items if str(it.get("summary") or "").strip()
+            ]
+            facts = knowledge_facts or ["知识库未检索到可用片段。"]
+            metrics = []
+            findings = []
+            citations = knowledge_fact_citations or citations
+            hypotheses = ["回答仅适用于当前已授权知识库中的有效版本，政策更新后需重新检索。"]
+            limitations = [
+                "仅基于已授权且有效的知识库片段，不包含外部实时数据或未授权文档。",
+                "若知识库未命中或版本过期，系统会明确披露证据不足，不编造政策结论。",
+            ]
+            base_summary = (
+                f"知识库命中 {len(knowledge_items)} 条有效片段：{knowledge_facts[0]}"
+                if knowledge_facts else "知识库未检索到可用片段，无法给出有依据的回答。"
+            )
+            title = f"{request.warehouse_id} 知识问答报告"
         if request.scene == "GRAPH":
             graph_items = [it for it in bundle["items"] if it.get("type") == "GRAPH"]
             fact_citations = [it["citation"] for it in graph_items]
@@ -1324,6 +1352,9 @@ class AnalysisEngine:
         report_id = self._upsert_report(
             state, report_payload, snapshot["snapshot_id"], now,
             graph_fact_citations=fact_citations if request.scene == "GRAPH" else None,
+            knowledge_fact_citations=(
+                knowledge_fact_citations if request.scene == "KNOWLEDGE" else None
+            ),
         )
         self._finish_node(node_id, result_digest=rec["digest"])
         msg_type = "revision_submitted" if revision > 0 else "review_request"

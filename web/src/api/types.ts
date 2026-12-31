@@ -21,6 +21,7 @@ export interface AnalysisTask {
   mode: string;
   question: string;
   plan_version: number;
+  scene?: string | null;
   session_id?: string | null;
   run_id?: string | null;
   snapshot_id?: string | null;

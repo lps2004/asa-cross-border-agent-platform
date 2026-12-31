@@ -56,6 +56,17 @@ def test_evidence_gap_triggers_one_replan_with_new_plan_version_and_archives_old
     assert len(v2_bundle) == 1 and _json(v2_bundle[0]["payload_json"])["gaps"] == []
     report_artifacts = [a for a in artifacts if a["kind"] == "ANALYSIS_REPORT"]
     assert report_artifacts and all(a["plan_version"] == 2 for a in report_artifacts)
+    report_payload = _json(report_artifacts[0]["payload_json"])
+    assert report_payload["title"].endswith("知识问答报告")
+    assert report_payload["summary"].startswith("知识库命中")
+    assert "当前没有需要补货的 SKU" not in report_payload["summary"]
+    assert report_payload["metrics"] == [] and report_payload["findings"] == []
+    fact_claims = _rows(
+        m3_db,
+        "SELECT claim_text FROM report_claims WHERE report_id=%s AND claim_type='FACT' ORDER BY seq",
+        (res.report_id,),
+    )
+    assert fact_claims and fact_claims[0]["claim_text"] == report_payload["facts"][0]
     review_artifacts = [a for a in artifacts if a["kind"] == "REVIEW_VERDICT"]
     assert review_artifacts and all(a["plan_version"] == 2 for a in review_artifacts)
 

@@ -44,6 +44,18 @@ def _iso(value: Any) -> str | None:
     return value.isoformat() if hasattr(value, "isoformat") else value
 
 
+def _task_scene(row: dict[str, Any]) -> str | None:
+    scene = row.get("scene")
+    if isinstance(scene, str):
+        return scene
+    budget = _parse_json(row.get("budget_json"))
+    if isinstance(budget, dict):
+        scene = budget.get("scene")
+        if isinstance(scene, str):
+            return scene
+    return None
+
+
 def _intel_conn(ctx: AuthContext):
     return business_connect("intel", ctx.runtime.database, autocommit=True, dict_cursor=True)
 
@@ -89,10 +101,14 @@ def list_analyses(
             )
             total = int(cur.fetchone()["c"])
             cur.execute(
-                "SELECT analysis_id, tenant_id, env_id, user_id, session_id, run_id, question, status, mode, "
-                " plan_version, snapshot_id, report_id, created_at, finished_at "
-                "FROM analysis_tasks WHERE tenant_id=%s AND env_id=%s AND user_id=%s "
-                "ORDER BY created_at DESC, analysis_id DESC LIMIT %s OFFSET %s",
+                "SELECT at.analysis_id, at.tenant_id, at.env_id, at.user_id, at.session_id, at.run_id, "
+                " at.question, at.status, at.mode, at.budget_json, at.plan_version, at.snapshot_id, "
+                " at.report_id, at.created_at, at.finished_at, tn.scene AS scene "
+                "FROM analysis_tasks at "
+                "LEFT JOIN task_nodes tn ON tn.analysis_id=at.analysis_id "
+                " AND tn.plan_version=at.plan_version AND tn.agent_role='coordinator' "
+                "WHERE at.tenant_id=%s AND at.env_id=%s AND at.user_id=%s "
+                "ORDER BY at.created_at DESC, at.analysis_id DESC LIMIT %s OFFSET %s",
                 (*scope, limit, offset),
             )
             rows = list(cur.fetchall())
@@ -101,6 +117,7 @@ def list_analyses(
     items = [{
         "analysis_id": r["analysis_id"], "status": r["status"], "mode": r["mode"],
         "question": r["question"], "plan_version": int(r["plan_version"]),
+        "scene": _task_scene(r),
         "session_id": r.get("session_id"), "run_id": r.get("run_id"),
         "snapshot_id": r.get("snapshot_id"), "report_id": r.get("report_id"),
         "created_at": _iso(r.get("created_at")), "finished_at": _iso(r.get("finished_at")),
