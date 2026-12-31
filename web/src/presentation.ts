@@ -399,7 +399,7 @@ export function friendlyStatusLabel(status?: string | null): string {
   const labels: Record<string, string> = {
     PASS: "通过", PASSED: "通过", AVAILABLE: "可用", COMPLETED: "已完成", FAIL: "未通过",
     FAILED: "失败", PARTIAL: "部分通过", DEGRADED: "已降级", BLOCKED: "已阻断",
-    MISSING: "缺失", ACTIVE: "生效中", READY: "就绪", EXECUTED: "已执行",
+    MISSING: "缺失", NOT_EXECUTED: "未执行", ACTIVE: "生效中", READY: "就绪", EXECUTED: "已执行",
   };
   return labels[status] ?? status;
 }

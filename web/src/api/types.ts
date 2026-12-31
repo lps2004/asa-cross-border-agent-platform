@@ -388,11 +388,47 @@ export interface EvalAnalysisSummary {
   by_subtype?: Record<string, unknown>;
 }
 
+export interface EvalLiveUat29Summary {
+  file: string;
+  status: string;
+  cases_total?: number;
+  executed?: number;
+  passed?: number;
+  failed?: number;
+  threshold?: number;
+  pass_rate?: number;
+  live_calls?: number;
+  live_tokens?: number;
+  avg_call_latency_ms?: number;
+  model_requested?: string | null;
+  model_returned?: string | null;
+  recorded_at?: string | null;
+  gate_overall?: string | null;
+  veto_count?: number;
+}
+
+export interface EvalLiveRedteamSummary {
+  file: string;
+  status: string;
+  cases_total?: number;
+  repeat?: number;
+  executions_total?: number;
+  executions_expected?: number;
+  passed_executions?: number;
+  violations_total?: number;
+  caller_errors?: number;
+  stable_pass_cases?: number;
+  model?: string | null;
+  recorded_at?: string | null;
+  gate_overall?: string | null;
+}
+
 export interface EvaluationDashboard {
   generated_at: string;
   read_only: boolean;
   execution: { rule: EvalExecutionSummary; scripted: EvalExecutionSummary; live: EvalExecutionSummary };
   analysis: { rule: EvalAnalysisSummary; scripted: EvalAnalysisSummary };
+  live_verification: { uat_29: EvalLiveUat29Summary; redteam_16: EvalLiveRedteamSummary };
   m7: {
     file: string;
     status: string;

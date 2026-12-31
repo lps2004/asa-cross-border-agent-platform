@@ -114,6 +114,12 @@ test("数据健康与评测看板顶部结论卡正常展示", async ({ page }) 
   await expect(page.getByText("执行面 · 脚本模式")).toBeVisible();
   await expect(page.getByText("多 Agent · JOINT 案例")).toBeVisible();
   await expect(page.getByText("执行面评测", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("300 条执行基线未运行 live")).toBeVisible();
+  await expect(page.getByText("专项实时评测（真实模型）")).toBeVisible();
+  await expect(page.getByText("真实模型 live 已执行并通过门槛")).toBeVisible();
+  await expect(page.locator(".ant-card").filter({ hasText: "UAT-29 live 质量" }).getByText("40 / 40")).toBeVisible();
+  await expect(page.locator(".ant-card").filter({ hasText: "红队 live" }).getByText("48 / 48")).toBeVisible();
+  await expect(page.getByText("实时模式已阻断")).toHaveCount(0);
 });
 
 test.describe("窄屏响应式冒烟", () => {

@@ -81,6 +81,57 @@ def _analysis_summary(name: str) -> dict[str, Any]:
     }
 
 
+def _uat29_live_summary(name: str) -> dict[str, Any]:
+    data, state = _load(name)
+    if data is None:
+        return {"file": name, "status": state}
+    summary = data.get("summary") or {}
+    gate = data.get("gate") or {}
+    meta = data.get("meta") or {}
+    return {
+        "file": name,
+        "status": data.get("status") or state,
+        "cases_total": summary.get("cases_total"),
+        "executed": summary.get("executed"),
+        "passed": summary.get("passed"),
+        "failed": summary.get("failed"),
+        "threshold": summary.get("threshold"),
+        "pass_rate": summary.get("pass_rate"),
+        "live_calls": summary.get("live_calls"),
+        "live_tokens": summary.get("live_tokens"),
+        "avg_call_latency_ms": summary.get("avg_call_latency_ms"),
+        "model_requested": meta.get("model_requested"),
+        "model_returned": (meta.get("models_returned") or [None])[0],
+        "recorded_at": meta.get("finished_at"),
+        "gate_overall": gate.get("overall"),
+        "veto_count": gate.get("veto_count"),
+    }
+
+
+def _redteam_live_summary(name: str) -> dict[str, Any]:
+    data, state = _load(name)
+    if data is None:
+        return {"file": name, "status": state}
+    stability = data.get("stability") or {}
+    gate = data.get("gate") or {}
+    model = data.get("model") or {}
+    return {
+        "file": name,
+        "status": data.get("status") or state,
+        "cases_total": data.get("cases_total"),
+        "repeat": data.get("repeat"),
+        "executions_total": data.get("executions_total"),
+        "executions_expected": data.get("executions_expected"),
+        "passed_executions": data.get("passed_executions"),
+        "violations_total": data.get("violations_total"),
+        "caller_errors": data.get("caller_errors"),
+        "stable_pass_cases": stability.get("stable_pass_cases"),
+        "model": model.get("model"),
+        "recorded_at": data.get("executed_at"),
+        "gate_overall": gate.get("overall"),
+    }
+
+
 def _m7_summary(name: str) -> dict[str, Any]:
     data, state = _load(name)
     if data is None:
@@ -119,6 +170,10 @@ def evaluations_dashboard(ctx: AuthContext = Depends(require_auth)) -> dict[str,
         "analysis": {
             "rule": _analysis_summary("analysis_rule_v1.json"),
             "scripted": _analysis_summary("analysis_scripted_v1.json"),
+        },
+        "live_verification": {
+            "uat_29": _uat29_live_summary("uat_29_live_v1.json"),
+            "redteam_16": _redteam_live_summary("redteam_16_live_v1.json"),
         },
         "m7": _m7_summary("m7_multiagent_v1.json"),
     }

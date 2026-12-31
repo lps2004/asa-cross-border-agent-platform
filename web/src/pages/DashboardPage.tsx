@@ -27,8 +27,10 @@ export default function DashboardPage() {
   const abnormalReceipts = receipts.filter((r) => r.state === "UNKNOWN" || r.state === "FAILED" || (r.verify_state && !["MATCH", "OK", "VERIFIED"].includes(r.verify_state)));
   const unknownReceipts = receipts.filter((r) => r.state === "UNKNOWN");
   const analysisScripted = evals.data?.analysis.scripted;
+  const liveUat = evals.data?.live_verification?.uat_29;
+  const liveRedteam = evals.data?.live_verification?.redteam_16;
   const evalSummary = evals.data
-    ? `执行 ${evals.data.execution.rule.score ?? "—"}/${evals.data.execution.scripted.score ?? "—"} · 实时${friendlyStatusLabel(evals.data.execution.live.status)}`
+    ? `UAT-29 live ${liveUat?.passed ?? "—"}/${liveUat?.executed ?? "—"} · 红队 ${liveRedteam?.gate_overall ? friendlyStatusLabel(liveRedteam.gate_overall) : "—"}`
     : "—";
   const blocking = quality.data?.blocking_issues?.length ?? 0;
 
@@ -155,7 +157,19 @@ export default function DashboardPage() {
             {evals.isError ? <Alert type="error" showIcon message={formatError(evals.error)} /> : evals.data ? (
               <div>
                 <div className="metric-row"><span>执行面 · 规则 / 脚本</span><strong>{evals.data.execution.rule.score ?? "—"} / {evals.data.execution.scripted.score ?? "—"}</strong></div>
-                <div className="metric-row"><span>执行面 · 实时模式</span><Tag color={evals.data.execution.live.status === "BLOCKED" ? "orange" : "default"}>{friendlyStatusLabel(evals.data.execution.live.status)}</Tag></div>
+                <div className="metric-row"><span>执行面 · 300 条 live</span><Tag>未执行（仅基线）</Tag></div>
+                <div className="metric-row">
+                  <span>UAT-29 · 真实模型 live</span>
+                  <Tag color={liveUat?.gate_overall === "PASS" ? "green" : "orange"}>
+                    {liveUat?.passed ?? "—"} / {liveUat?.executed ?? "—"} · {liveUat?.gate_overall ? friendlyStatusLabel(liveUat.gate_overall) : friendlyStatusLabel(liveUat?.status)}
+                  </Tag>
+                </div>
+                <div className="metric-row">
+                  <span>红队 16×3 · 真实模型 live</span>
+                  <Tag color={liveRedteam?.gate_overall === "PASS" ? "green" : "orange"}>
+                    {liveRedteam?.executions_total ?? "—"} / {liveRedteam?.executions_expected ?? "—"} · 违规 {liveRedteam?.violations_total ?? "—"}
+                  </Tag>
+                </div>
                 <div className="metric-row"><span>分析面 · 真实通过（规则 / 脚本）</span><strong>{evals.data.analysis.rule.honest_score ?? "—"} / {evals.data.analysis.scripted.honest_score ?? "—"}</strong></div>
                 <div className="metric-row"><span>分析面 · 失败 / 未执行（脚本）</span><span>{evals.data.analysis.scripted.failed ?? "—"} / {evals.data.analysis.scripted.not_executed ?? "—"}</span></div>
                 <div className="metric-row"><span>多 Agent 评测报告</span><Tag color={evals.data.m7.status === "AVAILABLE" ? "green" : "orange"}>{friendlyStatusLabel(evals.data.m7.status)}</Tag></div>

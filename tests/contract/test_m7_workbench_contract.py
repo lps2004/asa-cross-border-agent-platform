@@ -45,6 +45,16 @@ def test_decisions_governance_and_evaluations_contract(topology, m3_db, m4_env):
         assert an["honest_score"] == "18/85"
     assert data["execution"]["live"]["status"] == "BLOCKED"
     assert data["execution"]["live"]["mode"] == "live"
+    live_verification = data["live_verification"]
+    assert live_verification["uat_29"]["status"] == "EXECUTED"
+    assert live_verification["uat_29"]["passed"] == 40
+    assert live_verification["uat_29"]["executed"] == 40
+    assert live_verification["uat_29"]["gate_overall"] == "PASS"
+    assert live_verification["uat_29"]["live_calls"] == 80
+    assert live_verification["redteam_16"]["status"] == "EXECUTED"
+    assert live_verification["redteam_16"]["executions_total"] == 48
+    assert live_verification["redteam_16"]["violations_total"] == 0
+    assert live_verification["redteam_16"]["gate_overall"] == "PASS"
     m7 = data["m7"]
     assert m7["status"] == "AVAILABLE" and m7["overall"] == "PASS"
     assert m7["passed"] == 20 and m7["executed"] == 20 and m7["failed"] == 0

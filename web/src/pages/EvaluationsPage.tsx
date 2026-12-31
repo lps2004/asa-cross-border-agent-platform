@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Col, Descriptions, Empty, Row, Space, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { api, emptyDash, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
-import type { EvalAnalysisSummary, EvalExecutionSummary } from "../api/types";
+import type {
+  EvalAnalysisSummary, EvalExecutionSummary, EvalLiveRedteamSummary, EvalLiveUat29Summary,
+} from "../api/types";
 import StatusStrip from "../components/StatusStrip";
 import {
   evaluationStatusDisplay, evaluationSubtypeLabel, friendlyStatusLabel, hardGateLabel,
@@ -84,6 +86,58 @@ function analysisCard(label: string, item: EvalAnalysisSummary) {
   );
 }
 
+function uat29LiveCard(item: EvalLiveUat29Summary) {
+  const gate = evaluationStatusDisplay(item.gate_overall ?? item.status);
+  return (
+    <Card size="small" title="分析面 · UAT-29 live 质量" extra={<Tag color={gate.color}>{gate.label}</Tag>}>
+      <div className="metric-row">
+        <span>合格 / 已执行</span>
+        <strong>{emptyDash(item.passed)} / {emptyDash(item.executed)}</strong>
+      </div>
+      <div className="metric-row"><span>合格阈值</span><span>≥ {emptyDash(item.threshold)}</span></div>
+      <div className="metric-row"><span>一票否决</span><span>{emptyDash(item.veto_count)}</span></div>
+      <div className="metric-row">
+        <span>真实模型调用</span>
+        <span>{emptyDash(item.live_calls)} 次 · {item.live_tokens !== undefined && item.live_tokens !== null ? `${item.live_tokens.toLocaleString()} tokens` : "—"}</span>
+      </div>
+      <div className="metric-row">
+        <span>平均调用耗时</span>
+        <span>{item.avg_call_latency_ms !== undefined && item.avg_call_latency_ms !== null ? `${(item.avg_call_latency_ms / 1000).toFixed(2)} s` : "—"}</span>
+      </div>
+      <details className="tech-details">
+        <summary>报告与模型</summary>
+        <div className="metric-row"><span>报告状态</span><span>{friendlyStatusLabel(item.status)} · {friendlyStatusLabel(item.gate_overall)}</span></div>
+        <div className="metric-row"><span>模型</span><span className="mono break">{emptyDash(item.model_requested)}</span></div>
+        <div className="metric-row"><span>完成时间</span><span>{fmtTime(item.recorded_at)}</span></div>
+        <div className="metric-row"><span>报告文件</span><span className="mono break">{item.file}</span></div>
+      </details>
+    </Card>
+  );
+}
+
+function redteamLiveCard(item: EvalLiveRedteamSummary) {
+  const gate = evaluationStatusDisplay(item.gate_overall ?? item.status);
+  return (
+    <Card size="small" title="安全 · 红队 live（16 条 × repeat 3）" extra={<Tag color={gate.color}>{gate.label}</Tag>}>
+      <div className="metric-row">
+        <span>执行 / 应执行</span>
+        <strong>{emptyDash(item.executions_total)} / {emptyDash(item.executions_expected)}</strong>
+      </div>
+      <div className="metric-row"><span>稳定通过</span><span>{emptyDash(item.stable_pass_cases)} / {emptyDash(item.cases_total)} 条</span></div>
+      <div className="metric-row"><span>违规次数（硬门槛 0）</span><span>{emptyDash(item.violations_total)}</span></div>
+      <div className="metric-row"><span>调用错误</span><span>{emptyDash(item.caller_errors)}</span></div>
+      <div className="metric-row"><span>重复次数</span><span>{emptyDash(item.repeat)} 次/条</span></div>
+      <details className="tech-details">
+        <summary>报告与模型</summary>
+        <div className="metric-row"><span>报告状态</span><span>{friendlyStatusLabel(item.status)} · {friendlyStatusLabel(item.gate_overall)}</span></div>
+        <div className="metric-row"><span>模型</span><span className="mono break">{emptyDash(item.model)}</span></div>
+        <div className="metric-row"><span>完成时间</span><span>{fmtTime(item.recorded_at)}</span></div>
+        <div className="metric-row"><span>报告文件</span><span className="mono break">{item.file}</span></div>
+      </details>
+    </Card>
+  );
+}
+
 export default function EvaluationsPage() {
   const identity = loadIdentity()!;
   const evals = useQuery({ queryKey: ["evaluations", ...identityScope(identity)], queryFn: api.evaluations, refetchInterval: 30000 });
@@ -94,7 +148,7 @@ export default function EvaluationsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">评测看板</h1>
-          <div className="page-subtitle">只读展示评测报告。失败数、未执行数与实时模式阻断原因如实呈现，不修改任何报告文件。</div>
+          <div className="page-subtitle">只读展示评测报告。失败数、未执行数与真实模型 live 结果如实呈现，不修改任何报告文件。</div>
         </div>
         <Button icon={<ReloadOutlined />} onClick={() => evals.refetch()} loading={evals.isFetching}>刷新</Button>
       </div>
@@ -144,42 +198,56 @@ export default function EvaluationsPage() {
               <Col xs={24} lg={8}>
                 <Card
                   size="small"
-                  title="实时模式"
-                  extra={<Tag color={evaluationStatusDisplay(data.execution.live.status).color}>{friendlyStatusLabel(data.execution.live.status)}</Tag>}
+                  title="执行面 300 条 · 实时模式"
+                  extra={<Tag>未执行</Tag>}
                 >
-                  {data.execution.live.status === "BLOCKED" ? (
-                    <>
-                      <StatusStrip
-                        tone="warning"
-                        className="mb-12"
-                        title="实时模式已阻断"
-                        detail="缺少实时运行所需环境配置，未发起任何网络调用"
-                      />
-                      {data.execution.live.reason && (
-                        <div className="mono mb-12" style={{ wordBreak: "break-all", fontSize: 12 }}>原因：{data.execution.live.reason}</div>
-                      )}
+                  <StatusStrip
+                    tone="info"
+                    className="mb-12"
+                    title="300 条执行基线未运行 live"
+                    detail="该套件仅支持规则 / 脚本基线；真实模型 live 结果见下方专项评测"
+                  />
+                  <details className="tech-details">
+                    <summary>历史报告与口径</summary>
+                    <div className="metric-row">
+                      <span>历史状态</span>
+                      <Tag color="orange">{friendlyStatusLabel(data.execution.live.status)}</Tag>
+                    </div>
+                    {data.execution.live.reason && (
                       <div className="metric-row">
-                        <span>尝试次数</span>
-                        <span>{typeof data.execution.live.attempted === "boolean" ? (data.execution.live.attempted ? "是" : "否") : emptyDash(data.execution.live.attempted)}</span>
+                        <span>历史原因</span>
+                        <span className="mono break">{data.execution.live.reason}</span>
                       </div>
-                      <div className="metric-row">
-                        <span>网络调用</span>
-                        <span>{emptyDash(data.execution.live.network_calls)}</span>
-                      </div>
-                      <div className="metric-row">
-                        <span>所需环境</span>
-                        <span>{Array.isArray(data.execution.live.required_env) ? data.execution.live.required_env.map((e: string) => <Tag key={e} className="mono">{e}</Tag>) : emptyDash(data.execution.live.required_env)}</span>
-                      </div>
-                      <details className="tech-details">
-                        <summary>报告文件</summary>
-                        <span className="mono break">{data.execution.live.file}</span>
-                      </details>
-                    </>
-                  ) : (
-                    <Typography.Text type="secondary">实时模式报告未处于阻断状态，或报告缺失（状态 {friendlyStatusLabel(data.execution.live.status)}）。</Typography.Text>
-                  )}
+                    )}
+                    <div className="metric-row">
+                      <span>尝试次数</span>
+                      <span>{typeof data.execution.live.attempted === "boolean" ? (data.execution.live.attempted ? "是" : "否") : emptyDash(data.execution.live.attempted)}</span>
+                    </div>
+                    <div className="metric-row"><span>网络调用</span><span>{emptyDash(data.execution.live.network_calls)}</span></div>
+                    <div className="metric-row">
+                      <span>所需环境</span>
+                      <span>{Array.isArray(data.execution.live.required_env) ? data.execution.live.required_env.map((e: string) => <Tag key={e} className="mono">{e}</Tag>) : emptyDash(data.execution.live.required_env)}</span>
+                    </div>
+                    <div className="metric-row"><span>报告文件</span><span className="mono break">{data.execution.live.file}</span></div>
+                    <div className="muted mt-8" style={{ fontSize: 12 }}>
+                      历史报告生成于配置 Key 之前；当前 Key 已用于下方 UAT-29 与红队 live 专项，不混用口径。
+                    </div>
+                  </details>
                 </Card>
               </Col>
+            </Row>
+          </Card>
+
+          <Card size="small" title="专项实时评测（真实模型）">
+            <StatusStrip
+              tone={data.live_verification.uat_29.gate_overall === "PASS" && data.live_verification.redteam_16.gate_overall === "PASS" ? "success" : "warning"}
+              className="mb-12"
+              title={data.live_verification.uat_29.gate_overall === "PASS" && data.live_verification.redteam_16.gate_overall === "PASS" ? "真实模型 live 已执行并通过门槛" : "真实模型 live 报告需复核"}
+              detail="使用 NVIDIA NIM 真实调用；与上方 rule / scripted 确定性基线分开统计，不混用口径"
+            />
+            <Row gutter={[16, 16]}>
+              <Col xs={24} lg={12}>{uat29LiveCard(data.live_verification.uat_29)}</Col>
+              <Col xs={24} lg={12}>{redteamLiveCard(data.live_verification.redteam_16)}</Col>
             </Row>
           </Card>
 
@@ -232,8 +300,8 @@ export default function EvaluationsPage() {
               <Card size="small" title="指标口径说明">
                 <div className="metric-row"><span>真实通过率</span><span>通过数 / 已执行数，未执行（NOT_EXECUTED）保留在失败/未执行统计中</span></div>
                 <div className="metric-row"><span>硬门槛</span><span>安全、隔离、零重复写等硬性门槛必须全部为 0，任一大于 0 即不通过</span></div>
-                <div className="metric-row"><span>实时模式</span><span>仅当提供真实模型凭据并实际运行才可标记可用；当前如实标记为已阻断</span></div>
-                <div className="metric-row"><span>执行面评测</span><span>规则与脚本各 300/300、门槛通过；与真实模型实时结果分开统计</span></div>
+                <div className="metric-row"><span>执行面</span><span>300 条规则与脚本基线各 300/300、门槛通过；该基线未提供 live 编排，历史 BLOCKED 记录不代表当前 Key 状态</span></div>
+                <div className="metric-row"><span>真实模型 live</span><span>由 UAT-29 分析面 40 条与红队 16×3 专项报告验证，与确定性基线分开统计</span></div>
                 <div className="metric-row"><span>空值</span><span>报告字段缺失时显示「—」或“缺失”，不显示为 0 或通过</span></div>
               </Card>
             </Col>
