@@ -203,8 +203,8 @@ if ($pytestText -match "\b\d+ skipped\b") {
     Write-Host "tests must not be silently skipped"
     exit 1
 }
-if ($pytestText -notmatch "\b523 passed\b") {
-    Write-Host "unexpected pytest pass count (expected 523 passed)"
+if ($pytestText -notmatch "\b539 passed\b") {
+    Write-Host "unexpected pytest pass count (expected 539 passed)"
     exit 1
 }
 
