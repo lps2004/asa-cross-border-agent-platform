@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  approvalBucket,
+  approvalExpired,
+  approvalStatusDisplay,
   compareNullableDateAsc,
   evaluationStatusDisplay,
   filterReplenishmentLines,
@@ -160,5 +163,40 @@ describe("presentation helpers", () => {
     expect(shortPolicyVersion("SP-2027-03-v4")).toBe("v4");
     expect(shortPolicyVersion("CUSTOM-V12.3")).toBe("v12.3");
     expect(shortPolicyVersion("draft")).toBe("draft");
+  });
+
+  it("separates demand expiry, replan-required drift and apply-window expiry", () => {
+    const now = Date.parse("2026-12-31T10:00:00Z");
+    const future = "2026-12-31T12:00:00Z";
+    const past = "2026-12-31T09:00:00Z";
+    const pending = {
+      status: "PENDING", change_status: "PENDING_GATE", expires_at: future, apply_expires_at: null,
+      demand_valid_until: past, validity_state: "EXPIRED", expired_reason: "PROPOSAL_EXPIRED",
+    };
+    expect(approvalExpired(pending, now)).toBe(true);
+    expect(approvalBucket(pending, now)).toBe("closed");
+    expect(approvalStatusDisplay(pending)).toEqual({ label: "需求已过期", color: "default" });
+
+    const valid = {
+      status: "PENDING", change_status: "PENDING_GATE", expires_at: future, apply_expires_at: null,
+      demand_valid_until: future, validity_state: "VALID", expired_reason: null,
+    };
+    expect(approvalExpired(valid, now)).toBe(false);
+    expect(approvalBucket(valid, now)).toBe("pending");
+    expect(approvalStatusDisplay(valid)).toEqual({ label: "待审批", color: "orange" });
+
+    const drift = {
+      status: "EXPIRED", change_status: "EXPIRED", expires_at: future, apply_expires_at: null,
+      demand_valid_until: future, validity_state: "REPLAN_REQUIRED", expired_reason: "REPLAN_REQUIRED",
+    };
+    expect(approvalExpired(drift, now)).toBe(true);
+    expect(approvalStatusDisplay(drift)).toEqual({ label: "需重新计算", color: "default" });
+
+    const applied = {
+      status: "APPROVED", change_status: "APPLIED", expires_at: past, apply_expires_at: past,
+      demand_valid_until: past, validity_state: "EXPIRED", expired_reason: "PROPOSAL_EXPIRED",
+    };
+    expect(approvalExpired(applied, now)).toBe(false);
+    expect(approvalStatusDisplay(applied)).toEqual({ label: "已执行", color: "green" });
   });
 });

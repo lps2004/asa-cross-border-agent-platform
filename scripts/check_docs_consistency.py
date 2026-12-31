@@ -74,19 +74,20 @@ def check_docs_exist_and_key_facts() -> None:
         "v0.3", "400 条", "95 表 / 1 视图 / 29 触发器", "SP-2027-03-v4", "TNT-000001", "TNT-000002",
         "M0–M9", f"{passed_count}/36", "Neo4j", "NL2Cypher", "v0.3-m9-uat",
         "full_400_v1", "uat_29_live", "verify_all", "备份恢复", "UAT-26", "UAT-28", "UAT-29",
-        "409 passed", "523 passed", "M17 工程收口", "M18 认证/可靠性/评测补强", "compose.yaml",
+        "409 passed", "523 passed", "539 passed", "M0–M19", "SP-2027-04-v5",
+        "M17 工程收口", "M18 认证/可靠性/评测补强", "compose.yaml",
         "check_invariants.py", "GET /metrics", "Idempotency-Key", "outbox_events", "redteam_16",
     ):
         assert token in readme, f"README missing {token!r}"
     docs01 = _read("docs/01_立项说明书.md")
     for token in (
-        "v0.3", "M0–M18", "523 passed", "95 表 / 1 视图 / 29 触发器",
-        "SP-2027-03-v4", "15_版本演进与冻结基线.md",
+        "v0.3", "M0–M18", "M0–M19", "523 passed", "539 passed", "95 表 / 1 视图 / 29 触发器",
+        "SP-2027-03-v4", "SP-2027-04-v5", "15_版本演进与冻结基线.md",
     ):
         assert token in docs01, f"docs/01 missing {token!r}"
     docs02 = _read("docs/02_需求规格说明书.md")
     for token in (
-        "9 类", "10 个", "SP-2027-03-v4", "可售在库", "在途批次", "QUALITY_BLOCKED",
+        "9 类", "10 个", "SP-2027-03-v4", "SP-2027-04-v5", "539 passed", "可售在库", "在途批次", "QUALITY_BLOCKED",
         "A01", "X01", "15_版本演进与冻结基线.md",
     ):
         assert token in docs02, f"docs/02 missing {token!r}"
@@ -143,8 +144,8 @@ def check_docs_exist_and_key_facts() -> None:
         assert token in docs14, f"docs/14 missing {token!r}"
     docs15 = _read("docs/15_版本演进与冻结基线.md")
     for token in (
-        "SP-2026-12-v1", "SP-2027-01-v2", "SP-2027-02-v3", "SP-2027-03-v4",
-        "409 passed", "523 passed", "88 表", "95 表", "M9",
+        "SP-2026-12-v1", "SP-2027-01-v2", "SP-2027-02-v3", "SP-2027-03-v4", "SP-2027-04-v5",
+        "409 passed", "523 passed", "539 passed", "88 表", "95 表", "M9", "M19",
     ):
         assert token in docs15, f"docs/15 missing {token!r}"
     m9 = _read("acceptance/m9_acceptance.md")

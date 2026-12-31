@@ -96,7 +96,7 @@ def test_builder_imports_wms_sandbox_facts_and_workbench_v4_consumes_them(m4_env
     assert by_sku["SKU-1015"]["in_transit_qty"] == 8
 
     workbench = svc.replenishment_workbench("WH-US-01", as_of=AS_OF)
-    assert workbench["policy_version"] == "SP-2027-03-v4"
+    assert workbench["policy_version"] == "SP-2027-04-v5"
     assert workbench["snapshot_version"] == 2 and workbench["snapshot_schema"] == 2
     lines = {line["sku_id"]: line for line in workbench["lines"]}
     s1001 = lines["SKU-1001"]

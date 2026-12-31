@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Alert, App, Button, Collapse, Descriptions, Drawer, Radio, Space, Table, Tag, Typography } from "antd";
 import type { StagedItem, WorkbenchApproval } from "../api/types";
 import { api, fmtMoney, fmtTime, formatError, loadIdentity } from "../api/client";
@@ -16,6 +17,7 @@ interface Props {
 
 export default function ApprovalDrawer({ approval, open, onClose, onDone }: Props) {
   const { message, modal } = App.useApp();
+  const navigate = useNavigate();
   const identity = loadIdentity();
   const [decision, setDecision] = useState<"approve" | "reject">("approve");
   const [approveMode, setApproveMode] = useState<"all" | "partial">("all");
@@ -49,6 +51,12 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
   const pending = approval.status === "PENDING";
   const expired = approvalExpired(approval);
   const canDecide = pending && !expired;
+  const canReplan = approval.action === "replenishment" && Boolean(approval.replan_available);
+  const expiredLabel = approval.expired_reason === "REPLAN_REQUIRED"
+    ? "需重新计算"
+    : approval.expired_reason === "PROPOSAL_EXPIRED"
+      ? "需求已过期"
+      : "已过期";
   const partialActive = isReplenishment && decision === "approve" && approveMode === "partial";
   const effectiveSkus = approveMode === "partial" ? selectedSkus : allSkus;
   const partialApproval = partialActive && selectedSkus.length > 0 && selectedSkus.length < allSkus.length;
@@ -172,12 +180,23 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
         </Descriptions.Item>
         <Descriptions.Item label="申请人">{approval.user_id}</Descriptions.Item>
         <Descriptions.Item label="审批截止">
-          {fmtTime(approval.expires_at)} {pending && expired && <Tag color="red">已过期</Tag>}
+          {fmtTime(approval.expires_at)} {pending && expired && <Tag color="red">{expiredLabel}</Tag>}
         </Descriptions.Item>
+        {isReplenishment && approval.demand_valid_until && (
+          <Descriptions.Item label="补货需求截止">
+            {fmtTime(approval.demand_valid_until)}
+            {expired && <Tag color="red" style={{ marginLeft: 6 }}>{expiredLabel}</Tag>}
+          </Descriptions.Item>
+        )}
         {(approval.apply_expires_at || approval.status === "APPROVED") && (
           <Descriptions.Item label="执行窗口截止">
             {approval.apply_expires_at ? fmtTime(approval.apply_expires_at) : "批准后生成 15 分钟执行窗口"}
-            {approval.status === "APPROVED" && !approval.change_status.startsWith("APPLIED") && expired && <Tag color="red" style={{ marginLeft: 6 }}>已过期</Tag>}
+            {approval.status === "APPROVED" && !approval.change_status.startsWith("APPLIED") && expired && <Tag color="red" style={{ marginLeft: 6 }}>{expiredLabel}</Tag>}
+          </Descriptions.Item>
+        )}
+        {isReplenishment && approval.effective_deadline && (
+          <Descriptions.Item label="实际可执行截止">
+            {fmtTime(approval.effective_deadline)}
           </Descriptions.Item>
         )}
         <Descriptions.Item label="已批准范围">{approvedScopeText(approval)}</Descriptions.Item>
@@ -239,6 +258,28 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
           className="mb-12"
           message={approval.status === "APPROVED" ? "该申请已批准" : approval.status === "REJECTED" ? "该申请已拒绝" : "该申请已结束"}
           description={`批准范围：${approvedScopeText(approval)}${approval.decided_by ? `；决策人 ${approval.decided_by}，${fmtTime(approval.decided_at)}` : ""}`}
+        />
+      )}
+
+      {canReplan && (
+        <Alert
+          type="warning"
+          showIcon
+          className="mb-12"
+          message={expiredLabel === "需重新计算" ? "补货计划已变化，需要重新计算" : "补货需求已过期，需要重新计算"}
+          description="请按最新库存快照只读重算补货需求并查看新旧差异，再重新提交人工审批；旧申请不会被执行。"
+          action={(
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => {
+                onClose();
+                navigate(`/replenishment?replan_from=${encodeURIComponent(approval.change_id)}`);
+              }}
+            >
+              重新计算补货需求
+            </Button>
+          )}
         />
       )}
 

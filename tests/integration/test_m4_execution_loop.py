@@ -316,7 +316,12 @@ def test_gate_generation_expiry_scope_reject_first_wins(m4_env):
             _approve(svc, stage, decision_json=bad, now=NOW)
         assert exc.value.code == ErrorCode.INVALID_APPROVAL_SCOPE
 
-    # 24h approval gate expiry
+    # 24h approval gate expiry (isolate gate window from v5 demand validity, which expires earlier)
+    _q(
+        m4_env["control_db"],
+        "UPDATE changes SET demand_valid_until=%s WHERE change_id=%s",
+        (NOW + timedelta(days=2), stage["change_id"]),
+    )
     expired_decision_at = NOW + timedelta(days=1, seconds=1)
     with pytest.raises(AppError) as exc:
         _approve(svc, stage, now=expired_decision_at)

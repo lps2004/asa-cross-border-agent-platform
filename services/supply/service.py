@@ -9,7 +9,7 @@ from typing import Any, Iterable
 
 from app.domain.errors import AppError, ErrorCode
 from app.infrastructure.db import business_connect
-from app.infrastructure.util import canonical_json, format_db_iso, sha256_hex
+from app.infrastructure.util import canonical_json, format_db_iso, now_db, sha256_hex
 from app.rules.common import to_local_date, to_local_naive_datetime
 from app.rules.replenishment_v3 import InboundBatch
 from app.rules.replenishment_v4 import (
@@ -19,6 +19,7 @@ from app.rules.replenishment_v4 import (
     build_workbench_v4,
     evaluate_sku_v4,
 )
+from app.rules.replenishment_v5 import ReplenishmentPolicyV5
 from app.rules.snapshot_hashes import snapshot_hash_v1, snapshot_hash_v2
 from app.rules.supply import (
     SkuInput,
@@ -300,10 +301,10 @@ class SupplyService:
         sku_ids: Iterable[str] | None = None,
         as_of: datetime | str | None = None,
     ) -> dict[str, Any]:
-        """Read-only SP-2027-03-v4 replenishment workbench (v1/v2/v3 stay frozen)."""
+        """Read-only SP-2027-04-v5 replenishment workbench (v1–v4 stay frozen)."""
         snap = self.get_snapshot(warehouse_id, as_of=as_of, sku_ids=sku_ids)
         base_policy = SupplyPolicy.from_payload(snap["policy"])
-        policy = ReplenishmentPolicyV4.from_supply_policy(base_policy)
+        policy = ReplenishmentPolicyV5.from_supply_policy(base_policy)
         d0 = to_local_date(snap["as_of"] if as_of is None else as_of)
         items = snap["items"]
         sales_map: dict[str, dict[date, int]] = {i["sku_id"]: {} for i in items}
@@ -442,8 +443,18 @@ class SupplyService:
                 "逾期未到、未分批、批次合计大于在途合计数或超过 37 天投影窗口的在途保守不计入可用供给，并在页面提示核对。",
                 "收货质检事实存在短收/超收、待检、部分或不合格质检时阻断该 SKU 的补货建议，不把未确认数量当作可用供给。",
                 "历史断货识别为启发式：回看窗口内有正销量的 SKU，其 0 销量日按疑似断货剔除。",
-                "v1/v2/v3 策略与旧分析/评测输出保持冻结；本工作台默认使用独立的 v4 策略版本。",
+                "v1–v4 策略与旧分析/评测输出保持冻结；本工作台默认使用独立的 v5 策略版本（计算继承 v4）。",
+                f"补货需求提交后开始计时：常规需求 {policy.proposal_ttl_minutes} 分钟，含紧急下单或到货晚于断货日的 SKU 时 {policy.urgent_proposal_ttl_minutes} 分钟；到期需按最新快照重新计算。",
             ],
+            "validity": {
+                "proposal_ttl_minutes": int(policy.proposal_ttl_minutes),
+                "urgent_proposal_ttl_minutes": int(policy.urgent_proposal_ttl_minutes),
+                "generated_at": now_db().isoformat(),
+                "ttl_note": (
+                    f"提交后开始计时：常规需求 {policy.proposal_ttl_minutes} 分钟，"
+                    f"含紧急下单/到货晚于断货 SKU 时 {policy.urgent_proposal_ttl_minutes} 分钟；到期需重新计算。"
+                ),
+            },
         })
         return result
 
@@ -518,6 +529,114 @@ class SupplyService:
                 raise AppError(ErrorCode.APPROVAL_MISMATCH, f"invalid arrival_date: {raw}") from exc
         return d0 + timedelta(days=30 if transport == "sea" else 7)
 
+    def latest_snapshot_identity(self) -> dict[str, Any] | None:
+        """Return the newest inventory snapshot identity without loading all rows."""
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT snapshot_version, snapshot_hash FROM inventory_snapshots "
+                    "ORDER BY snapshot_version DESC LIMIT 1"
+                )
+                row = cur.fetchone()
+                return (
+                    {"snapshot_version": int(row["snapshot_version"]), "snapshot_hash": str(row["snapshot_hash"])}
+                    if row else None
+                )
+        finally:
+            conn.close()
+
+    def _normalize_replenishment_lines(
+        self,
+        cur,
+        payload: dict[str, Any],
+        *,
+        now: datetime,
+        drift_code: ErrorCode | None = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        """Validate snapshot + frozen lines against current rows (shared by execute/preflight)."""
+        def fail(code: ErrorCode, message: str) -> None:
+            raise AppError(drift_code or code, message)
+
+        snapshot_version = int(payload.get("snapshot_version") or 0)
+        snapshot_hash = str(payload.get("snapshot_hash") or "")
+        warehouse_id = str(payload.get("warehouse_id") or "")
+        lines_in = sorted(payload.get("lines") or [], key=lambda x: str(x.get("sku_id")))
+        approved_sku_ids = sorted(payload.get("approved_sku_ids") or [l.get("sku_id") for l in lines_in])
+        if not lines_in or not approved_sku_ids:
+            fail(ErrorCode.INVALID_APPROVAL_SCOPE, "replenishment requires at least one approved SKU")
+
+        cur.execute(
+            "SELECT snapshot_version, snapshot_hash FROM inventory_snapshots "
+            "ORDER BY snapshot_version DESC LIMIT 1"
+        )
+        snap = cur.fetchone()
+        if (
+            snap is None
+            or str(snap["snapshot_hash"]) != snapshot_hash
+            or int(snap["snapshot_version"]) != snapshot_version
+        ):
+            fail(ErrorCode.SNAPSHOT_CHANGED, "inventory snapshot changed after stage")
+
+        if set(approved_sku_ids) != {str(l.get("sku_id")) for l in lines_in}:
+            fail(ErrorCode.APPROVAL_MISMATCH, "approved SKU set does not match payload lines")
+        if len({str(l.get("sku_id")) for l in lines_in}) != len(lines_in):
+            fail(ErrorCode.APPROVAL_MISMATCH, "duplicate sku_id in payload lines")
+        d0 = to_local_date(payload.get("as_of") or now.date().isoformat())
+        normalized: list[dict[str, Any]] = []
+        classifications: dict[str, str] = {}
+        for line in lines_in:
+            sku_id = str(line.get("sku_id") or "")
+            cur.execute(
+                "SELECT s.sku_id, s.warehouse_id, s.supplier_id, s.unit_cost_cents, s.active "
+                "FROM skus s WHERE s.sku_id=%s",
+                (sku_id,),
+            )
+            sku = cur.fetchone()
+            if sku is None or int(sku["active"]) != 1:
+                fail(ErrorCode.APPROVAL_MISMATCH, f"sku not active: {sku_id}")
+            classification = str(line.get("classification") or "")
+            if classification not in {"STOCKOUT_RISK", "PROMO_STOCK", "REGULAR"}:
+                fail(ErrorCode.APPROVAL_MISMATCH, f"sku not replenishable: {sku_id}")
+            qty = int(line.get("qty") or 0)
+            unit_cost = int(line.get("unit_cost_cents") or 0)
+            est_cost = int(line.get("est_cost_cents") or 0)
+            transport = str(line.get("transport") or "")
+            if qty <= 0 or transport not in {"sea", "air"}:
+                fail(ErrorCode.APPROVAL_MISMATCH, f"invalid quantity/transport for {sku_id}")
+            if (
+                str(sku["warehouse_id"]) != warehouse_id
+                or str(sku["supplier_id"]) != str(line.get("supplier_id") or "")
+                or int(sku["unit_cost_cents"]) != unit_cost
+                or qty * unit_cost != est_cost
+            ):
+                fail(ErrorCode.APPROVAL_MISMATCH, f"frozen line drifted from current sku: {sku_id}")
+            arrival = self._parse_arrival(line, transport, d0)
+            classifications[sku_id] = classification
+            normalized.append({
+                "sku_id": sku_id,
+                "warehouse_id": warehouse_id,
+                "supplier_id": str(sku["supplier_id"]),
+                "qty": qty,
+                "unit_cost_cents": unit_cost,
+                "line_amount_cents": qty * unit_cost,
+                "transport": transport,
+                "arrival_date": arrival.isoformat(),
+            })
+        return normalized, classifications
+
+    def check_replenishment_current(self, payload: dict[str, Any], *, now: datetime | None = None) -> None:
+        """Read-only preflight used before a replenishment change enters APPLYING."""
+        now_dt = self._tx_now(now)
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                self._normalize_replenishment_lines(
+                    cur, payload, now=now_dt, drift_code=ErrorCode.REPLAN_REQUIRED,
+                )
+        finally:
+            conn.close()
+
     def _reject_audit(
         self, *, at: datetime, change_id: str, args_digest: str, error_code: str,
         snapshot_version: int | None, operator: str | None, message: str,
@@ -576,65 +695,10 @@ class SupplyService:
                     conn.commit()
                     return {"state": "SUCCEEDED", "reused": True, "receipt": receipt, "request_hash": request_hash}
 
-                # 2) snapshot must be unchanged since stage
-                cur.execute(
-                    "SELECT snapshot_version, snapshot_hash FROM inventory_snapshots "
-                    "ORDER BY snapshot_version DESC LIMIT 1"
+                # 2) snapshot + 3) server-side recompute against current SKUs
+                normalized, classifications = self._normalize_replenishment_lines(
+                    cur, payload, now=now,
                 )
-                snap = cur.fetchone()
-                if (
-                    snap is None
-                    or str(snap["snapshot_hash"]) != snapshot_hash
-                    or int(snap["snapshot_version"]) != snapshot_version
-                ):
-                    raise AppError(ErrorCode.SNAPSHOT_CHANGED, "inventory snapshot changed after stage")
-
-                # 3) server-side recompute against current SKUs
-                if set(approved_sku_ids) != {str(l.get("sku_id")) for l in lines_in}:
-                    raise AppError(ErrorCode.APPROVAL_MISMATCH, "approved SKU set does not match payload lines")
-                if len({str(l.get("sku_id")) for l in lines_in}) != len(lines_in):
-                    raise AppError(ErrorCode.APPROVAL_MISMATCH, "duplicate sku_id in payload lines")
-                d0 = to_local_date(payload.get("as_of") or now.date().isoformat())
-                normalized: list[dict[str, Any]] = []
-                classifications: dict[str, str] = {}
-                for line in lines_in:
-                    sku_id = str(line.get("sku_id") or "")
-                    cur.execute(
-                        "SELECT s.sku_id, s.warehouse_id, s.supplier_id, s.unit_cost_cents, s.active "
-                        "FROM skus s WHERE s.sku_id=%s",
-                        (sku_id,),
-                    )
-                    sku = cur.fetchone()
-                    if sku is None or int(sku["active"]) != 1:
-                        raise AppError(ErrorCode.APPROVAL_MISMATCH, f"sku not active: {sku_id}")
-                    classification = str(line.get("classification") or "")
-                    if classification not in {"STOCKOUT_RISK", "PROMO_STOCK", "REGULAR"}:
-                        raise AppError(ErrorCode.APPROVAL_MISMATCH, f"sku not replenishable: {sku_id}")
-                    qty = int(line.get("qty") or 0)
-                    unit_cost = int(line.get("unit_cost_cents") or 0)
-                    est_cost = int(line.get("est_cost_cents") or 0)
-                    transport = str(line.get("transport") or "")
-                    if qty <= 0 or transport not in {"sea", "air"}:
-                        raise AppError(ErrorCode.APPROVAL_MISMATCH, f"invalid quantity/transport for {sku_id}")
-                    if (
-                        str(sku["warehouse_id"]) != warehouse_id
-                        or str(sku["supplier_id"]) != str(line.get("supplier_id") or "")
-                        or int(sku["unit_cost_cents"]) != unit_cost
-                        or qty * unit_cost != est_cost
-                    ):
-                        raise AppError(ErrorCode.APPROVAL_MISMATCH, f"frozen line drifted from current sku: {sku_id}")
-                    arrival = self._parse_arrival(line, transport, d0)
-                    classifications[sku_id] = classification
-                    normalized.append({
-                        "sku_id": sku_id,
-                        "warehouse_id": warehouse_id,
-                        "supplier_id": str(sku["supplier_id"]),
-                        "qty": qty,
-                        "unit_cost_cents": unit_cost,
-                        "line_amount_cents": qty * unit_cost,
-                        "transport": transport,
-                        "arrival_date": arrival.isoformat(),
-                    })
 
                 # 4) group PO by supplier, shipping by (supplier, transport)
                 po_groups: dict[str, list[dict[str, Any]]] = {}

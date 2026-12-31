@@ -32,6 +32,7 @@ from app.execution.contracts import (
 )
 from app.execution.lifecycle import ExecutionLifecycleMixin
 from app.execution.presentation import summarize_action_payload
+from app.execution.validity import derive_validity_fields
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, make_id, sha256_hex
 from services.crm.service import CrmTicketService
@@ -442,6 +443,13 @@ class ExecutionService(ExecutionLifecycleMixin):
                     if change["status"] == "PENDING_GATE":
                         raise AppError(ErrorCode.GATE_NOT_APPROVED, "change is still waiting for gate approval")
                     if change["status"] == "EXPIRED":
+                        cur.execute("SELECT blocked_reason FROM tasks WHERE change_id=%s", (change_id,))
+                        task_row = cur.fetchone()
+                        blocked = str(task_row["blocked_reason"] or "") if task_row else ""
+                        if blocked == "PROPOSAL_EXPIRED":
+                            raise AppError(ErrorCode.PLAN_EXPIRED, "replenishment demand validity expired; replan required")
+                        if blocked == "REPLAN_REQUIRED":
+                            raise AppError(ErrorCode.REPLAN_REQUIRED, "replenishment plan is stale; replan required")
                         if gate is not None and gate["status"] == "APPROVED":
                             raise AppError(ErrorCode.APPROVAL_APPLY_EXPIRED, "15-minute apply window expired")
                         raise AppError(ErrorCode.CHANGE_NOT_APPLYABLE, "change expired before approval")
@@ -479,6 +487,36 @@ class ExecutionService(ExecutionLifecycleMixin):
                     except AppError:
                         conn.rollback()
                         raise
+
+                    if change["action"] == "replenishment":
+                        try:
+                            self.supply.check_replenishment_current(effective_payload, now=now)
+                        except AppError as preflight_err:
+                            if preflight_err.code != ErrorCode.REPLAN_REQUIRED:
+                                raise
+                            cur.execute(
+                                "UPDATE changes SET status='EXPIRED', updated_at=%s "
+                                "WHERE change_id=%s AND status='APPROVED'",
+                                (now, change_id),
+                            )
+                            cur.execute(
+                                "UPDATE tasks SET status='BLOCKED', blocked_reason='REPLAN_REQUIRED', "
+                                " updated_at=%s WHERE change_id=%s AND status='READY'",
+                                (now, change_id),
+                            )
+                            emit_event(
+                                cur, change["run_id"], change["session_id"], "change.expired",
+                                {"change_id": change_id, "reason": "REPLAN_REQUIRED"},
+                                now,
+                            )
+                            audit_control(
+                                cur, at=now, actor="replan_guard", actor_role=None, action="change.expire",
+                                target=change_id, run_id=change["run_id"], change_id=change_id,
+                                result="EXPIRED", error_code="REPLAN_REQUIRED",
+                                detail={"reason": "SUPERSEDED_BY_SNAPSHOT", "message": str(preflight_err)[:200]},
+                            )
+                            conn.commit()
+                            raise
 
                     execution_id = make_id("EXE-", change_id, "exec")
                     attempt_id = make_id("ATT-", change_id, "attempt", time.time_ns())
@@ -759,6 +797,15 @@ class ExecutionService(ExecutionLifecycleMixin):
         presentation = summarize_action_payload(
             row["action"], parse_json(row.get("payload_json")), amount_cents=row.get("amount_cents"),
         )
+        validity = derive_validity_fields(
+            action=row["action"],
+            change_status=row["status"],
+            gate_status=row.get("gate_status"),
+            expires_at=row.get("expires_at"),
+            apply_expires_at=row.get("apply_expires_at"),
+            demand_valid_until=row.get("demand_valid_until"),
+            blocked_reason=row.get("blocked_reason"),
+        )
         return {
             "change_id": row["change_id"],
             "session_id": row["session_id"],
@@ -794,5 +841,7 @@ class ExecutionService(ExecutionLifecycleMixin):
             "verify": verify,
             "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None,
             "apply_expires_at": row["apply_expires_at"].isoformat() if row["apply_expires_at"] else None,
+            "supersedes_change_id": row.get("supersedes_change_id"),
+            **validity,
             **presentation,
         }

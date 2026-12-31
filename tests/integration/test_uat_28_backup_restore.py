@@ -212,7 +212,7 @@ def test_uat_28_backup_restore_drill_and_write_pause_gate(topology, tmp_path):
         # Precondition: test schemas must be canonical (migration rows + paired intel marker present),
         # otherwise a backup/restore would faithfully preserve a corrupted state and silently pass.
         assert _rows(control_db, "SELECT version FROM schema_migrations ORDER BY version") == [
-            {"version": 1}, {"version": 2}, {"version": 3},
+            {"version": 1}, {"version": 2}, {"version": 3}, {"version": 4},
         ]
         assert _rows(supply_db, "SELECT version FROM schema_migrations ORDER BY version") == [
             {"version": 1}, {"version": 2}, {"version": 3},
@@ -254,7 +254,7 @@ def test_uat_28_backup_restore_drill_and_write_pause_gate(topology, tmp_path):
         assert post_fp == pre_fp
         # Restored state must retain schema migration rows + paired intel marker (backup completeness).
         assert _rows(control_db, "SELECT version FROM schema_migrations ORDER BY version") == [
-            {"version": 1}, {"version": 2}, {"version": 3},
+            {"version": 1}, {"version": 2}, {"version": 3}, {"version": 4},
         ]
         assert _rows(supply_db, "SELECT version FROM schema_migrations ORDER BY version") == [
             {"version": 1}, {"version": 2}, {"version": 3},

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Descriptions, Input, Segmented, Select, Space, Table, Tabs, Tag, Typography } from "antd";
 import { PlayCircleOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, fmtMoney, fmtTime, formatError, friendlyErrorCode, loadIdentity, parseBackendTime } from "../api/client";
 import type { StagedItem, WorkbenchApproval, WorkbenchReceipt } from "../api/types";
 import ApprovalDrawer from "../components/ApprovalDrawer";
@@ -47,6 +47,7 @@ export default function ApprovalsPage() {
   const identity = loadIdentity()!;
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const canManaged = identity.roles.includes("MANAGER") || identity.roles.includes("ADMIN");
   const canExecuteRole = identity.roles.includes("EXECUTOR") || identity.roles.includes("ADMIN");
   const canReadTenantExec = canManaged || canExecuteRole || identity.roles.includes("AUDITOR");
@@ -307,10 +308,18 @@ export default function ApprovalsPage() {
       render: (_: unknown, r: WorkbenchApproval) => {
         const pending = r.status === "PENDING";
         const expired = approvalExpired(r);
-        const deadline = pending ? r.expires_at : (r.apply_expires_at || r.expires_at);
+        const isReplan = r.expired_reason === "REPLAN_REQUIRED";
+        const isDemandExpired = r.expired_reason === "PROPOSAL_EXPIRED";
+        const deadline = r.effective_deadline ?? (pending ? r.expires_at : (r.apply_expires_at || r.expires_at));
+        const expiredText = isReplan ? "需重新计算" : isDemandExpired ? "需求已过期" : "已过期";
         return (
           <div>
-            <div>{pending ? "审批截止" : "执行截止"}：{fmtTime(deadline)} {expired && !pending && <Tag color="red" style={{ marginLeft: 4 }}>已过期</Tag>}</div>
+            <div>{pending ? "审批截止" : "实际执行截止"}：{fmtTime(deadline)} {expired && <Tag color="red" style={{ marginLeft: 4 }}>{expiredText}</Tag>}</div>
+            {r.action === "replenishment" && r.demand_valid_until && (
+              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                补货需求截止：{fmtTime(r.demand_valid_until)}
+              </div>
+            )}
             {r.decided_by && (
               <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>决策：{r.decided_by} · {fmtTime(r.decided_at)}</div>
             )}
@@ -326,7 +335,8 @@ export default function ApprovalsPage() {
         const canTrigger = canExecuteRole || r.user_id === identity.user_id;
         const showExecute = r.status === "APPROVED" && r.change_status === "APPROVED";
         let execTitle = "触发受控执行";
-        if (!applyEnabled) execTitle = approvalExpired(r) ? "执行窗口已过期，请重新发起审批" : "该变更当前不可执行";
+        const canReplan = r.action === "replenishment" && r.replan_available;
+        if (!applyEnabled) execTitle = canReplan ? "补货需求已过期或计划已变化，请重新计算补货需求" : (approvalExpired(r) ? "执行窗口已过期，请重新发起审批" : "该变更当前不可执行");
         else if (!canTrigger) execTitle = "仅申请人或 EXECUTOR / ADMIN 可触发执行";
         return (
           <Space size={4} wrap>
@@ -337,6 +347,15 @@ export default function ApprovalsPage() {
             >
               {pending ? "审批" : "查看详情"}
             </Button>
+            {canReplan && (
+              <Button
+                className="table-action-btn"
+                icon={<ReloadOutlined />}
+                onClick={() => navigate(`/replenishment?replan_from=${encodeURIComponent(r.change_id)}`)}
+              >
+                重新计算补货需求
+              </Button>
+            )}
             {showExecute && (
               <Button
                 className="table-action-btn"

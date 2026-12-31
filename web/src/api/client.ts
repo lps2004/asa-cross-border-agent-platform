@@ -280,8 +280,12 @@ export const api = {
 
   quality: () => apiFetch<QualityHealth>("/api/v1/quality/health"),
   evaluations: () => apiFetch<EvaluationDashboard>("/api/v1/evaluations/dashboard"),
-  replenishmentPlan: (warehouseId: string) =>
-    apiFetch<ReplenishmentPlan>(`/api/v1/replenishment/plan?warehouse_id=${encodeURIComponent(warehouseId)}`),
+  replenishmentPlan: (warehouseId: string, asOf?: string, compareChangeId?: string) => {
+    const params = new URLSearchParams({ warehouse_id: warehouseId });
+    if (asOf) params.set("as_of", asOf);
+    if (compareChangeId) params.set("compare_change_id", compareChangeId);
+    return apiFetch<ReplenishmentPlan>(`/api/v1/replenishment/plan?${params.toString()}`);
+  },
 };
 
 /** Backend DATETIME values are UTC without an explicit offset; parse them as UTC. */
@@ -326,6 +330,8 @@ const ERROR_HINTS: Record<string, string> = {
   SELF_APPROVAL_FORBIDDEN: "不能审批自己发起的变更，请由另一位 MANAGER 审批",
   GENERATION_MISMATCH: "审批代际已变化，请刷新页面后重新审批",
   APPROVAL_APPLY_EXPIRED: "批准后的执行窗口已过期（默认 15 分钟），请重新发起审批",
+  PLAN_EXPIRED: "补货需求已过期，请重新计算补货需求后再次提交审批",
+  REPLAN_REQUIRED: "补货计划已变化，请重新计算补货需求后再审批/执行",
   CHANGE_NOT_APPLYABLE: "变更当前不可执行（可能已过期或已处理），请刷新后查看最新状态",
   APPROVAL_MISMATCH: "审批记录与当前变更不一致，请刷新后重试",
   WRITE_PAUSED: "停写开关已开启，暂时不能执行写操作，请联系管理员恢复",

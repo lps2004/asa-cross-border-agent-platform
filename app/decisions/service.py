@@ -25,6 +25,8 @@ from app.decisions.gate_ledger import (
 from app.domain.errors import AppError, ErrorCode
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, make_id, sha256_hex
+from app.rules.replenishment_v5 import ReplenishmentPolicyV5
+from app.rules.supply import SupplyPolicy
 from services.supply.service import SupplyService
 from services.trade.service import TradeService
 
@@ -108,6 +110,8 @@ class ChangeService:
         expires_minutes: int,
         issued_ids: list[tuple[str, str]],
         now: datetime,
+        demand_valid_until: datetime | None = None,
+        supersedes_change_id: str | None = None,
     ) -> dict[str, Any]:
         if not session_id or not run_id or not user_id:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "session_id, run_id and user_id are required")
@@ -143,12 +147,14 @@ class ChangeService:
                 cur.execute(
                     "INSERT INTO changes (change_id, session_id, run_id, user_id, domain, action, risk_tier, "
                     " status, payload_json, payload_hash, snapshot_version, snapshot_hash, calc_id, amount_cents, "
-                    " expires_at, created_at, updated_at) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,'PENDING_GATE',%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    " expires_at, demand_valid_until, supersedes_change_id, created_at, updated_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,'PENDING_GATE',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                     (
                         change_id, session_id, run_id, user_id, domain, action, risk_tier,
                         payload_text, payload_hash, int(snapshot_version), snapshot_hash, calc_id,
-                        amount_cents, expires_at, now, now,
+                        amount_cents, expires_at,
+                        demand_valid_until.replace(tzinfo=None) if demand_valid_until and demand_valid_until.tzinfo else demand_valid_until,
+                        supersedes_change_id, now, now,
                     ),
                 )
                 cur.execute(
@@ -178,6 +184,9 @@ class ChangeService:
                         "risk_tier": risk_tier, "amount_cents": amount_cents,
                         "payload_hash": payload_hash, "snapshot_version": int(snapshot_version),
                         "calc_id": calc_id,
+                        "demand_valid_until": (
+                            demand_valid_until.isoformat() if demand_valid_until is not None else None
+                        ),
                     },
                     now,
                 )
@@ -198,6 +207,10 @@ class ChangeService:
                         "amount_cents": amount_cents, "payload_hash": payload_hash,
                         "snapshot_version": int(snapshot_version), "calc_id": calc_id,
                         "gate_kind": gate_kind, "expires_at": expires_at.isoformat(),
+                        "demand_valid_until": (
+                            demand_valid_until.isoformat() if demand_valid_until is not None else None
+                        ),
+                        "supersedes_change_id": supersedes_change_id,
                     },
                 )
             conn.commit()
@@ -210,6 +223,8 @@ class ChangeService:
             "change_id": change_id,
             "gate_id": gate_id,
             "task_id": task_id,
+            "run_id": run_id,
+            "session_id": session_id,
             "domain": domain,
             "action": action,
             "kind": kind,
@@ -228,6 +243,8 @@ class ChangeService:
             "snapshot_version": int(snapshot_version),
             "snapshot_hash": snapshot_hash,
             "expires_at": expires_at.isoformat(),
+            "demand_valid_until": demand_valid_until.isoformat() if demand_valid_until is not None else None,
+            "supersedes_change_id": supersedes_change_id,
         }
 
     def stage_replenishment(
@@ -241,6 +258,7 @@ class ChangeService:
         plan_calc_id: str | None = None,
         as_of: str = DEFAULT_AS_OF,
         now: datetime | None = None,
+        supersedes_change_id: str | None = None,
     ) -> dict[str, Any]:
         plan = self.supply.plan_replenishment(warehouse_id, sku_ids=sku_ids, as_of=as_of)
         if plan.get("budget_exceeded"):
@@ -259,8 +277,9 @@ class ChangeService:
         excluded = sorted(
             l["sku_id"] for l in plan.get("lines", []) if l["sku_id"] not in suggestions_ids
         )
-        lines = [
-            {
+        lines = []
+        for s in suggestions:
+            line = {
                 "sku_id": s["sku_id"],
                 "warehouse_id": s["warehouse_id"],
                 "supplier_id": s["supplier_id"],
@@ -271,19 +290,32 @@ class ChangeService:
                 "arrival_date": s["arrival_date"],
                 "classification": s["classification"],
             }
-            for s in suggestions
-        ]
+            for key in ("latest_order_date", "order_urgent", "arrival_after_stockout"):
+                if key in s and s[key] is not None:
+                    line[key] = s[key]
+            lines.append(line)
         total_cost = sum(l["est_cost_cents"] for l in lines)
         if total_cost <= 0:
             raise AppError(ErrorCode.NO_REPLENISH_NEEDED, "no positive-cost replenishment suggestion")
         ttl = int(policy.get("approval_ttl_minutes", DEFAULT_APPROVAL_TTL_MINUTES))
         apply_window = int(policy.get("apply_window_minutes", DEFAULT_APPLY_WINDOW_MINUTES))
+        value_policy = ReplenishmentPolicyV5.from_supply_policy(SupplyPolicy.from_payload(policy))
+        proposal_ttl, validity_reason = value_policy.ttl_for_lines(suggestions)
+        stage_now = default_now(now)
+        demand_valid_until = value_policy.demand_valid_until(stage_now, suggestions)
+        if supersedes_change_id is not None:
+            previous = self.get_change(supersedes_change_id)
+            if previous["action"] != "replenishment" or previous["status"] != "EXPIRED":
+                raise AppError(ErrorCode.INVALID_ARGUMENT, "supersedes_change_id must reference an EXPIRED replenishment change")
+            if str(previous["payload"].get("warehouse_id")) != warehouse_id:
+                raise AppError(ErrorCode.INVALID_ARGUMENT, "supersedes_change_id warehouse mismatch")
         payload = {
             "write_actions": WRITE_ACTIONS_BY_CHANGE["replenishment"],
             "warehouse_id": warehouse_id,
             "plan_calc_id": plan["plan_calc_id"],
             "policy_version": plan["policy_version"],
             "as_of": plan["as_of"],
+            "plan_input_as_of": as_of,
             "snapshot_version": int(plan["snapshot_version"]),
             "snapshot_hash": plan["snapshot_hash"],
             "requested_sku_ids": list(dict.fromkeys(sku_ids or [])),
@@ -294,6 +326,10 @@ class ChangeService:
             "budget_cents": int(plan["budget_cents"]),
             "approval_ttl_minutes": ttl,
             "apply_window_minutes": apply_window,
+            "proposal_ttl_minutes": proposal_ttl,
+            "validity_reason": validity_reason,
+            "demand_valid_until": demand_valid_until.isoformat(),
+            "supersedes_change_id": supersedes_change_id,
         }
         issued = [("warehouse_id", warehouse_id), ("calc_id", plan["plan_calc_id"])]
         issued += [("sku_id", l["sku_id"]) for l in lines]
@@ -302,7 +338,8 @@ class ChangeService:
             payload=payload, snapshot_version=plan["snapshot_version"],
             snapshot_hash=plan["snapshot_hash"], calc_id=plan["plan_calc_id"],
             amount_cents=total_cost, risk_tier="R2", gate_kind="approver_decision",
-            expires_minutes=ttl, issued_ids=issued, now=default_now(now),
+            expires_minutes=ttl, issued_ids=issued, now=stage_now,
+            demand_valid_until=demand_valid_until, supersedes_change_id=supersedes_change_id,
         )
 
     def stage_refund(
@@ -471,7 +508,7 @@ class ChangeService:
     def _gate_summary(self, cur, gate_id: str) -> dict[str, Any]:
         cur.execute(
             "SELECT g.*, c.status AS change_status, c.risk_tier, c.action, c.domain, c.user_id, "
-            " c.payload_json, c.run_id, c.session_id, c.apply_expires_at, c.amount_cents, "
+            " c.payload_json, c.run_id, c.session_id, c.apply_expires_at, c.demand_valid_until, c.amount_cents, "
             " t.task_id, t.status AS task_status, t.blocked_reason, "
             " r.status AS run_status, r.consumer_generation AS run_generation "
             "FROM gates g JOIN changes c ON c.change_id=g.change_id "
@@ -499,6 +536,9 @@ class ChangeService:
             "decided_at": row["decided_at"].isoformat() if row.get("decided_at") else None,
             "decided_via": row["decided_via"],
             "apply_expires_at": apply_exp.isoformat() if apply_exp else None,
+            "demand_valid_until": (
+                row["demand_valid_until"].isoformat() if row.get("demand_valid_until") else None
+            ),
             "run_status": row["run_status"],
             "consumer_generation": int(row["run_generation"]),
             "task_id": row.get("task_id"),
@@ -506,6 +546,82 @@ class ChangeService:
             "blocked_reason": row.get("blocked_reason"),
             "reused": reused,
         }
+
+    def _replenishment_plan_still_current(self, payload: dict[str, Any]) -> bool:
+        latest = self.supply.latest_snapshot_identity()
+        if (
+            latest is None
+            or int(latest["snapshot_version"]) != int(payload.get("snapshot_version") or 0)
+            or str(latest["snapshot_hash"]) != str(payload.get("snapshot_hash") or "")
+        ):
+            return False
+        try:
+            fresh = self.supply.plan_replenishment(
+                str(payload.get("warehouse_id") or ""),
+                sku_ids=payload.get("requested_sku_ids") or None,
+                as_of=payload.get("plan_input_as_of") or DEFAULT_AS_OF,
+            )
+        except Exception:
+            return False
+        return fresh.get("plan_calc_id") == payload.get("plan_calc_id")
+
+    def _supersede_replenishment_gate_cur(self, cur, row: dict[str, Any], now: datetime) -> None:
+        """Expire a pending replenishment gate whose snapshot/plan drifted (task BLOCKED/REPLAN_REQUIRED)."""
+        gate_id = row["gate_id"]
+        change_id = row["change_id"]
+        run_id = row["run_id"]
+        session_id = row["session_id"]
+        kind = row["kind"]
+        gen = int(row.get("consumer_generation") or 1)
+        cur.execute(
+            "UPDATE gates SET status='EXPIRED', decided_via='timeout_job', "
+            " decision=NULL, decision_json=NULL, decided_by=NULL, decided_at=NULL "
+            "WHERE gate_id=%s AND status='PENDING'",
+            (gate_id,),
+        )
+        cur.execute(
+            "UPDATE changes SET status='EXPIRED', updated_at=%s WHERE change_id=%s AND status='PENDING_GATE'",
+            (now, change_id),
+        )
+        cur.execute(
+            "UPDATE tasks SET status='BLOCKED', blocked_reason='REPLAN_REQUIRED', updated_at=%s "
+            "WHERE change_id=%s AND status='WAITING_GATE'",
+            (now, change_id),
+        )
+        emit_event(
+            cur, run_id, session_id, "gate.decided",
+            {
+                "gate_id": gate_id, "change_id": change_id, "kind": kind,
+                "status": "EXPIRED", "decision": None, "decided_via": "timeout_job",
+                "consumer_generation": gen,
+            },
+            now,
+        )
+        emit_event(
+            cur, run_id, session_id, "change.expired",
+            {"change_id": change_id, "reason": "REPLAN_REQUIRED"},
+            now,
+        )
+        audit_control(
+            cur, at=now, actor="replan_guard", actor_role=None, action="gate.expire",
+            target=gate_id, run_id=run_id, change_id=change_id, result="EXPIRED",
+            error_code="REPLAN_REQUIRED",
+            detail={"gate_kind": kind, "reason": "SUPERSEDED_BY_SNAPSHOT"},
+        )
+        cur.execute(
+            "SELECT COUNT(*) AS c FROM gates g JOIN changes c2 ON c2.change_id=g.change_id "
+            "WHERE c2.run_id=%s AND g.status='PENDING'",
+            (run_id,),
+        )
+        remaining = cur.fetchone()
+        count = int(remaining["c"] if isinstance(remaining, dict) else remaining[0])
+        if count == 0:
+            cur.execute(
+                "UPDATE runs SET status='EXPIRED', active=0, error_code='REPLAN_REQUIRED', "
+                " updated_at=%s, ended_at=%s "
+                "WHERE run_id=%s AND status IN ('REQUIRES_APPROVAL','REQUIRES_CONFIRMATION')",
+                (now, now, run_id),
+            )
 
     def decide_gate(
         self,
@@ -544,6 +660,11 @@ class ChangeService:
                         conn.commit()
                         return self._gate_result(row, reused=True)
                     if row["status"] == "EXPIRED":
+                        blocked = str(row.get("blocked_reason") or "")
+                        if blocked == "PROPOSAL_EXPIRED":
+                            raise AppError(ErrorCode.PLAN_EXPIRED, "replenishment demand validity expired; replan required")
+                        if blocked == "REPLAN_REQUIRED":
+                            raise AppError(ErrorCode.REPLAN_REQUIRED, "replenishment plan is stale; replan required")
                         raise AppError(ErrorCode.GATE_EXPIRED, "gate has expired")
                     raise AppError(ErrorCode.GATE_CONFLICT, "gate already decided with a different decision")
 
@@ -568,6 +689,13 @@ class ChangeService:
                 norm_json: dict[str, Any] | None = None
                 if decision == "approve":
                     if row["action"] == "replenishment":
+                        if not self._replenishment_plan_still_current(payload):
+                            self._supersede_replenishment_gate_cur(cur, row, now)
+                            conn.commit()
+                            raise AppError(
+                                ErrorCode.REPLAN_REQUIRED,
+                                "inventory snapshot or plan_calc_id changed after stage; replan required",
+                            )
                         candidates = [l["sku_id"] for l in payload.get("lines", [])]
                         if decision_json is not None:
                             if not isinstance(decision_json, dict) or set(decision_json.keys()) != {"approved_sku_ids"}:
@@ -743,6 +871,8 @@ class ChangeService:
             "amount_cents": row["amount_cents"],
             "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None,
             "apply_expires_at": row["apply_expires_at"].isoformat() if row["apply_expires_at"] else None,
+            "demand_valid_until": row["demand_valid_until"].isoformat() if row.get("demand_valid_until") else None,
+            "supersedes_change_id": row.get("supersedes_change_id"),
             "decided_by": row["decided_by"],
             "decided_at": row["decided_at"].isoformat() if row["decided_at"] else None,
             "status_history": {

@@ -54,7 +54,7 @@ def test_schema_object_counts(root_db, topology, schema_key, env_slot):
 @pytest.mark.parametrize("env_slot", [0, 1], ids=["main", "test"])
 def test_migration_versions_recorded(root_db, topology, env_slot):
     names = _names(topology)
-    expected = {"control": [1, 2, 3], "supply": [1, 2, 3], "trade": [1]}
+    expected = {"control": [1, 2, 3, 4], "supply": [1, 2, 3], "trade": [1]}
     for key, versions in expected.items():
         db_name = names[key][env_slot]
         with root_db.cursor() as cur:

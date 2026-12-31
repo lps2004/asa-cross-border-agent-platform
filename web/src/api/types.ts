@@ -225,6 +225,11 @@ export interface WorkbenchApproval {
   amount_cents?: number | null;
   change_status: string;
   task_status?: string | null;
+  demand_valid_until?: string | null;
+  effective_deadline?: string | null;
+  validity_state?: "VALID" | "EXPIRED" | "REPLAN_REQUIRED" | string;
+  expired_reason?: string | null;
+  replan_available?: boolean;
 }
 
 export interface WorkbenchReceipt {
@@ -636,4 +641,48 @@ export interface ReplenishmentPlan {
   error_code: string | null;
   citations: string[];
   assumptions: string[];
+  validity?: {
+    proposal_ttl_minutes: number;
+    urgent_proposal_ttl_minutes: number;
+    generated_at?: string;
+    ttl_note: string;
+  };
+  replan_diff?: ReplanDiff | null;
+}
+
+export interface ReplanDiffLine {
+  sku_id: string;
+  old_qty: number;
+  new_qty: number;
+  old_transport?: string | null;
+  new_transport?: string | null;
+  old_arrival_date?: string | null;
+  new_arrival_date?: string | null;
+  old_latest_order_date?: string | null;
+  new_latest_order_date?: string | null;
+  change: "UNCHANGED" | "CHANGED" | "ADDED" | "REMOVED" | string;
+}
+
+export interface ReplanDiff {
+  compare_change_id: string;
+  reason: string;
+  old: {
+    plan_calc_id?: string | null;
+    policy_version?: string | null;
+    snapshot_version?: number | null;
+    snapshot_hash?: string | null;
+    as_of?: string | null;
+    demand_valid_until?: string | null;
+    status?: string | null;
+  };
+  current: {
+    plan_calc_id?: string | null;
+    policy_version?: string | null;
+    snapshot_version?: number | null;
+    snapshot_hash?: string | null;
+    as_of?: string | null;
+    generated_at?: string | null;
+  };
+  changed: boolean;
+  lines: ReplanDiffLine[];
 }

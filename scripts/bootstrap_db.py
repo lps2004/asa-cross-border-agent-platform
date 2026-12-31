@@ -34,6 +34,7 @@ MIGRATIONS: list[tuple[str, int, str]] = [
     ("control", 1, "migrations/control/0001_init.sql"),
     ("control", 2, "migrations/control/0002_v03_crm_ticket.sql"),
     ("control", 3, "migrations/control/0003_reliability.sql"),
+    ("control", 4, "migrations/control/0004_replenishment_validity.sql"),
     ("supply", 1, "migrations/supply/0001_init.sql"),
     ("supply", 2, "migrations/supply/0002_inbound_batches.sql"),
     ("supply", 3, "migrations/supply/0003_warehouse_read_facts.sql"),

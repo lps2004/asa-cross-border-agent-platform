@@ -12,6 +12,7 @@ from typing import Any
 from app.decisions.gate_ledger import parse_json
 from app.execution.presentation import action_label, summarize_action_payload, write_action_labels
 from app.execution.service import ExecutionService, WRITE_ACTIONS
+from app.execution.validity import derive_validity_fields
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import now_db
 
@@ -153,8 +154,9 @@ class WorkbenchService:
                 "g.status=%s", "c.status=%s",
                 "(g.expires_at IS NULL OR g.expires_at > %s)",
                 "(c.apply_expires_at IS NULL OR c.apply_expires_at > %s)",
+                "(c.demand_valid_until IS NULL OR c.demand_valid_until > %s)",
             ])
-            params.extend(["APPROVED", "APPROVED", current, current])
+            params.extend(["APPROVED", "APPROVED", current, current, current])
         return where, params
 
     def _approvals_with_conn(
@@ -177,8 +179,8 @@ class WorkbenchService:
                 "SELECT g.gate_id, g.change_id, g.kind, g.status, g.consumer_generation, "
                 " g.payload_hash, g.expires_at, g.decided_by, g.decided_at, g.decided_via, "
                 " g.decision_json, c.session_id, c.run_id, c.user_id, c.action, c.risk_tier, "
-                " c.amount_cents, c.status AS change_status, c.apply_expires_at, c.payload_json, "
-                " t.status AS task_status "
+                " c.amount_cents, c.status AS change_status, c.apply_expires_at, c.demand_valid_until, c.payload_json, "
+                " t.status AS task_status, t.blocked_reason "
                 f"{base_from}{where_sql}ORDER BY g.created_at DESC, g.gate_id DESC LIMIT %s OFFSET %s",
                 (*params, int(limit), int(offset)),
             )
@@ -193,6 +195,16 @@ class WorkbenchService:
                 r["action"], parse_json(r.get("payload_json")),
                 amount_cents=r.get("amount_cents"),
             )
+            validity = derive_validity_fields(
+                action=r["action"],
+                change_status=r["change_status"],
+                gate_status=r["status"],
+                expires_at=r["expires_at"],
+                apply_expires_at=r["apply_expires_at"],
+                demand_valid_until=r.get("demand_valid_until"),
+                blocked_reason=r.get("blocked_reason"),
+                now=now,
+            )
             out.append({
                 "gate_id": r["gate_id"], "change_id": r["change_id"], "kind": r["kind"],
                 "status": r["status"], "consumer_generation": int(r["consumer_generation"]),
@@ -205,6 +217,7 @@ class WorkbenchService:
                 "action": r["action"], "write_actions": WRITE_ACTIONS.get(r["action"], []),
                 "risk_tier": r["risk_tier"], "amount_cents": r["amount_cents"],
                 "change_status": r["change_status"], "task_status": r["task_status"],
+                **validity,
                 **presentation,
             })
         return out, total

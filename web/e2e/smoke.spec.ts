@@ -34,13 +34,13 @@ test("登录后进入驾驶舱，登录主操作首屏可见且核心摘要卡�
   await expect(page.getByText("评测摘要", { exact: true })).toBeVisible();
 });
 
-test("补货计划展示 v4 策略、风险摘要、筛选排序、拆解抽屉与口径入口", async ({ page }) => {
+test("补货计划展示 v5 策略、风险摘要、筛选排序、拆解抽屉与口径入口", async ({ page }) => {
   await loginAsDefault(page);
   await page.getByRole("menuitem", { name: "补货计划" }).click();
   await expect(page).toHaveURL(/\/replenishment$/);
   await expect(page.getByRole("heading", { name: "补货计划", level: 1 })).toBeVisible();
 
-  await expect(page.getByText("策略 v4", { exact: true })).toBeVisible();
+  await expect(page.getByText("策略 v5", { exact: true })).toBeVisible();
   await expect(page.getByText("仿真演示数据").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^阻断\s*1$/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^已过期\s*1$/ })).toBeVisible();
@@ -66,7 +66,7 @@ test("补货计划展示 v4 策略、风险摘要、筛选排序、拆解抽屉�
   await page.getByRole("button", { name: /数据口径/ }).click();
   const policyDrawer = page.locator(".ant-drawer-open");
   await expect(policyDrawer).toBeVisible();
-  await expect(policyDrawer.getByText("SP-2027-03-v4").first()).toBeVisible();
+  await expect(policyDrawer.getByText("SP-2027-04-v5").first()).toBeVisible();
   await expect(policyDrawer.getByText("schema 2", { exact: false }).first()).toBeVisible();
   await expect(policyDrawer.getByText("个 SKU 被收货/质检事实阻断补货")).toBeVisible();
   await expect(policyDrawer.getByText("在途批次风险提示", { exact: false })).toBeVisible();
@@ -104,7 +104,7 @@ test("数据健康与评测看板顶部结论卡正常展示", async ({ page }) 
   await expect(page.getByText("已登记数据域")).toBeVisible();
   await expect(page.getByText("最近导入任务", { exact: true })).toBeVisible();
   await expect(page.getByText("补货库存口径（只读仓储事实）")).toBeVisible();
-  await expect(page.getByText("SP-2027-03-v4", { exact: false })).toBeVisible();
+  await expect(page.getByText("SP-2027-04-v5", { exact: false })).toBeVisible();
   await expect(page.getByText("阻断 SKU").first()).toBeVisible();
 
   await page.getByRole("menuitem", { name: "评测看板" }).click();
@@ -149,7 +149,7 @@ test.describe("窄屏响应式冒烟", () => {
       if (route.path === "/replenishment") {
         await expect(page.getByText("建议补货 SKU")).toBeVisible();
         await expect(page.getByText("计划采购金额")).toBeVisible();
-        await expect(page.getByText("策略 v4", { exact: true })).toBeVisible();
+        await expect(page.getByText("策略 v5", { exact: true })).toBeVisible();
         await expect(page.getByText("SKU-1001").first()).toBeVisible();
       }
       if (route.path === "/approvals") {

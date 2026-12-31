@@ -56,13 +56,20 @@ export function approvalWriteLabels(a: Pick<WorkbenchApproval, "action" | "write
   return (a.write_actions ?? []).map(writeActionLabel);
 }
 
-export function approvalExpired(a: Pick<WorkbenchApproval, "status" | "expires_at" | "apply_expires_at">, now = Date.now()): boolean {
+type ApprovalValidityPick = Pick<WorkbenchApproval, "status" | "change_status" | "expires_at" | "apply_expires_at"> &
+  Partial<Pick<WorkbenchApproval, "demand_valid_until" | "validity_state" | "expired_reason" | "effective_deadline" | "replan_available">>;
+
+export function approvalExpired(a: ApprovalValidityPick, now = Date.now()): boolean {
+  if (a.change_status === "APPLIED" || a.change_status === "REJECTED") return false;
+  if (a.validity_state === "EXPIRED" || a.validity_state === "REPLAN_REQUIRED") return true;
   const gateMs = parseBackendTime(a.expires_at);
   const applyMs = parseBackendTime(a.apply_expires_at);
+  const demandMs = parseBackendTime(a.demand_valid_until);
   const gateExpired = gateMs !== null ? gateMs <= now : false;
-  if (a.status === "PENDING") return gateExpired;
+  const demandExpired = demandMs !== null ? demandMs <= now : false;
+  if (a.status === "PENDING") return gateExpired || demandExpired;
   if (a.status === "APPROVED") {
-    if (gateExpired) return true;
+    if (gateExpired || demandExpired) return true;
     if (applyMs !== null && applyMs <= now) return true;
   }
   return false;
@@ -70,14 +77,16 @@ export function approvalExpired(a: Pick<WorkbenchApproval, "status" | "expires_a
 
 export type QueueBucket = "pending" | "approved" | "closed";
 
-export function approvalBucket(a: Pick<WorkbenchApproval, "status" | "change_status" | "expires_at" | "apply_expires_at">, now = Date.now()): QueueBucket {
+export function approvalBucket(a: ApprovalValidityPick, now = Date.now()): QueueBucket {
   if (a.status === "PENDING") return approvalExpired(a, now) ? "closed" : "pending";
   if (a.status === "APPROVED" && a.change_status === "APPROVED" && !approvalExpired(a, now)) return "approved";
   return "closed";
 }
 
-export function approvalStatusDisplay(a: Pick<WorkbenchApproval, "status" | "change_status" | "expires_at" | "apply_expires_at">): StatusMeta {
+export function approvalStatusDisplay(a: ApprovalValidityPick): StatusMeta {
   if (a.status === "APPROVED" && a.change_status === "APPLIED") return { label: "已执行", color: "green" };
+  if (a.expired_reason === "REPLAN_REQUIRED") return { label: "需重新计算", color: "default" };
+  if (a.expired_reason === "PROPOSAL_EXPIRED") return { label: "需求已过期", color: "default" };
   if (a.status === "APPROVED" && approvalExpired(a)) return { label: "执行窗口已过期", color: "default" };
   if (a.status === "APPROVED") return { label: "已批准 · 待执行", color: "green" };
   if (a.status === "PENDING") {

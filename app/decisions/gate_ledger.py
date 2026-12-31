@@ -81,6 +81,103 @@ def expire_due_cur(cur, now: datetime) -> list[str]:
     """
     expired: list[str] = []
 
+    # v5 replenishment demand validity: only expire here when the demand deadline is
+    # the earliest effective deadline; otherwise let gate/apply window expiry below
+    # preserve its more specific reason (GATE_EXPIRED / APPROVAL_APPLY_EXPIRED).
+    cur.execute(
+        "SELECT c.change_id, c.run_id, c.session_id, c.status AS change_status, c.demand_valid_until, "
+        " g.gate_id, g.kind, g.status AS gate_status, g.consumer_generation, g.expires_at AS gate_expires_at "
+        "FROM changes c LEFT JOIN gates g ON g.change_id=c.change_id "
+        "WHERE c.demand_valid_until IS NOT NULL AND c.demand_valid_until <= %s "
+        "  AND ( "
+        "    (c.status='PENDING_GATE' AND (g.expires_at IS NULL OR c.demand_valid_until <= g.expires_at)) "
+        "    OR (c.status='APPROVED' AND (c.apply_expires_at IS NULL OR c.demand_valid_until <= c.apply_expires_at)) "
+        "  ) "
+        "ORDER BY c.demand_valid_until, c.change_id",
+        (now,),
+    )
+    demand_expired = list(cur.fetchall())
+    for row in demand_expired:
+        change_id = row["change_id"]
+        run_id = row["run_id"]
+        session_id = row["session_id"]
+        change_status = row["change_status"]
+        if change_status == "PENDING_GATE" and row.get("gate_id"):
+            gate_id = row["gate_id"]
+            kind = row["kind"]
+            gen = row["consumer_generation"]
+            cur.execute(
+                "UPDATE gates SET status='EXPIRED', decided_via='timeout_job' "
+                "WHERE gate_id=%s AND status='PENDING'",
+                (gate_id,),
+            )
+            cur.execute(
+                "UPDATE changes SET status='EXPIRED', updated_at=%s "
+                "WHERE change_id=%s AND status='PENDING_GATE'",
+                (now, change_id),
+            )
+            cur.execute(
+                "UPDATE tasks SET status='BLOCKED', blocked_reason='PROPOSAL_EXPIRED', updated_at=%s "
+                "WHERE change_id=%s AND status='WAITING_GATE'",
+                (now, change_id),
+            )
+            emit_event(
+                cur, run_id, session_id, "gate.decided",
+                {
+                    "gate_id": gate_id, "change_id": change_id, "kind": kind,
+                    "status": "EXPIRED", "decision": None, "decided_via": "timeout_job",
+                    "consumer_generation": int(gen),
+                },
+                now,
+            )
+            emit_event(
+                cur, run_id, session_id, "change.expired",
+                {"change_id": change_id, "reason": "PROPOSAL_EXPIRED"},
+                now,
+            )
+            audit_control(
+                cur, at=now, actor="timeout_job", actor_role=None, action="gate.expire",
+                target=gate_id, run_id=run_id, change_id=change_id, result="EXPIRED",
+                error_code="PROPOSAL_EXPIRED",
+                detail={"gate_kind": kind, "reason": "proposal_ttl", "demand_valid_until": _iso(row["demand_valid_until"])},
+            )
+            cur.execute(
+                "SELECT COUNT(*) AS c FROM gates g JOIN changes c2 ON c2.change_id=g.change_id "
+                "WHERE c2.run_id=%s AND g.status='PENDING'",
+                (run_id,),
+            )
+            remaining = cur.fetchone()
+            remaining_count = int(remaining["c"] if isinstance(remaining, dict) else remaining[0])
+            if remaining_count == 0:
+                cur.execute(
+                    "UPDATE runs SET status='EXPIRED', active=0, error_code='PROPOSAL_EXPIRED', "
+                    " updated_at=%s, ended_at=%s "
+                    "WHERE run_id=%s AND status IN ('REQUIRES_APPROVAL','REQUIRES_CONFIRMATION')",
+                    (now, now, run_id),
+                )
+        else:
+            cur.execute(
+                "UPDATE changes SET status='EXPIRED', updated_at=%s WHERE change_id=%s AND status='APPROVED'",
+                (now, change_id),
+            )
+            cur.execute(
+                "UPDATE tasks SET status='BLOCKED', blocked_reason='PROPOSAL_EXPIRED', updated_at=%s "
+                "WHERE change_id=%s AND status='READY'",
+                (now, change_id),
+            )
+            emit_event(
+                cur, run_id, session_id, "change.expired",
+                {"change_id": change_id, "reason": "PROPOSAL_EXPIRED"},
+                now,
+            )
+            audit_control(
+                cur, at=now, actor="timeout_job", actor_role=None, action="change.expire",
+                target=change_id, run_id=run_id, change_id=change_id, result="EXPIRED",
+                error_code="PROPOSAL_EXPIRED",
+                detail={"reason": "proposal_ttl", "demand_valid_until": _iso(row["demand_valid_until"])},
+            )
+        expired.append(change_id)
+
     cur.execute(
         "SELECT gate_id, change_id, kind, consumer_generation FROM gates "
         "WHERE status='PENDING' AND expires_at <= %s ORDER BY created_at, gate_id",

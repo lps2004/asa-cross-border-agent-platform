@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert, Button, Card, Descriptions, Drawer, Empty, Select, Space, Table, Tag, Typography,
@@ -19,7 +19,7 @@ import {
 } from "@ant-design/icons";
 import { api, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
 import type {
-  InboundBatch, InventoryProjectionPoint, ReceiptFact, ReplenishmentLine, ReplenishmentPlan,
+  InboundBatch, InventoryProjectionPoint, ReceiptFact, ReplanDiffLine, ReplenishmentLine, ReplenishmentPlan,
 } from "../api/types";
 import type { ProductCategoryKey } from "../presentation";
 import {
@@ -506,14 +506,16 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
 export default function ReplenishmentPage() {
   const identity = loadIdentity()!;
   const defaultWarehouse = identity.warehouse_id ?? "WH-US-01";
+  const [searchParams] = useSearchParams();
+  const replanFrom = searchParams.get("replan_from") ?? undefined;
   const [warehouse, setWarehouse] = useState(defaultWarehouse);
   const [filter, setFilter] = useState("all");
   const [selectedSku, setSelectedSku] = useState<string | null>(null);
   const [policyOpen, setPolicyOpen] = useState(false);
 
   const plan = useQuery({
-    queryKey: ["replenishment", ...identityScope(identity), warehouse],
-    queryFn: () => api.replenishmentPlan(warehouse),
+    queryKey: ["replenishment", ...identityScope(identity), warehouse, replanFrom ?? "current"],
+    queryFn: () => api.replenishmentPlan(warehouse, undefined, replanFrom),
   });
   const data = plan.data;
   const sortedLines = useMemo(() => sortReplenishmentLines(data?.lines ?? []), [data]);
@@ -698,12 +700,73 @@ export default function ReplenishmentPage() {
 
       {data && (
         <div className="stack">
+          {data.replan_diff && (
+            <Alert
+              type="warning"
+              showIcon
+              className="alert-banner"
+              message="原补货需求已失效，以下为按最新快照重算的结果"
+              description={(
+                <div>
+                  <div className="mb-8">
+                    对比原需求 {data.replan_diff.compare_change_id}（{data.replan_diff.reason === "PROPOSAL_EXPIRED" ? "需求超时" : data.replan_diff.reason === "REPLAN_REQUIRED" ? "计划已变化" : "状态变化"}）：
+                    原快照 v{data.replan_diff.old.snapshot_version ?? "—"} {data.replan_diff.old.policy_version ?? ""}
+                    → 当前快照 v{data.replan_diff.current.snapshot_version ?? "—"} {data.replan_diff.current.policy_version ?? ""}，变化 {data.replan_diff.changed ? "有" : "无"}。
+                    若确认采用新计划，请重新向审批人提交补货申请。
+                  </div>
+                  <Table<ReplanDiffLine>
+                    rowKey="sku_id"
+                    size="small"
+                    pagination={false}
+                    scroll={{ x: 720 }}
+                    dataSource={data.replan_diff.lines}
+                    locale={{ emptyText: "新旧建议无差异" }}
+                    columns={[
+                      { title: "SKU", dataIndex: "sku_id", width: 96 },
+                      {
+                        title: "数量（原 → 新）", key: "qty", width: 128,
+                        render: (_: unknown, r) => `${r.old_qty} → ${r.new_qty}`,
+                      },
+                      {
+                        title: "运输（原 → 新）", key: "transport", width: 120,
+                        render: (_: unknown, r) => `${r.old_transport ? transportLabel(r.old_transport) : "—"} → ${r.new_transport ? transportLabel(r.new_transport) : "—"}`,
+                      },
+                      {
+                        title: "到货日（原 → 新）", key: "arrival", width: 176,
+                        render: (_: unknown, r) => `${r.old_arrival_date ?? "—"} → ${r.new_arrival_date ?? "—"}`,
+                      },
+                      {
+                        title: "最晚下单日（原 → 新）", key: "latest", width: 190,
+                        render: (_: unknown, r) => `${r.old_latest_order_date ?? "—"} → ${r.new_latest_order_date ?? "—"}`,
+                      },
+                      {
+                        title: "变化", dataIndex: "change", width: 88,
+                        render: (value: string) => (
+                          <Tag color={value === "CHANGED" ? "orange" : value === "ADDED" ? "green" : value === "REMOVED" ? "red" : "default"}>
+                            {value === "CHANGED" ? "已变化" : value === "ADDED" ? "新增" : value === "REMOVED" ? "移除" : "未变化"}
+                          </Tag>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+              )}
+            />
+          )}
           <div className="replenishment-status-bar">
             <div className="replenishment-status-main">
               <span className="replenishment-status-dot" aria-hidden="true" />
               <span className="replenishment-status-label">数据更新于 {fmtTime(data.snapshot_as_of)}</span>
               <span className="replenishment-status-sep" aria-hidden="true">·</span>
               <span>策略 {shortPolicyVersion(data.policy_version)}</span>
+              {data.validity && (
+                <>
+                  <span className="replenishment-status-sep" aria-hidden="true">·</span>
+                  <span title={data.validity.ttl_note}>
+                    需求时效 常规 {data.validity.proposal_ttl_minutes} 分钟 / 紧急 {data.validity.urgent_proposal_ttl_minutes} 分钟
+                  </span>
+                </>
+              )}
               <span className="replenishment-status-sep" aria-hidden="true">·</span>
               <span>{data.warehouse_id}</span>
               <Tag color="blue" bordered={false}>仿真演示数据</Tag>
@@ -872,8 +935,13 @@ export default function ReplenishmentPage() {
               <div className="section-label">数据版本与来源</div>
               <Descriptions size="small" column={1} className="mb-12">
                 <Descriptions.Item label="策略版本">
-                  {data.policy_version}（{shortPolicyVersion(data.policy_version)}；历史 v1/v2/v3 口径保持冻结）
+                  {data.policy_version}（{shortPolicyVersion(data.policy_version)}；历史 v1–v4 口径保持冻结）
                 </Descriptions.Item>
+                {data.validity && (
+                  <Descriptions.Item label="需求时效">
+                    常规 {data.validity.proposal_ttl_minutes} 分钟 / 紧急 {data.validity.urgent_proposal_ttl_minutes} 分钟（提交后开始计时，过期需重新计算）
+                  </Descriptions.Item>
+                )}
                 <Descriptions.Item label="快照版本">
                   v{data.snapshot_version} · 快照 schema {data.snapshot_schema}
                 </Descriptions.Item>
