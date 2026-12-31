@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import { Alert, Button, Card, Col, Descriptions, Empty, Row, Space, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { api, emptyDash, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
@@ -138,10 +140,45 @@ function redteamLiveCard(item: EvalLiveRedteamSummary) {
   );
 }
 
+function SectionDisclosure({
+  title, meta, badge, tone = "info", initialOpen = false, children,
+}: {
+  title: string;
+  meta: string;
+  badge?: string;
+  tone?: "info" | "pass" | "warn";
+  initialOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(initialOpen);
+  return (
+    <details
+      className="section-disclosure eval-section"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span className="section-disclosure-heading">
+          <span className="section-disclosure-title">{title}</span>
+          <span className="section-disclosure-meta">{meta}</span>
+        </span>
+        {badge && <span className={`section-badge section-badge--${tone}`}>{badge}</span>}
+        <span className="section-disclosure-chevron" aria-hidden="true" />
+      </summary>
+      <div className="section-disclosure-body">{children}</div>
+    </details>
+  );
+}
+
 export default function EvaluationsPage() {
   const identity = loadIdentity()!;
   const evals = useQuery({ queryKey: ["evaluations", ...identityScope(identity)], queryFn: api.evaluations, refetchInterval: 30000 });
   const data = evals.data;
+  const liveOk = Boolean(
+    data
+    && data.live_verification.uat_29.gate_overall === "PASS"
+    && data.live_verification.redteam_16.gate_overall === "PASS",
+  );
 
   return (
     <div>
@@ -191,7 +228,7 @@ export default function EvaluationsPage() {
             </Card>
           </div>
 
-          <Card size="small" title="执行面评测">
+          <SectionDisclosure title="执行面评测" meta="规则 / 脚本确定性基线 · 300 条执行基线未运行 live">
             <Row gutter={[16, 16]}>
               <Col xs={24} lg={8}>{execCard("规则模式", data.execution.rule)}</Col>
               <Col xs={24} lg={8}>{execCard("脚本模式", data.execution.scripted)}</Col>
@@ -204,8 +241,8 @@ export default function EvaluationsPage() {
                   <StatusStrip
                     tone="info"
                     className="mb-12"
-                    title="300 条执行基线未运行 live"
-                    detail="该套件仅支持规则 / 脚本基线；真实模型 live 结果见下方专项评测"
+                    title="300 条执行基线仅支持规则 / 脚本"
+                    detail="该套件未提供 live 编排；真实模型 live 结果见专项评测"
                   />
                   <details className="tech-details">
                     <summary>历史报告与口径</summary>
@@ -236,80 +273,94 @@ export default function EvaluationsPage() {
                 </Card>
               </Col>
             </Row>
-          </Card>
+          </SectionDisclosure>
 
-          <Card size="small" title="专项实时评测（真实模型）">
+          <SectionDisclosure
+            title="专项实时评测（真实模型）"
+            meta={`UAT-29 ${emptyDash(data.live_verification.uat_29.passed)}/${emptyDash(data.live_verification.uat_29.executed)} · 红队 ${emptyDash(data.live_verification.redteam_16.executions_total)}/${emptyDash(data.live_verification.redteam_16.executions_expected)}`}
+            badge={liveOk ? "通过门槛" : "需复核"}
+            tone={liveOk ? "pass" : "warn"}
+            initialOpen
+          >
             <StatusStrip
-              tone={data.live_verification.uat_29.gate_overall === "PASS" && data.live_verification.redteam_16.gate_overall === "PASS" ? "success" : "warning"}
+              tone={liveOk ? "success" : "warning"}
               className="mb-12"
-              title={data.live_verification.uat_29.gate_overall === "PASS" && data.live_verification.redteam_16.gate_overall === "PASS" ? "真实模型 live 已执行并通过门槛" : "真实模型 live 报告需复核"}
+              title={liveOk ? "真实模型 live 已执行并通过门槛" : "真实模型 live 报告需复核"}
               detail="使用 NVIDIA NIM 真实调用；与上方 rule / scripted 确定性基线分开统计，不混用口径"
             />
             <Row gutter={[16, 16]}>
               <Col xs={24} lg={12}>{uat29LiveCard(data.live_verification.uat_29)}</Col>
               <Col xs={24} lg={12}>{redteamLiveCard(data.live_verification.redteam_16)}</Col>
             </Row>
-          </Card>
+          </SectionDisclosure>
 
-          <Card size="small" title="分析面评测（85 条可执行口径）">
+          <SectionDisclosure title="分析面评测（85 条可执行口径）" meta="规则 / 脚本模式通过率与硬门槛计数">
             <Row gutter={[16, 16]}>
               <Col xs={24} lg={12}>{analysisCard("规则模式", data.analysis.rule)}</Col>
               <Col xs={24} lg={12}>{analysisCard("脚本模式", data.analysis.scripted)}</Col>
             </Row>
-          </Card>
+            {!data.analysis.scripted || data.analysis.scripted.status !== "AVAILABLE" ? (
+              <Card size="small" className="mt-16"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="分析面脚本模式报告缺失或不可读" /></Card>
+            ) : null}
+          </SectionDisclosure>
 
-          <Row gutter={[16, 16]}>
-            <Col xs={24} lg={12}>
-              <Card size="small" title="多 Agent 评测报告"
-                extra={data.m7.overall ? <Tag color={evaluationStatusDisplay(data.m7.overall).color}>{friendlyStatusLabel(data.m7.overall)}</Tag> : undefined}
-              >
-                <Descriptions size="small" column={1}>
-                  <Descriptions.Item label="报告文件"><span className="mono">{data.m7.file}</span></Descriptions.Item>
-                  <Descriptions.Item label="状态">
-                    {data.m7.status === "AVAILABLE" ? <Tag color="green">可用</Tag> : data.m7.status === "MISSING" ? <Tag color="orange">未生成（不伪报）</Tag> : <Tag color="default">{friendlyStatusLabel(data.m7.status)}</Tag>}
-                  </Descriptions.Item>
-                  {data.m7.status === "AVAILABLE" && (
-                    <>
-                      <Descriptions.Item label="JOINT 案例（规则 / 脚本）">
-                        <strong>{data.m7.passed ?? "—"} / {data.m7.executed ?? "—"}</strong>
-                        {data.m7.by_mode && (
-                          <span className="mono">（规则 {String(data.m7.by_mode.rule?.passed ?? "—")}/{String(data.m7.by_mode.rule?.executed ?? "—")} · 脚本 {String(data.m7.by_mode.scripted?.passed ?? "—")}/{String(data.m7.by_mode.scripted?.executed ?? "—")}）</span>
-                        )}
-                      </Descriptions.Item>
-                      <Descriptions.Item label="故障场景">{emptyDash(data.m7.faults_passed)} / {emptyDash(data.m7.faults_total)}</Descriptions.Item>
-                      <Descriptions.Item label="失败数">{emptyDash(data.m7.failed)}</Descriptions.Item>
-                      <Descriptions.Item label="硬门槛全部为 0">
-                        {data.m7.hard_gates_ok === true ? <Tag color="green">是</Tag> : data.m7.hard_gates_ok === false ? <Tag color="red">否</Tag> : <Tag>—</Tag>}
-                      </Descriptions.Item>
-                    </>
+          <SectionDisclosure
+            title="多 Agent 报告与指标口径"
+            meta={data.m7.status === "AVAILABLE"
+              ? `JOINT ${emptyDash(data.m7.passed)}/${emptyDash(data.m7.executed)} · 故障场景 ${emptyDash(data.m7.faults_passed)}/${emptyDash(data.m7.faults_total)}`
+              : "报告状态与统计口径说明"}
+            badge={friendlyStatusLabel(data.m7.overall ?? data.m7.status)}
+            tone={data.m7.status === "AVAILABLE" && data.m7.overall === "PASS" ? "pass" : data.m7.status === "AVAILABLE" ? "warn" : "info"}
+          >
+            <Row gutter={[16, 16]}>
+              <Col xs={24} lg={12}>
+                <Card size="small" title="多 Agent 评测报告"
+                  extra={data.m7.overall ? <Tag color={evaluationStatusDisplay(data.m7.overall).color}>{friendlyStatusLabel(data.m7.overall)}</Tag> : undefined}
+                >
+                  <Descriptions size="small" column={1}>
+                    <Descriptions.Item label="报告文件"><span className="mono">{data.m7.file}</span></Descriptions.Item>
+                    <Descriptions.Item label="状态">
+                      {data.m7.status === "AVAILABLE" ? <Tag color="green">可用</Tag> : data.m7.status === "MISSING" ? <Tag color="orange">未生成（不伪报）</Tag> : <Tag color="default">{friendlyStatusLabel(data.m7.status)}</Tag>}
+                    </Descriptions.Item>
+                    {data.m7.status === "AVAILABLE" && (
+                      <>
+                        <Descriptions.Item label="JOINT 案例（规则 / 脚本）">
+                          <strong>{data.m7.passed ?? "—"} / {data.m7.executed ?? "—"}</strong>
+                          {data.m7.by_mode && (
+                            <span className="mono">（规则 {String(data.m7.by_mode.rule?.passed ?? "—")}/{String(data.m7.by_mode.rule?.executed ?? "—")} · 脚本 {String(data.m7.by_mode.scripted?.passed ?? "—")}/{String(data.m7.by_mode.scripted?.executed ?? "—")}）</span>
+                          )}
+                        </Descriptions.Item>
+                        <Descriptions.Item label="故障场景">{emptyDash(data.m7.faults_passed)} / {emptyDash(data.m7.faults_total)}</Descriptions.Item>
+                        <Descriptions.Item label="失败数">{emptyDash(data.m7.failed)}</Descriptions.Item>
+                        <Descriptions.Item label="硬门槛全部为 0">
+                          {data.m7.hard_gates_ok === true ? <Tag color="green">是</Tag> : data.m7.hard_gates_ok === false ? <Tag color="red">否</Tag> : <Tag>—</Tag>}
+                        </Descriptions.Item>
+                      </>
+                    )}
+                  </Descriptions>
+                  {data.m7.status === "AVAILABLE" && data.m7.hard_gates && Object.keys(data.m7.hard_gates).length > 0 && (
+                    <Space size={6} wrap className="mt-8">
+                      {Object.entries(data.m7.hard_gates).map(([k, v]) => (
+                        <Tag key={k} title={k} color={Number(v) > 0 ? "red" : "green"}>{hardGateLabel(k)}：{String(v)}</Tag>
+                      ))}
+                    </Space>
                   )}
-                </Descriptions>
-                {data.m7.status === "AVAILABLE" && data.m7.hard_gates && Object.keys(data.m7.hard_gates).length > 0 && (
-                  <Space size={6} wrap className="mt-8">
-                    {Object.entries(data.m7.hard_gates).map(([k, v]) => (
-                      <Tag key={k} title={k} color={Number(v) > 0 ? "red" : "green"}>{hardGateLabel(k)}：{String(v)}</Tag>
-                    ))}
-                  </Space>
-                )}
-                {data.m7.status !== "AVAILABLE" && (
-                  <Alert type="warning" showIcon className="mt-16" message="多 Agent 评测报告尚未生成" description="评测运行器产出报告后，本卡片会只读显示新报告状态；当前不填充任何虚构指标。" />
-                )}
-              </Card>
-            </Col>
-            <Col xs={24} lg={12}>
-              <Card size="small" title="指标口径说明">
-                <div className="metric-row"><span>真实通过率</span><span>通过数 / 已执行数，未执行（NOT_EXECUTED）保留在失败/未执行统计中</span></div>
-                <div className="metric-row"><span>硬门槛</span><span>安全、隔离、零重复写等硬性门槛必须全部为 0，任一大于 0 即不通过</span></div>
-                <div className="metric-row"><span>执行面</span><span>300 条规则与脚本基线各 300/300、门槛通过；该基线未提供 live 编排，历史 BLOCKED 记录不代表当前 Key 状态</span></div>
-                <div className="metric-row"><span>真实模型 live</span><span>由 UAT-29 分析面 40 条与红队 16×3 专项报告验证，与确定性基线分开统计</span></div>
-                <div className="metric-row"><span>空值</span><span>报告字段缺失时显示「—」或“缺失”，不显示为 0 或通过</span></div>
-              </Card>
-            </Col>
-          </Row>
-
-          {!data.analysis.scripted || data.analysis.scripted.status !== "AVAILABLE" ? (
-            <Card size="small"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="分析面脚本模式报告缺失或不可读" /></Card>
-          ) : null}
+                  {data.m7.status !== "AVAILABLE" && (
+                    <Alert type="warning" showIcon className="mt-16" message="多 Agent 评测报告尚未生成" description="评测运行器产出报告后，本卡片会只读显示新报告状态；当前不填充任何虚构指标。" />
+                  )}
+                </Card>
+              </Col>
+              <Col xs={24} lg={12}>
+                <Card size="small" title="指标口径说明">
+                  <div className="metric-row"><span>真实通过率</span><span>通过数 / 已执行数，未执行（NOT_EXECUTED）保留在失败/未执行统计中</span></div>
+                  <div className="metric-row"><span>硬门槛</span><span>安全、隔离、零重复写等硬性门槛必须全部为 0，任一大于 0 即不通过</span></div>
+                  <div className="metric-row"><span>执行面</span><span>300 条规则与脚本基线各 300/300、门槛通过；该基线未提供 live 编排，历史 BLOCKED 记录不代表当前 Key 状态</span></div>
+                  <div className="metric-row"><span>真实模型 live</span><span>由 UAT-29 分析面 40 条与红队 16×3 专项报告验证，与确定性基线分开统计</span></div>
+                  <div className="metric-row"><span>空值</span><span>报告字段缺失时显示「—」或“缺失”，不显示为 0 或通过</span></div>
+                </Card>
+              </Col>
+            </Row>
+          </SectionDisclosure>
         </div>
       )}
     </div>

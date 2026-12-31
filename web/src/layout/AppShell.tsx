@@ -93,6 +93,8 @@ export default function AppShell() {
               {identity.warehouse_id && <Tag color="cyan">{identity.warehouse_id}</Tag>}
             </Space>
             <Button
+              className="header-switch-btn"
+              aria-label="切换身份"
               icon={<LogoutOutlined />}
               onClick={() => {
                 queryClient.clear();
@@ -100,7 +102,7 @@ export default function AppShell() {
                 navigate("/login", { replace: true });
               }}
             >
-              切换身份
+              <span className="header-switch-label">切换身份</span>
             </Button>
           </div>
         </Header>

@@ -329,6 +329,180 @@ export function sceneLabel(scene?: string | null): string {
   return scene ? (labels[scene] ?? scene) : "—";
 }
 
+export interface SceneExample {
+  question: string;
+  knowledgeQuery?: string;
+}
+
+export interface SceneGuide {
+  summary: string;
+  placeholder: string;
+  tip: string;
+  examples: SceneExample[];
+}
+
+const SCENE_GUIDES: Record<string, SceneGuide> = {
+  REPLENISHMENT: {
+    summary: "回答当前仓库哪些 SKU 需要补货、建议数量、运输方式和预计成本，并说明预算是否足够。",
+    placeholder: "例如：WH-US-01 本周哪些 SKU 需要补货？请说明建议数量和预计成本。",
+    tip: "建议写清：仓库 + 时间范围（如本周）+ 想看的指标（补货量 / 预算 / 运输 / 在途）。",
+    examples: [
+      { question: "{warehouse} 本周哪些 SKU 需要补货？请说明建议数量、运输方式和预计成本。" },
+      { question: "{warehouse} 当前补货计划的总成本是多少？是否在预算内？" },
+    ],
+  },
+  FULFILLMENT: {
+    summary: "回答当前仓库有哪些订单超过承诺时效仍未出库，以及履约风险订单数量。",
+    placeholder: "例如：WH-US-01 当前有哪些超过承诺时效仍未出库的风险订单？",
+    tip: "建议写清：仓库 + 履约风险 / 承诺时效 / 未出库，系统会按当前快照评估。",
+    examples: [
+      { question: "{warehouse} 当前有哪些超过承诺时效仍未出库的风险订单？" },
+      { question: "{warehouse} 本周履约风险订单有多少单？" },
+    ],
+  },
+  VOC: {
+    summary: "回答当前的客户投诉率、投诉订单数和签收订单数；投诉按订单去重，内部工单不计入。",
+    placeholder: "例如：WH-US-01 当前客户投诉率是多少？涉及多少投诉订单？",
+    tip: "建议围绕：投诉率 / 客诉 / 投诉订单 / 签收订单 提问；不要把它当成开放式评论摘要。",
+    examples: [
+      { question: "{warehouse} 当前客户投诉率是多少？投诉订单和签收订单各多少？" },
+      { question: "{warehouse} 最近的客诉情况怎么样？内部工单是否计入投诉？" },
+    ],
+  },
+  CONTRIBUTION: {
+    summary: "回答当前经营贡献、退款后贡献和费用影响，所有金额按 Decimal 口径计算。",
+    placeholder: "例如：WH-US-01 当前经营贡献是多少？退款后贡献有何变化？",
+    tip: "建议写清：仓库 + 想看的指标（贡献毛利 / 退款后贡献 / 广告费）。",
+    examples: [
+      { question: "{warehouse} 当前经营贡献和退款后贡献是多少？" },
+      { question: "{warehouse} 广告费和退款对经营贡献有什么影响？" },
+    ],
+  },
+  JOINT: {
+    summary: "把补货、履约、客户之声和经营贡献四个领域联合起来，给出综合摘要与优先建议。",
+    placeholder: "例如：请联合分析 WH-US-01 的补货、履约、客户之声和经营贡献，并给出优先建议。",
+    tip: "适合问需要跨领域判断的问题；如果只关心单个指标，选对应场景会更聚焦。",
+    examples: [
+      { question: "请联合分析 {warehouse} 的补货、履约、客户之声和经营贡献，并给出优先建议。" },
+      { question: "{warehouse} 当前最需要优先处理的经营问题是什么？请综合补货、履约、客诉和利润说明。" },
+    ],
+  },
+  KNOWLEDGE: {
+    summary: "只基于已授权知识库回答补货策略、安全库存、退货政策等制度与 SOP，并列出引用；知识库没有答案时会明确失败，不会编造。",
+    placeholder: "例如：退货政策有哪些要求？",
+    tip: "问题尽量写出具体主题（如退货政策 / 安全库存 / 预算上限）；检索词留空时会默认使用问题本身。",
+    examples: [
+      { question: "退货政策有哪些要求？", knowledgeQuery: "退货政策" },
+      { question: "补货策略中安全库存和预算上限是怎么规定的？", knowledgeQuery: "补货策略 安全库存 预算" },
+    ],
+  },
+  GRAPH: {
+    summary: "在固定快照图上查询白名单实体之间的关系，只读、最多 3 跳；问题里必须带实体编号。",
+    placeholder: "例如：SKU-1001 关联哪些供应商？",
+    tip: "必须包含 SKU-1001、SUP-01、WH-US-01、PO-… 或 SO-… 中的一个编号；一次只问一类关系，例如供应商、仓库、采购单或订单。",
+    examples: [
+      { question: "查询 SKU-1001 到供应商的关系路径" },
+      { question: "查询 SKU-1001 关联的订单关系路径" },
+      { question: "查询供应商 SUP-01 供应的 SKU 关系" },
+    ],
+  },
+};
+
+export function analysisSceneGuide(scene?: string | null): SceneGuide {
+  return SCENE_GUIDES[scene ?? ""] ?? SCENE_GUIDES.REPLENISHMENT;
+}
+
+export function renderSceneExample(example: SceneExample, warehouseId?: string | null): SceneExample {
+  const warehouse = warehouseId?.trim() || "WH-US-01";
+  return {
+    question: example.question.split("{warehouse}").join(warehouse),
+    ...(example.knowledgeQuery ? { knowledgeQuery: example.knowledgeQuery } : {}),
+  };
+}
+
+export interface AnalysisQuestionFeedback {
+  code: "MISSING_ENTITY" | "GRAPH_WRITE" | "UNSUPPORTED_TOPIC" | "OTHER_SCENE" | "TOO_GENERIC";
+  title: string;
+  detail: string;
+  suggestedScene?: string;
+}
+
+const SCENE_KEYWORDS: Record<string, string[]> = {
+  REPLENISHMENT: ["补货", "断货", "库存", "安全库存", "采购", "预算", "在途", "运输", "补货量"],
+  FULFILLMENT: ["履约", "发货", "出库", "承诺", "时效", "延迟", "超时", "风险订单"],
+  VOC: ["投诉", "客诉", "差评", "满意度", "签收", "voc", "complaint"],
+  CONTRIBUTION: ["贡献", "毛利", "利润", "广告费", "退款", "费用", "成本"],
+  JOINT: ["联合", "综合", "跨领域", "跨系统", "优先", "经营问题", "补货", "履约", "投诉", "贡献"],
+  KNOWLEDGE: ["政策", "规则", "sop", "流程", "标准", "策略", "安全库存", "退货", "预算", "怎么规定", "有哪些要求"],
+  GRAPH: ["供应商", "仓库", "采购单", "订单", "关系", "关联", "路径", "sku", "sup", "wh", "po", "so"],
+};
+
+function matchesScene(scene: string, text: string): boolean {
+  return (SCENE_KEYWORDS[scene] ?? []).some((keyword) => text.includes(keyword.toLowerCase()));
+}
+
+export function analysisQuestionFeedback(scene?: string | null, question?: string | null): AnalysisQuestionFeedback | null {
+  const currentScene = scene && SCENE_GUIDES[scene] ? scene : "REPLENISHMENT";
+  const text = String(question ?? "").trim();
+  if (!text) return null;
+  const lower = text.toLowerCase();
+  const guide = analysisSceneGuide(currentScene);
+
+  if (currentScene === "GRAPH") {
+    if (/(删除|修改|创建|写入|merge|delete|create|set\s)/i.test(lower)) {
+      return {
+        code: "GRAPH_WRITE",
+        title: "图关系查询为只读",
+        detail: "不能创建、修改或删除图谱关系；请改为查询类问题，并写出实体编号。",
+      };
+    }
+    if (!/\b(?:SKU|SUP|SO|PO|WH)-[A-Za-z0-9-]+\b/i.test(text)) {
+      return {
+        code: "MISSING_ENTITY",
+        title: "图关系查询需要包含具体实体编号",
+        detail: "请写出 SKU-1001、SUP-01、WH-US-01、PO-… 或 SO-… 中的至少一个编号，否则服务端会因缺少查询锚点而拒绝。",
+      };
+    }
+  }
+
+  if (/促销日|促销日历/.test(text)) {
+    return {
+      code: "UNSUPPORTED_TOPIC",
+      title: "当前问答场景不能直接查询促销日历",
+      detail: "可以改问补货建议（报告会用「促销备货」分类间接体现），或切换知识问答查询促销政策；系统不会凭空返回促销日期。",
+    };
+  }
+
+  if (currentScene !== "KNOWLEDGE" && matchesScene("GRAPH", lower) && /\b(?:SKU|SUP|SO|PO|WH)-[A-Za-z0-9-]+\b/i.test(text) && !matchesScene(currentScene, lower)) {
+    return {
+      code: "OTHER_SCENE",
+      title: "看起来更像「图关系查询」场景",
+      detail: `问题里有实体编号和关系词，当前选的是「${sceneLabel(currentScene)}」；切换场景后可按图查询模板回答。`,
+      suggestedScene: "GRAPH",
+    };
+  }
+
+  if (!matchesScene(currentScene, lower)) {
+    for (const candidate of ["VOC", "FULFILLMENT", "CONTRIBUTION", "KNOWLEDGE", "REPLENISHMENT", "JOINT", "GRAPH"]) {
+      if (candidate !== currentScene && matchesScene(candidate, lower)) {
+        return {
+          code: "OTHER_SCENE",
+          title: `看起来更像「${sceneLabel(candidate)}」场景`,
+          detail: `当前选的是「${sceneLabel(currentScene)}」，系统会按所选场景回答；建议切换场景后再提交，或按当前场景改写问题。`,
+          suggestedScene: candidate,
+        };
+      }
+    }
+    return {
+      code: "TOO_GENERIC",
+      title: "问题可能不够具体",
+      detail: `${guide.summary} 建议补充仓库、对象和想看的指标，或直接点上方示例填入后再改。`,
+    };
+  }
+
+  return null;
+}
+
 export function alertStatusDisplay(status?: string | null): StatusMeta {
   switch (status) {
     case "OPEN": return { label: "待处理", color: "red" };

@@ -109,12 +109,36 @@ test("登录后逐页巡检全部工作台菜单且无页面异常", async ({ pa
       await expect(page.getByRole("button", { name: "提交分析" })).toBeVisible();
       await expect(page.locator("details.tech-details")).toHaveCount(1);
       await expect(page.getByText("知识检索词（可选）")).toHaveCount(0);
-      await page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select").click();
+      const sceneSelect = page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select");
+      const questionInput = page.locator("textarea").first();
+
+      await expect(page.locator(".scene-guide")).toContainText("「补货建议」能回答什么");
+      await expect(page.locator(".scene-example-btn").filter({ hasText: "本周哪些 SKU 需要补货" }).first()).toBeVisible();
+
+      await sceneSelect.click();
+      await page.locator(".ant-select-item-option").filter({ hasText: "客户之声" }).click();
+      await expect(page.locator(".scene-guide")).toContainText("「客户之声」能回答什么");
+      await page.locator(".scene-example-btn").filter({ hasText: "当前客户投诉率是多少" }).click();
+      await expect(questionInput).toHaveValue(/WH-US-01 当前客户投诉率是多少/);
+
+      await sceneSelect.click();
       await page.locator(".ant-select-item-option").filter({ hasText: "知识问答" }).click();
-      await expect(page.getByText("知识检索词（可选）")).toBeVisible();
-      await page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select").click();
+      await expect(page.getByText("知识检索词（可选，默认使用问题本身）")).toBeVisible();
+      await expect(page.locator(".scene-guide")).toContainText("知识库");
+      await page.locator(".scene-example-btn").filter({ hasText: "退货政策有哪些要求" }).click();
+      await expect(questionInput).toHaveValue("退货政策有哪些要求？");
+      await expect(page.locator(".ant-form-item").filter({ hasText: /^知识检索词/ }).locator("input")).toHaveValue("退货政策");
+
+      await sceneSelect.click();
       await page.locator(".ant-select-item-option").filter({ hasText: "补货建议" }).click();
       await expect(page.getByText("知识检索词（可选）")).toHaveCount(0);
+      await questionInput.fill("当前客户投诉率是多少");
+      await expect(page.locator(".scene-feedback")).toContainText("看起来更像「客户之声」场景");
+      await page.locator(".scene-feedback").getByRole("button", { name: /切换到「客户之声」/ }).click();
+      await expect(sceneSelect.locator(".ant-select-selection-item")).toHaveText("客户之声");
+      await expect(page.locator(".scene-feedback")).toHaveCount(0);
+      await sceneSelect.click();
+      await page.locator(".ant-select-item-option").filter({ hasText: "补货建议" }).click();
     }
   }
 
@@ -222,7 +246,10 @@ test("经营问答提交后进入分析详情，通过 SSE 收到完成事件并
   await expect(page.getByRole("heading", { name: "分析详情", level: 1 })).toBeVisible();
   await expect(page.getByText(question)).toBeVisible();
 
+  // 提交后无需手动切换页签，报告生成后应自动切到「报告与引用」并显示答案
   await expect(page.locator(".page-header .ant-tag").filter({ hasText: /已完成|已降级/ }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("tab", { name: "报告与引用" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText(/报告摘要 · RPT-/)).toBeVisible({ timeout: 20_000 });
 
   const eventsTab = page.getByRole("tab", { name: "实时进度与事件" });
   await eventsTab.click();

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Row, Space, Table, Tabs, Tag, Timeline, Typography } from "antd";
+import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Row, Space, Spin, Table, Tabs, Tag, Timeline, Typography } from "antd";
 import { ArrowLeftOutlined, DatabaseOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, emptyDash, fmtTime, formatError } from "../api/client";
@@ -116,16 +116,32 @@ export default function AnalysisDetailPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
   const [evidenceIds, setEvidenceIds] = useState<string[]>([]);
+  const [activeTab, setActiveTab] = useState("overview");
+  const autoOpenedReport = useRef(false);
 
   const detail = useQuery({
     queryKey: ["analysis", analysisId],
     queryFn: () => api.analysis(analysisId),
     enabled: Boolean(analysisId),
-    refetchInterval: (query) => (query.state.data && TERMINAL.has(query.state.data.status) ? false : 2500),
+    refetchInterval: (query) => (query.state.data && TERMINAL.has(query.state.data.status) ? false : 1000),
   });
   const status = detail.data?.status;
   const terminal = status ? TERMINAL.has(status) : false;
   const hasReport = Boolean(detail.data?.report_id);
+
+  useEffect(() => {
+    autoOpenedReport.current = false;
+    setActiveTab("overview");
+    setSelectedClaimId(null);
+    setEvidenceIds([]);
+  }, [analysisId]);
+
+  useEffect(() => {
+    if (hasReport && !autoOpenedReport.current) {
+      autoOpenedReport.current = true;
+      setActiveTab("report");
+    }
+  }, [hasReport, analysisId]);
 
   useEffect(() => {
     if (status && TERMINAL.has(status)) {
@@ -238,6 +254,8 @@ export default function AnalysisDetailPage() {
       )}
 
       <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: "overview",
@@ -251,7 +269,14 @@ export default function AnalysisDetailPage() {
                       <Descriptions.Item label="会话 / 运行"><span className="mono">{emptyDash(data.session_id)} / {emptyDash(data.run_id)}</span></Descriptions.Item>
                       <Descriptions.Item label="报告 ID"><span className="mono">{emptyDash(data.report_id)}</span></Descriptions.Item>
                       <Descriptions.Item label="快照 ID"><span className="mono">{emptyDash(data.snapshot_id)}</span></Descriptions.Item>
-                      <Descriptions.Item label="摘要">{data.summary || "（尚未生成摘要）"}</Descriptions.Item>
+                      <Descriptions.Item label="摘要">
+                        {data.summary || (terminal ? "本次运行未生成摘要" : (
+                          <Space size={6}>
+                            <Spin size="small" />
+                            <span>分析进行中，完成后自动展示答案…</span>
+                          </Space>
+                        ))}
+                      </Descriptions.Item>
                       <Descriptions.Item label="创建 / 完成">{fmtTime(data.created_at)} / {fmtTime(data.finished_at)}</Descriptions.Item>
                     </Descriptions>
                   </Card>
@@ -275,11 +300,18 @@ export default function AnalysisDetailPage() {
                   <BudgetCard budget={data.budget} />
                   <Card size="small" title="下一步" className="mt-16">
                     <Space direction="vertical">
-                      <Button type="primary" icon={<DatabaseOutlined />} disabled={!hasReport} onClick={() => { setEvidenceIds([]); setDrawerOpen(true); }}>
+                      {hasReport && (
+                        <Button type="primary" onClick={() => setActiveTab("report")}>
+                          查看完整报告与引用
+                        </Button>
+                      )}
+                      <Button icon={<DatabaseOutlined />} disabled={!hasReport} onClick={() => { setEvidenceIds([]); setDrawerOpen(true); }}>
                         查看证据与查询血缘
                       </Button>
                       <Typography.Text type="secondary">
-                        报告就绪后，在「报告与引用」页点击任意声明，可按 evidence_id 精确筛选证据与 SQL 血缘。
+                        {hasReport
+                          ? "报告已生成；如需核对结论，请在「报告与引用」页点击任意声明，可按 evidence_id 精确筛选证据与 SQL 血缘。"
+                          : "分析进行中，完成后会自动打开「报告与引用」并展示答案。"}
                       </Typography.Text>
                     </Space>
                   </Card>
@@ -291,9 +323,18 @@ export default function AnalysisDetailPage() {
             key: "report",
             label: "报告与引用",
             children: !hasReport ? (
-              <Card size="small">
-                <Empty description={terminal ? "本次运行没有生成报告（可能被阻塞或失败），请查看运行事件与协作轨迹。" : "报告尚未生成，正在等待分析完成…"} />
-              </Card>
+              terminal ? (
+                <Card size="small">
+                  <Empty description="本次运行没有生成报告（可能被阻塞或失败），请查看运行事件与协作轨迹。" />
+                </Card>
+              ) : (
+                <Card size="small">
+                  <div className="analysis-waiting">
+                    <Spin />
+                    <Typography.Text type="secondary">分析进行中，完成后会自动展示报告与引用…</Typography.Text>
+                  </div>
+                </Card>
+              )
             ) : report.isLoading ? <Card loading /> : report.isError ? (
               <Alert type="error" showIcon message="报告加载失败" description={formatError(report.error)} />
             ) : report.data ? (

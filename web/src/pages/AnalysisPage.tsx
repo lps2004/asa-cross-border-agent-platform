@@ -1,10 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Empty, Form, Input, Radio, Row, Select, Table, Tag, Typography } from "antd";
-import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Radio, Row, Select, Table, Tag, Typography } from "antd";
+import { ExclamationCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SwapOutlined } from "@ant-design/icons";
 import { Link, useNavigate } from "react-router-dom";
 import { api, checkReady, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
-import { analysisStatusDisplay, modeLabel } from "../presentation";
+import {
+  analysisQuestionFeedback,
+  analysisSceneGuide,
+  analysisStatusDisplay,
+  modeLabel,
+  renderSceneExample,
+  sceneLabel,
+} from "../presentation";
+import type { SceneExample } from "../presentation";
 
 const SCENES = [
   { value: "REPLENISHMENT", label: "补货建议" },
@@ -24,8 +32,28 @@ export default function AnalysisPage() {
   const identity = loadIdentity()!;
   const [form] = Form.useForm();
   const scene = Form.useWatch("scene", form);
+  const watchedWarehouse = Form.useWatch("warehouse_id", form);
+  const watchedQuestion = Form.useWatch("question", form);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<{ analysis_id: string; run_id: string } | null>(null);
+  const [sceneFilter, setSceneFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [keyword, setKeyword] = useState("");
+  const [taskPage, setTaskPage] = useState(1);
+
+  const activeScene = scene ?? "REPLENISHMENT";
+  const activeGuide = analysisSceneGuide(activeScene);
+  const exampleWarehouse = watchedWarehouse || identity.warehouse_id || "WH-US-01";
+  const questionFeedback = analysisQuestionFeedback(activeScene, watchedQuestion);
+
+  const applyExample = (example: SceneExample) => {
+    const rendered = renderSceneExample(example, exampleWarehouse);
+    form.setFieldsValue({
+      question: rendered.question,
+      ...(activeScene === "KNOWLEDGE" ? { knowledge_query: rendered.knowledgeQuery ?? "" } : {}),
+    });
+    setSubmitError(null);
+  };
 
   const ready = useQuery({
     queryKey: ["ready", ...identityScope(identity)],
@@ -69,30 +97,84 @@ export default function AnalysisPage() {
       sku_ids: values.sku_ids ?? [],
       mode: values.mode,
     };
-    if (values.scene === "KNOWLEDGE" && values.knowledge_query?.trim()) {
-      body.knowledge_query = values.knowledge_query.trim();
+    if (values.scene === "KNOWLEDGE") {
+      const knowledgeQuery = values.knowledge_query?.trim() || values.question.trim();
+      if (knowledgeQuery) body.knowledge_query = knowledgeQuery;
     }
-    submit.mutate(body);
+    const feedback = analysisQuestionFeedback(values.scene, values.question.trim());
+    const doSubmit = () => submit.mutate(body);
+    if (feedback) {
+      Modal.confirm({
+        title: feedback.title,
+        content: feedback.detail,
+        okText: "仍然提交",
+        cancelText: "返回修改",
+        onOk: doSubmit,
+      });
+      return;
+    }
+    doSubmit();
   };
 
   const columns = [
     {
-      title: "分析 ID", dataIndex: "analysis_id", width: 190,
-      render: (id: string, row: { plan_version?: number }) => (
+      title: "分析 ID", dataIndex: "analysis_id", width: 196,
+      render: (id: string, row: { plan_version?: number; mode?: string }) => (
         <div>
           <Link className="mono" to={`/analysis/${encodeURIComponent(id)}`}>{id}</Link>
-          {row.plan_version !== undefined && <div className="identity-meta">计划 v{row.plan_version}</div>}
+          <div className="identity-meta">
+            {row.plan_version !== undefined ? `计划 v${row.plan_version}` : "计划"} · {modeLabel(row.mode)}
+          </div>
         </div>
       ),
     },
     {
-      title: "状态", dataIndex: "status", width: 96,
+      title: "场景", dataIndex: "scene", width: 88,
+      render: (s: string | null | undefined) => <span title={s ?? undefined}>{sceneLabel(s)}</span>,
+    },
+    {
+      title: "状态", dataIndex: "status", width: 76,
       render: (s: string) => { const meta = analysisStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; },
     },
-    { title: "模式", dataIndex: "mode", width: 78, render: (m: string) => <Tag>{modeLabel(m)}</Tag> },
     { title: "问题", dataIndex: "question", ellipsis: true },
-    { title: "创建时间", dataIndex: "created_at", width: 138, render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
+    { title: "创建时间", dataIndex: "created_at", width: 124, render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
   ];
+
+  const taskItems = useMemo(() => list.data?.items ?? [], [list.data]);
+  const filteredItems = useMemo(() => {
+    const needle = keyword.trim().toLowerCase();
+    return taskItems.filter((item) => {
+      if (sceneFilter !== "ALL" && (item.scene ?? "") !== sceneFilter) return false;
+      if (statusFilter !== "ALL" && item.status !== statusFilter) return false;
+      if (!needle) return true;
+      return `${item.question} ${item.analysis_id}`.toLowerCase().includes(needle);
+    });
+  }, [taskItems, sceneFilter, statusFilter, keyword]);
+  const hasTaskFilter = sceneFilter !== "ALL" || statusFilter !== "ALL" || keyword.trim() !== "";
+  const sceneFilterOptions = useMemo(() => [
+    { value: "ALL", label: "全部场景" },
+    ...SCENES.map((item) => ({
+      value: item.value,
+      label: `${item.label}（${taskItems.filter((task) => task.scene === item.value).length}）`,
+    })),
+  ], [taskItems]);
+  const statusFilterOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    taskItems.forEach((task) => counts.set(task.status, (counts.get(task.status) ?? 0) + 1));
+    return [
+      { value: "ALL", label: "全部状态" },
+      ...Array.from(counts.entries()).map(([status, count]) => ({
+        value: status,
+        label: `${analysisStatusDisplay(status).label}（${count}）`,
+      })),
+    ];
+  }, [taskItems]);
+  const resetTaskFilters = () => {
+    setSceneFilter("ALL");
+    setStatusFilter("ALL");
+    setKeyword("");
+    setTaskPage(1);
+  };
 
   return (
     <div>
@@ -123,12 +205,14 @@ export default function AnalysisPage() {
                 }
               }}
             >
-              <Form.Item name="question" label="经营问题" rules={[{ required: true, message: "请输入问题" }]}>
-                <Input.TextArea rows={3} placeholder="例如：WH-US-01 本周哪些 SKU 需要补货？考虑预算与运输约束。" maxLength={1000} showCount />
-              </Form.Item>
               <Row gutter={12}>
                 <Col span={14}>
-                  <Form.Item name="scene" label="场景" rules={[{ required: true }]}>
+                  <Form.Item
+                    name="scene"
+                    label="场景"
+                    rules={[{ required: true }]}
+                    extra="不同场景能回答的问题不同，下方会给出对应示例。"
+                  >
                     <Select options={SCENES} />
                   </Form.Item>
                 </Col>
@@ -138,30 +222,73 @@ export default function AnalysisPage() {
                   </Form.Item>
                 </Col>
               </Row>
-              <Form.Item name="sku_ids" label="SKU（可留空自动选范围）" extra="输入 SKU 回车添加，例如 SKU-1001">
-                <Select mode="tags" tokenSeparators={[",", " "]} placeholder="SKU-1001" open={false} />
-              </Form.Item>
+
+              <section className="scene-guide" aria-labelledby="scene-guide-title">
+                <div className="scene-guide-head">
+                  <h2 id="scene-guide-title" className="scene-guide-title">「{sceneLabel(activeScene)}」能回答什么</h2>
+                  <span className="scene-guide-hint">点按示例填入</span>
+                </div>
+                <p className="scene-guide-summary">{activeGuide.summary}</p>
+                <ul className="scene-guide-examples" aria-label="示例问题">
+                  {activeGuide.examples.map((example, index) => {
+                    const rendered = renderSceneExample(example, exampleWarehouse);
+                    return (
+                      <li key={index}>
+                        <button
+                          type="button"
+                          className="scene-example-btn"
+                          aria-label={`填入示例：${rendered.question}`}
+                          onClick={() => applyExample(example)}
+                        >
+                          <span className="scene-example-text">{rendered.question}</span>
+                          <span className="scene-example-hint" aria-hidden="true">填入</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="scene-guide-tip">{activeGuide.tip}</p>
+              </section>
+
               <Form.Item
-                name="mode"
-                label="执行模式"
-                extra={(
-                  <div>
-                    <div>当前运行环境仅支持「{runtimeMode ? modeLabel(runtimeMode) : "探测中"}」，执行模式由管理员配置。</div>
-                    <details className="tech-details">
-                      <summary>技术说明</summary>
-                      <div>执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致；切换需以 ASA_MODEL_MODE=rule 或 scripted 重启 Runtime。</div>
-                    </details>
-                  </div>
-                )}
+                name="question"
+                label="经营问题"
+                rules={[{ required: true, message: "请输入问题" }]}
               >
-                <Radio.Group>
-                  <Radio.Button value="rule" disabled={Boolean(runtimeMode) && runtimeMode !== "rule"}>规则模式</Radio.Button>
-                  <Radio.Button value="scripted" disabled={Boolean(runtimeMode) && runtimeMode !== "scripted"}>脚本模式</Radio.Button>
-                </Radio.Group>
+                <Input.TextArea rows={3} placeholder={activeGuide.placeholder} maxLength={1000} showCount />
               </Form.Item>
+
+              {questionFeedback && (
+                <div className="scene-feedback" role="status">
+                  <div className="scene-feedback-head">
+                    <ExclamationCircleOutlined className="scene-feedback-icon" aria-hidden="true" />
+                    <span className="scene-feedback-title">{questionFeedback.title}</span>
+                  </div>
+                  <p className="scene-feedback-detail">{questionFeedback.detail}</p>
+                  {questionFeedback.code === "OTHER_SCENE" && questionFeedback.suggestedScene ? (
+                    <button
+                      type="button"
+                      className="scene-feedback-action"
+                      onClick={() => form.setFieldValue("scene", questionFeedback.suggestedScene)}
+                    >
+                      <SwapOutlined aria-hidden="true" />
+                      切换到「{sceneLabel(questionFeedback.suggestedScene)}」
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="scene-feedback-action"
+                      onClick={() => applyExample(activeGuide.examples[0])}
+                    >
+                      填入示例
+                    </button>
+                  )}
+                </div>
+              )}
+
               {scene === "KNOWLEDGE" && (
-                <Form.Item name="knowledge_query" label="知识检索词（可选）">
-                  <Input placeholder="例如：补货策略 / 安全库存" />
+                <Form.Item name="knowledge_query" label="知识检索词（可选，默认使用问题本身）">
+                  <Input placeholder="例如：退货政策 / 补货策略 安全库存 预算" />
                 </Form.Item>
               )}
               {submitError && <Alert type="error" showIcon message={submitError} className="mb-12" />}
@@ -177,6 +304,38 @@ export default function AnalysisPage() {
               <Button type="primary" htmlType="submit" block loading={submit.isPending} icon={<PlusOutlined />}>
                 提交分析
               </Button>
+              <details className="section-disclosure analysis-advanced">
+                <summary>
+                  <span className="section-disclosure-heading">
+                    <span className="section-disclosure-title">高级选项</span>
+                    <span className="section-disclosure-meta">SKU 范围、执行模式</span>
+                  </span>
+                  <span className="section-disclosure-chevron" aria-hidden="true" />
+                </summary>
+                <div className="section-disclosure-body">
+                  <Form.Item name="sku_ids" label="SKU（可留空自动选范围）" extra="输入 SKU 回车添加，例如 SKU-1001">
+                    <Select mode="tags" tokenSeparators={[",", " "]} placeholder="SKU-1001" open={false} />
+                  </Form.Item>
+                  <Form.Item
+                    name="mode"
+                    label="执行模式"
+                    extra={(
+                      <div>
+                        <div>当前运行环境仅支持「{runtimeMode ? modeLabel(runtimeMode) : "探测中"}」，执行模式由管理员配置。</div>
+                        <details className="tech-details">
+                          <summary>技术说明</summary>
+                          <div>执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致；切换需以 ASA_MODEL_MODE=rule 或 scripted 重启 Runtime。</div>
+                        </details>
+                      </div>
+                    )}
+                  >
+                    <Radio.Group>
+                      <Radio.Button value="rule" disabled={Boolean(runtimeMode) && runtimeMode !== "rule"}>规则模式</Radio.Button>
+                      <Radio.Button value="scripted" disabled={Boolean(runtimeMode) && runtimeMode !== "scripted"}>脚本模式</Radio.Button>
+                    </Radio.Group>
+                  </Form.Item>
+                </div>
+              </details>
               <Typography.Paragraph type="secondary" className="mt-8" style={{ marginBottom: 0, fontSize: 12 }}>
                 当前身份 {identity.user_id} · 仓库范围 {identity.warehouse_id ?? "租户内不限"}。超出范围将被服务端 403 拒绝。
               </Typography.Paragraph>
@@ -190,16 +349,67 @@ export default function AnalysisPage() {
             extra={<Button size="small" icon={<ReloadOutlined />} onClick={() => list.refetch()} loading={list.isFetching}>刷新</Button>}
           >
             {list.isError && <Alert type="error" showIcon message={formatError(list.error)} className="mb-12" />}
+            <div className="analysis-filters" role="search" aria-label="筛选分析任务">
+              <Input
+                className="analysis-filter-search"
+                allowClear
+                prefix={<SearchOutlined aria-hidden="true" />}
+                placeholder="搜索问题或分析 ID"
+                aria-label="搜索分析任务"
+                value={keyword}
+                onChange={(event) => { setKeyword(event.target.value); setTaskPage(1); }}
+              />
+              <Select
+                className="analysis-filter-select"
+                aria-label="按场景筛选"
+                value={sceneFilter}
+                options={sceneFilterOptions}
+                onChange={(value) => { setSceneFilter(value); setTaskPage(1); }}
+              />
+              <Select
+                className="analysis-filter-select"
+                aria-label="按状态筛选"
+                value={statusFilter}
+                options={statusFilterOptions}
+                onChange={(value) => { setStatusFilter(value); setTaskPage(1); }}
+              />
+              {hasTaskFilter && (
+                <Button size="small" type="link" onClick={resetTaskFilters}>清除筛选</Button>
+              )}
+              {hasTaskFilter && (
+                <div className="analysis-filter-count" role="status">
+                  显示 {filteredItems.length} / {taskItems.length} 条已载入任务
+                </div>
+              )}
+            </div>
             <Table
+              className="analysis-table"
               rowKey="analysis_id"
               size="small"
               loading={list.isLoading}
-              dataSource={list.data?.items ?? []}
+              dataSource={filteredItems}
               columns={columns as never}
-              pagination={{ pageSize: 10, showSizeChanger: false }}
-              scroll={{ x: 640 }}
+              pagination={{ current: taskPage, pageSize: 10, showSizeChanger: false, onChange: setTaskPage }}
+              scroll={{ x: 660 }}
+              onRow={(record) => ({
+                tabIndex: 0,
+                "aria-label": `查看分析 ${record.analysis_id}：${record.question}`,
+                onClick: (event) => {
+                  if ((event.target as HTMLElement).closest("a, button, input, summary")) return;
+                  navigate(`/analysis/${encodeURIComponent(record.analysis_id)}`);
+                },
+                onKeyDown: (event) => {
+                  if (event.key !== "Enter") return;
+                  if ((event.target as HTMLElement).closest("a, button, input, summary")) return;
+                  navigate(`/analysis/${encodeURIComponent(record.analysis_id)}`);
+                },
+              })}
               locale={{
-                emptyText: (
+                emptyText: hasTaskFilter ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合筛选条件的任务">
+                    <Button size="small" onClick={resetTaskFilters}>清除筛选</Button>
+                  </Empty>
+                ) : (
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有分析任务。填写左侧经营问题并提交，即可查看协作过程与报告。" />
                 ),
               }}
