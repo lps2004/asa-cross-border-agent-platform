@@ -19,7 +19,7 @@ const SOURCE_COLORS: Record<string, string> = {
 
 function EvidenceItem({ item }: { item: EvidenceRef }) {
   return (
-    <div style={{ border: "1px solid #e5e7eb", borderRadius: 6, padding: "10px 12px", marginBottom: 8 }}>
+    <div style={{ border: "1px solid var(--separator-soft)", borderRadius: "var(--radius-sm)", padding: "10px 12px", marginBottom: 8 }}>
       <Space size={6} wrap>
         <Tag color={SOURCE_COLORS[item.source_type.toUpperCase()] ?? "geekblue"}>{item.source_type}</Tag>
         <Tag color={item.valid ? "green" : "red"}>{item.valid ? "有效" : "无效"}</Tag>
@@ -36,7 +36,7 @@ function EvidenceItem({ item }: { item: EvidenceRef }) {
 
 function AuditItem({ audit }: { audit: QueryAudit }) {
   return (
-    <div style={{ border: "1px solid #e5e7eb", borderRadius: 6, padding: "10px 12px", marginBottom: 8 }}>
+    <div style={{ border: "1px solid var(--separator-soft)", borderRadius: "var(--radius-sm)", padding: "10px 12px", marginBottom: 8 }}>
       <Space size={6} wrap>
         <Tag>{audit.query_type}</Tag>
         <Tag color={audit.status === "OK" || audit.status === "SUCCESS" ? "green" : "orange"}>{audit.status}</Tag>

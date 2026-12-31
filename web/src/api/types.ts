@@ -687,3 +687,475 @@ export interface ReplanDiff {
   changed: boolean;
   lines: ReplanDiffLine[];
 }
+
+export type ProcurementArrivalStatus = "ORDERED" | "PARTIAL_RECEIVED" | "RECEIVED";
+
+export interface ProcurementSummary {
+  po_total: number;
+  ordered_count: number;
+  partial_received_count: number;
+  received_count: number;
+  open_order_count: number;
+  overdue_po_count: number;
+  qc_exception_po_count: number;
+  qty_discrepancy_po_count: number;
+  unlinked_receipt_count: number;
+  open_order_amount_cents: number;
+  ordered_qty_total: number;
+  received_qty_total: number;
+  in_transit_batch_count: number;
+  in_transit_qty_total: number;
+  supplier_count: number;
+  scored_supplier_count: number;
+  insufficient_supplier_count: number;
+  insufficient_timing_supplier_count: number;
+  completed_po_count: number;
+  on_time_po_count: number;
+  late_po_count: number;
+  timing_unknown_po_count: number;
+  on_time_rate_bps: number | null;
+}
+
+export interface ProcurementOrderSummary {
+  po_no: string;
+  supplier_id: string;
+  supplier_name: string;
+  warehouse_id: string;
+  status: string;
+  currency: string;
+  total_amount_cents: number;
+  expected_arrival_date: string;
+  created_at: string | null;
+  ordered_qty: number;
+  received_qty: number;
+  qualified_qty: number;
+  remaining_qty: number;
+  progress_pct: number;
+  arrival_status: ProcurementArrivalStatus | string;
+  is_overdue: boolean;
+  overdue_days: number;
+  qc_exception: boolean;
+  qc_exception_reasons: string[];
+  has_qty_discrepancy: boolean;
+  qty_discrepancy_reasons: string[];
+  receipt_count: number;
+  line_count: number;
+  latest_receipt_at: string | null;
+}
+
+export interface ProcurementSupplierScorecard {
+  supplier_id: string;
+  supplier_name: string;
+  window_days: number;
+  window_start: string;
+  window_end: string;
+  min_sample: number;
+  status: "SCORED" | "INSUFFICIENT_SAMPLE" | "INSUFFICIENT_TIMING" | string;
+  score: number | null;
+  on_time_rate_bps: number | null;
+  message: string;
+  sample_size: number;
+  completed_po_count: number;
+  on_time_po_count: number;
+  late_po_count: number;
+  timing_unknown_po_count: number;
+  open_po_count: number;
+  overdue_po_count: number;
+  qc_exception_po_count: number;
+  qty_discrepancy_po_count: number;
+  ordered_qty_total: number;
+  received_qty_total: number;
+  qualified_qty_total: number;
+  fill_rate_bps: number | null;
+}
+
+export interface ProcurementReceiptFact {
+  receipt_id: string;
+  sku_id: string;
+  purchase_order_ref: string | null;
+  expected_qty: number;
+  received_qty: number;
+  qualified_qty: number;
+  shortage_qty: number;
+  over_received_qty: number;
+  unqualified_qty: number;
+  inspection_status: string;
+  source_ref: string | null;
+  source_updated_at: string | null;
+  qc_exception: boolean;
+  qc_exception_reasons: string[];
+  has_qty_discrepancy: boolean;
+  qty_discrepancy_reasons: string[];
+  warehouse_id?: string;
+  unlinked_reason?: string;
+}
+
+export interface ProcurementBatchFact {
+  batch_id: string;
+  sku_id: string;
+  warehouse_id: string;
+  qty: number;
+  eta_date: string;
+  transport_mode: string | null;
+  source_ref: string | null;
+  status: string;
+  link_basis?: string;
+}
+
+export interface ProcurementOrderLineFulfillment {
+  line_no: number;
+  sku_id: string;
+  title: string;
+  qty: number;
+  unit_cost_cents: number;
+  line_amount_cents: number;
+  received_qty: number;
+  qualified_qty: number;
+  remaining_qty: number;
+  arrival_status: ProcurementArrivalStatus | string;
+}
+
+export interface ProcurementTimelineEvent {
+  kind: string;
+  at: string | null;
+  ref_id: string;
+  title: string;
+  detail: string;
+  tone: "neutral" | "warning" | "danger" | "success" | string;
+}
+
+export interface ProcurementOverview {
+  warehouse_id: string;
+  warehouse_name: string | null;
+  as_of: string;
+  snapshot_as_of: string;
+  snapshot_version: number;
+  snapshot_schema: number;
+  snapshot_hash: string;
+  scorecard_window_days: number;
+  scorecard_min_sample: number;
+  summary: ProcurementSummary;
+  orders: ProcurementOrderSummary[];
+  suppliers: ProcurementSupplierScorecard[];
+  unlinked_receipts: ProcurementReceiptFact[];
+  in_transit_batches: ProcurementBatchFact[];
+  assumptions: string[];
+  citations: string[];
+}
+
+export interface ProcurementOrderDetail {
+  po_no: string;
+  supplier_id: string;
+  supplier_name: string;
+  warehouse_id: string;
+  status: string;
+  currency: string;
+  total_amount_cents: number;
+  expected_arrival_date: string;
+  created_at: string | null;
+  ordered_qty: number;
+  received_qty: number;
+  qualified_qty: number;
+  remaining_qty: number;
+  progress_pct: number;
+  arrival_status: ProcurementArrivalStatus | string;
+  is_overdue: boolean;
+  overdue_days: number;
+  qc_exception: boolean;
+  qc_exception_reasons: string[];
+  has_qty_discrepancy: boolean;
+  qty_discrepancy_reasons: string[];
+  receipt_count: number;
+  latest_receipt_at: string | null;
+  line_fulfillment: ProcurementOrderLineFulfillment[];
+  receipt_facts: ProcurementReceiptFact[];
+  in_transit_batches: ProcurementBatchFact[];
+  timeline: ProcurementTimelineEvent[];
+}
+
+export interface ProcurementOrderDetailResponse {
+  warehouse_id: string;
+  warehouse_name: string | null;
+  as_of: string;
+  snapshot_as_of: string;
+  snapshot_version: number;
+  snapshot_schema: number;
+  snapshot_hash: string;
+  order: ProcurementOrderDetail;
+  supplier: ProcurementSupplierScorecard | null;
+  assumptions: string[];
+  citations: string[];
+}
+
+export interface ExecutionPreviewBlocker {
+  code: string;
+  message: string;
+}
+
+export interface PreviewPurchaseOrderLine {
+  line_no: number;
+  sku_id: string;
+  qty: number;
+  unit_cost_cents: number;
+  line_amount_cents: number;
+}
+
+export interface PreviewPurchaseOrder {
+  draft_key: string;
+  supplier_id: string;
+  supplier_name: string;
+  warehouse_id: string;
+  currency: string;
+  total_qty: number;
+  total_amount_cents: number;
+  expected_arrival_date?: string | null;
+  lines: PreviewPurchaseOrderLine[];
+}
+
+export interface PreviewShippingOrderLine {
+  line_no: number;
+  sku_id: string;
+  qty: number;
+}
+
+export interface PreviewShippingOrder {
+  draft_key: string;
+  supplier_id: string;
+  supplier_name: string;
+  warehouse_id: string;
+  transport_mode: string;
+  eta_date?: string | null;
+  total_qty: number;
+  lines: PreviewShippingOrderLine[];
+}
+
+export interface PreviewExpectedWrites {
+  write_actions: string[];
+  write_action_labels: string[];
+  writes_performed: number;
+  purchase_order_count: number;
+  shipping_order_count: number;
+  purchase_orders: PreviewPurchaseOrder[];
+  shipping_orders: PreviewShippingOrder[];
+  notes: string[];
+}
+
+export interface PreviewValidity {
+  validity_state: string;
+  expired_reason?: string | null;
+  replan_available: boolean;
+  expires_at?: string | null;
+  apply_expires_at?: string | null;
+  demand_valid_until?: string | null;
+  effective_deadline?: string | null;
+  remaining_seconds?: number | null;
+  ttl_note: string;
+}
+
+export interface PreviewPlanComparison {
+  compare_change_id?: string | null;
+  reason?: string;
+  old?: ReplanDiff["old"];
+  current?: ReplanDiff["current"] & { generated_at?: string | null };
+  changed?: boolean;
+  lines?: ReplanDiffLine[];
+  comparable?: boolean;
+  policy_mismatch?: boolean;
+  reference_only?: boolean;
+  note?: string;
+}
+
+export interface PreviewBudget {
+  total_cost_cents: number;
+  budget_cents?: number | null;
+  budget_ok?: boolean | null;
+  utilization_bps?: number | null;
+}
+
+export interface PreviewSupplierRisk {
+  supplier_id: string;
+  supplier_name: string;
+  scorecard_status: string;
+  score?: number | null;
+  on_time_rate_bps?: number | null;
+  sample_size: number;
+  min_sample?: number | null;
+  completed_po_count: number;
+  open_po_count: number;
+  overdue_po_count: number;
+  qc_exception_po_count: number;
+  qty_discrepancy_po_count: number;
+  sample_insufficient: boolean;
+  risk_notes: string[];
+}
+
+export interface ExecutionPreview {
+  change_id: string;
+  action: string;
+  action_label: string;
+  gate_id?: string | null;
+  change_status: string;
+  gate_status?: string | null;
+  task_status?: string | null;
+  execution_state?: string | null;
+  warehouse_id?: string | null;
+  amount_cents?: number | null;
+  preview_level: "FULL" | "BASIC" | string;
+  execution_ready: boolean;
+  blocking_reasons: ExecutionPreviewBlocker[];
+  scope_basis: string;
+  approved_sku_ids?: string[] | null;
+  approved_amount_cents?: number | null;
+  validity: PreviewValidity;
+  plan_comparison?: PreviewPlanComparison | null;
+  expected_writes: PreviewExpectedWrites;
+  budget: PreviewBudget;
+  supplier_risks: PreviewSupplierRisk[];
+  citations: string[];
+  assumptions: string[];
+  writes_performed: number;
+  generated_at: string;
+}
+
+export interface OperationsDataFreshness {
+  sales_as_of: string | null;
+  sales_window_start: string | null;
+  sales_window_end: string | null;
+  inventory_as_of: string | null;
+  supply_snapshot_version: number;
+  supply_snapshot_hash: string;
+  market_as_of?: string | null;
+  market_collected_at?: string | null;
+  market_snapshot_id?: string | null;
+}
+
+export interface OperationsSummary {
+  product_count: number;
+  orders_count: number;
+  units_sold: number;
+  returned_units: number;
+  return_rate_bps: number | null;
+  net_goods_revenue_cents: number;
+  average_order_value_cents: number | null;
+  estimated_goods_cost_cents: number | null;
+  estimated_gross_margin_cents: number | null;
+  estimated_gross_margin_rate_bps: number | null;
+}
+
+export interface OperationsProductRow {
+  sku_id: string;
+  title: string;
+  category: string;
+  warehouse_id: string;
+  supplier_id: string | null;
+  unit_cost_cents: number | null;
+  units_sold: number;
+  returned_units: number;
+  return_rate_bps: number | null;
+  net_goods_revenue_cents: number;
+  estimated_goods_cost_cents: number | null;
+  estimated_gross_margin_cents: number | null;
+  estimated_gross_margin_rate_bps: number | null;
+  on_hand_qty: number;
+  reserved_qty: number;
+  in_transit_qty: number;
+  available_qty: number;
+  data_gaps: string[];
+  citations: string[];
+}
+
+export interface OperationsOverview {
+  warehouse_id: string;
+  warehouse_name: string;
+  as_of: string | null;
+  snapshot_version: number;
+  snapshot_hash: string;
+  window_days: number;
+  data_freshness: OperationsDataFreshness;
+  summary: OperationsSummary;
+  products: OperationsProductRow[];
+  unmapped_line_count: number;
+  unmapped_revenue_cents: number;
+  missing_cost_sku_ids: string[];
+  missing_cost_revenue_cents: number;
+  data_gaps: string[];
+  assumptions: string[];
+  citations: string[];
+}
+
+export interface SelectionSnapshotView {
+  snapshot_id: string;
+  as_of: string | null;
+  collected_at: string | null;
+  source_type: string;
+  is_demo: boolean;
+  source_note: string;
+  currency: string;
+}
+
+export interface SelectionCandidateBasis {
+  price_basis: string;
+  reference_price_cents: number | null;
+  cost_basis: string;
+  cost_cents: number | null;
+  is_matched: boolean;
+  own_sales_units: number;
+  own_net_revenue_cents: number;
+  own_returned_units: number;
+  return_rate_bps: number | null;
+  category_offer_count: number;
+  supplier_id: string | null;
+  supplier_name: string | null;
+  supplier_scorecard_status: string | null;
+  supplier_on_time_rate_bps: number | null;
+  source_ref: string;
+  collected_at: string;
+  data_origin: string;
+}
+
+export interface SelectionCandidate {
+  offer_id: string;
+  warehouse_id: string;
+  platform_label: string;
+  competitor_name: string;
+  title: string;
+  category: string;
+  matched_sku_id: string | null;
+  price_cents: number;
+  currency: string;
+  rating: number | string | null;
+  review_count: number;
+  promo_flag: boolean;
+  recommendation: string;
+  score_total: number | null;
+  score_breakdown: Record<string, number | null>;
+  weights_used: Record<string, number>;
+  missing_dimensions: string[];
+  margin_rate_bps: number | null;
+  data_gaps: string[];
+  reasons: string[];
+  citations: string[];
+  basis: SelectionCandidateBasis;
+  source_ref: string;
+  collected_at: string;
+  data_origin: string;
+}
+
+export interface SelectionSummary {
+  candidate_count: number;
+  recommendation_counts: Record<string, number>;
+  low_data_count: number;
+}
+
+export interface ProductSelectionPayload {
+  warehouse_id: string;
+  window_days: number;
+  policy_version: string;
+  weights: Record<string, number>;
+  snapshot: SelectionSnapshotView;
+  summary: SelectionSummary;
+  candidates: SelectionCandidate[];
+  data_freshness: OperationsDataFreshness;
+  assumptions: string[];
+  citations: string[];
+}

@@ -7,9 +7,10 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
 
-from app.api.deps import AuthContext, require_auth
+from app.api.deps import AuthContext, require_auth, resolve_supply_database
 from app.decisions.service import ChangeService
 from app.domain.errors import AppError, ErrorCode
+from app.execution.preview import ExecutionPreviewService
 from app.execution.service import ExecutionService
 from app.infrastructure.db import business_connect
 
@@ -158,3 +159,14 @@ def verify_change(change_id: str, ctx: AuthContext = Depends(require_auth)) -> d
 def get_change(change_id: str, ctx: AuthContext = Depends(require_auth)) -> dict[str, Any]:
     _authorize_change(ctx, change_id, ("MANAGER", "EXECUTOR", "AUDITOR", "ADMIN"))
     return _execution_service(ctx).get_change_status(change_id)
+
+
+@router.get("/changes/{change_id}/preview")
+def preview_change(change_id: str, ctx: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+    """M21 read-only pre-execution preview; never writes to any table."""
+    _authorize_change(ctx, change_id, ("MANAGER", "EXECUTOR", "AUDITOR", "ADMIN"))
+    service = ExecutionPreviewService(
+        control_database=ctx.runtime.control_database,
+        supply_database=resolve_supply_database(ctx.runtime.database),
+    )
+    return service.preview(ctx, change_id)

@@ -6,6 +6,8 @@ export interface EventStreamState {
   events: RunEvent[];
   connected: boolean;
   reconnecting: boolean;
+  /** True only after a terminal run event closed the stream normally. */
+  ended: boolean;
   error: string | null;
   lastEventId: number | null;
 }
@@ -20,6 +22,7 @@ export function useEventStream(runId: string | null | undefined, enabled = true)
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [connected, setConnected] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  const [ended, setEnded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastEventId, setLastEventId] = useState<number | null>(null);
   const cursorRef = useRef<number | null>(null);
@@ -28,6 +31,7 @@ export function useEventStream(runId: string | null | undefined, enabled = true)
     setEvents([]);
     setConnected(false);
     setReconnecting(false);
+    setEnded(false);
     setError(null);
     setLastEventId(null);
     cursorRef.current = null;
@@ -73,6 +77,7 @@ export function useEventStream(runId: string | null | undefined, enabled = true)
               });
               if (TERMINAL.has(event.kind)) {
                 terminal = true;
+                setEnded(true);
                 setConnected(false);
                 setReconnecting(false);
                 controller.abort();
@@ -103,5 +108,5 @@ export function useEventStream(runId: string | null | undefined, enabled = true)
     };
   }, [runId, enabled]);
 
-  return { events, connected, reconnecting, error, lastEventId };
+  return { events, connected, reconnecting, ended, error, lastEventId };
 }

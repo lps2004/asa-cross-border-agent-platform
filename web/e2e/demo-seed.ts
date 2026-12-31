@@ -28,11 +28,16 @@ export function seedDemo(kind: "workflow" | "in-transit"): void {
   };
   if (kind === "workflow") {
     // Approval execution requires the staged change snapshot to remain latest,
-    // so workflow tests must run against canonical snapshot v1 before v3 demo v2.
+    // so workflow tests must run against canonical snapshot v1 before demo snapshots.
+    run("seed_demo_procurement.py", ["--restore"]);
     run("seed_demo_in_transit.py", ["--restore"]);
     run("seed_demo_workflow.py");
   } else {
+    // Compose the in-transit (warehouse read facts) and procurement (M20) demo
+    // snapshots so the replenishment hint and procurement page share one read model.
+    run("seed_demo_procurement.py", ["--restore"]);
     run("seed_demo_in_transit.py", ["--restore"]);
     run("seed_demo_in_transit.py");
+    run("seed_demo_procurement.py");
   }
 }

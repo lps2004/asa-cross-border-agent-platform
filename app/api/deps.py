@@ -60,6 +60,22 @@ def resolve_supply_database(intel_database: str | None) -> str | None:
     return None
 
 
+def resolve_trade_database(intel_database: str | None) -> str | None:
+    if intel_database is None:
+        return None
+    try:
+        from scripts import _env
+        topology = _env.schema_topology()
+        intel = topology["intel"]
+        if intel_database == intel.get("test_name"):
+            return topology["trade"].get("test_name")
+        if intel_database == intel.get("name"):
+            return topology["trade"].get("name")
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def runtime_from(request: Request) -> Runtime:
     state = request.app.state
     return Runtime(database=getattr(state, "database", None), control_database=getattr(state, "control_database", None))

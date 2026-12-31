@@ -1,22 +1,24 @@
+import { useMemo } from "react";
 import { Alert, Empty, Tag, Timeline, Typography } from "antd";
 import type { RunEvent } from "../api/types";
 import { fmtTime } from "../api/client";
 import { useEventStream } from "../hooks/useEventStream";
+import {
+  buildBusinessTimeline,
+  timelineStreamStatusDisplay,
+  type TimelineEventView,
+} from "../presentation";
 
-const KIND_COLOR: Record<string, string> = {
-  "run.started": "blue",
-  "run.completed": "green",
-  "run.failed": "red",
-  "model.degraded": "orange",
-  "budget.exhausted": "red",
-  "review_result": "purple",
-  "evidence.recorded": "cyan",
-  "agent.started": "gray",
-  "agent.completed": "blue",
+const TONE_COLOR: Record<TimelineEventView["tone"], string> = {
+  info: "blue",
+  success: "green",
+  warning: "orange",
+  danger: "red",
+  neutral: "default",
 };
 
 export function summarizeEvent(event: RunEvent): string {
-  const p = event.payload || {};
+  const p = (event.payload || {}) as Record<string, unknown>;
   if (event.kind === "agent.started") return `agent ${String(p.role ?? "?")} 开始`;
   if (event.kind === "agent.completed") return `agent ${String(p.role ?? "?")} → ${String(p.status ?? "?")}`;
   if (event.kind === "run.completed") return `运行结束：${String(p.status ?? "?")}${p.verdict ? ` · 复核 ${String(p.verdict)}` : ""}${p.report_id ? ` · 报告 ${String(p.report_id)}` : ""}`;
@@ -32,52 +34,106 @@ interface Props {
   events?: RunEvent[];
   live?: boolean;
   compact?: boolean;
+  taskStatus?: string | null;
 }
 
-export default function TraceTimeline({ runId, events: external, live = false, compact = false }: Props) {
-  const stream = useEventStream(runId, live);
+export default function TraceTimeline({ runId, events: external, live = false, compact = false, taskStatus }: Props) {
+  const stream = useEventStream(runId, live && !external);
   const events = external ?? stream.events;
   const showStreamState = live && !external;
+  const businessEvents = useMemo(() => buildBusinessTimeline(events), [events]);
+  const status = timelineStreamStatusDisplay({
+    taskStatus,
+    connected: stream.connected,
+    reconnecting: stream.reconnecting,
+    ended: stream.ended,
+    error: stream.error,
+    eventCount: events.length,
+    live: showStreamState,
+  });
+  const rawStreamState = stream.connected
+    ? "SSE 已连接"
+    : stream.reconnecting
+      ? "SSE 重连中…"
+      : stream.ended
+        ? "任务完成后正常关闭"
+        : stream.error
+          ? "连接异常"
+          : "SSE 未连接";
 
   return (
-    <div>
+    <div className="analysis-progress">
       {showStreamState && (
-        <div className="gap-8 mb-12">
-          <Tag color={stream.connected ? "green" : stream.reconnecting ? "orange" : "default"}>
-            {stream.connected ? "SSE 已连接" : stream.reconnecting ? "SSE 重连中…" : "SSE 未连接"}
-          </Tag>
-          <Typography.Text type="secondary" className="mono">
-            Last-Event-ID: {stream.lastEventId ?? "—"} · 已收 {stream.events.length} 条事件
-          </Typography.Text>
+        <div className="gap-8 mb-12 analysis-progress-summary">
+          <Tag color={status.color}>{status.label}</Tag>
+          <Typography.Text type="secondary">{status.summary}</Typography.Text>
         </div>
       )}
-      {stream.error && <Alert type="warning" showIcon message={`事件流提示：${stream.error}`} className="mb-12" />}
-      {events.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无事件。提交分析后通过 SSE 实时接收，或等待轮询刷新。" />
+      {showStreamState && stream.error && (
+        <Alert
+          type="warning"
+          showIcon
+          className="mb-12"
+          message="处理记录加载遇到问题"
+          description="实时连接多次重试失败，请点击页面右上角「刷新」重试。"
+        />
+      )}
+      {businessEvents.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无处理记录。提交分析后这里会显示处理进度。" />
       ) : (
         <Timeline
-          items={events.map((event) => {
-            const flagged = ["model.degraded", "budget.exhausted", "run.failed"].includes(event.kind);
-            return {
-              color: KIND_COLOR[event.kind] ?? "blue",
-              children: (
-                <div className="timeline-event">
-                  <div className="gap-8">
-                    <span className="event-kind mono">{event.kind}</span>
-                    <Tag>#{event.seq}</Tag>
-                    <Typography.Text type="secondary" className="mono">{fmtTime(event.at)}</Typography.Text>
-                  </div>
-                  <div className={flagged ? "break" : "break"} style={{ color: flagged ? "#b45309" : undefined }}>
-                    {summarizeEvent(event)}
-                  </div>
-                  {!compact && flagged && (
-                    <div className="code-block mt-8">{JSON.stringify(event.payload, null, 2)}</div>
-                  )}
+          className="analysis-timeline"
+          items={businessEvents.map((item) => ({
+            color: TONE_COLOR[item.tone],
+            children: (
+              <div className="timeline-event timeline-event--business">
+                <div className="gap-8">
+                  <span className="event-title">{item.title}</span>
+                  <Tag color={TONE_COLOR[item.tone]}>{item.statusLabel}</Tag>
+                  {item.at && <Typography.Text type="secondary" className="mono">{fmtTime(item.at)}</Typography.Text>}
                 </div>
-              ),
-            };
-          })}
+                {item.detail && <div className="event-detail">{item.detail}</div>}
+              </div>
+            ),
+          }))}
         />
+      )}
+
+      {!compact && (
+        <details className="tech-details analysis-tech-details">
+          <summary>查看技术明细（事件流、原始字段）</summary>
+          <div className="tech-details-body">
+            {showStreamState && (
+              <div className="gap-8 mb-12 tech-stream-meta">
+                <Tag>{rawStreamState}</Tag>
+                <Typography.Text type="secondary" className="mono">
+                  Last-Event-ID: {stream.lastEventId ?? "—"} · 已收 {events.length} 条事件
+                  {stream.error ? ` · 错误：${stream.error}` : ""}
+                </Typography.Text>
+              </div>
+            )}
+            {events.length === 0 ? (
+              <Typography.Text type="secondary">暂无原始事件记录。</Typography.Text>
+            ) : (
+              <ol className="raw-event-list">
+                {events.map((event) => (
+                  <li key={`${event.id ?? "seq"}-${event.seq}-${event.kind}`} className="raw-event-item">
+                    <div className="gap-8">
+                      <span className="event-kind mono">{event.kind}</span>
+                      <Tag>#{event.seq}</Tag>
+                      <Typography.Text type="secondary" className="mono">{fmtTime(event.at)}</Typography.Text>
+                    </div>
+                    <div className="break">{summarizeEvent(event)}</div>
+                    <details className="raw-event-payload">
+                      <summary>原始数据</summary>
+                      <pre className="code-block mt-8">{JSON.stringify(event.payload, null, 2)}</pre>
+                    </details>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </details>
       )}
     </div>
   );

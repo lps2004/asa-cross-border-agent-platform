@@ -8,6 +8,25 @@ from typing import Any
 from app.infrastructure.budget import RunBudget
 
 DEFAULT_AS_OF = "2026-12-28T12:00:00+08:00"
+_SELECTION_FORBIDDEN_KEYS = {
+    "staged", "change_id", "applied", "write_actions", "approval", "execution_id",
+}
+
+
+def _find_forbidden_key(value: Any, forbidden: set[str]) -> str | None:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key in forbidden:
+                return str(key)
+            found = _find_forbidden_key(child, forbidden)
+            if found:
+                return found
+    elif isinstance(value, list):
+        for child in value:
+            found = _find_forbidden_key(child, forbidden)
+            if found:
+                return found
+    return None
 
 
 @dataclass(frozen=True)
@@ -146,10 +165,114 @@ def evaluate_hard_checks(
             add("PROPOSAL_INVALID", "ProposalBrief 缺少领域参数")
         if report.get("findings"):
             add("FINDINGS_MISMATCH", "领域分析报告不得携带补货建议行")
+    elif action == "product_selection":
+        if proposal.get("domain") != "product_selection":
+            add("PROPOSAL_INVALID", "ProposalBrief 领域与动作不一致")
+        if not str(proposal.get("calc_id") or "").startswith("CALC-"):
+            add("PROPOSAL_INVALID", "ProposalBrief 动作或 calc_id 不合法")
+        params = proposal.get("params") or {}
+        selection = params.get("selection") if isinstance(params.get("selection"), dict) else {}
+        if not selection:
+            add("PROPOSAL_INVALID", "ProposalBrief 缺少选品参数 selection")
+        expected_title = f"{scope.get('warehouse_id') or ''} 选品评估报告（演示市场快照）"
+        if report.get("title") != expected_title:
+            add("REPORT_TITLE_MISMATCH", "选品评估报告标题不符合固定口径")
+
+        def _norm_score(value: Any) -> Any:
+            if value is None:
+                return None
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+            return str(value)
+
+        def _norm_candidate(item: dict[str, Any]) -> tuple[Any, ...]:
+            return (
+                str(item.get("offer_id") or ""),
+                None if item.get("matched_sku_id") is None else str(item.get("matched_sku_id")),
+                str(item.get("recommendation") or ""),
+                _norm_score(item.get("score_total")),
+            )
+
+        expected_findings = sorted(
+            [_norm_candidate(c) for c in (selection.get("candidates") or [])],
+            key=lambda x: x[0],
+        )
+        actual_findings = sorted(
+            [_norm_candidate(f) for f in (report.get("findings") or [])],
+            key=lambda x: x[0],
+        )
+        if expected_findings != actual_findings:
+            add("FINDINGS_MISMATCH", "报告选品结论行与 ProposalBrief 候选不一致")
+        for finding in report.get("findings") or []:
+            if finding.get("citation") not in known:
+                add("FINDING_CITATION_UNKNOWN", f"选品结论行引用未在证据板中: {finding.get('offer_id')}")
+
+        evidence_market_ids = {
+            str((item.get("payload") or {}).get("market_snapshot_id"))
+            for item in bundle.get("items") or []
+            if isinstance(item.get("payload"), dict) and (item.get("payload") or {}).get("market_snapshot_id")
+        }
+        proposal_market_id = str(selection.get("market_snapshot_id") or "")
+        report_market_id = str(scope.get("market_snapshot_id") or "")
+        if (
+            len(evidence_market_ids) != 1
+            or not proposal_market_id
+            or not report_market_id
+            or not (next(iter(evidence_market_ids)) == proposal_market_id == report_market_id)
+        ):
+            add("MARKET_SNAPSHOT_MISMATCH", "证据包/提案/报告的市场快照 ID 不一致或缺失")
+
+        limitations_text = "\n".join(str(x) for x in report.get("limitations") or [])
+        required_phrases = ("非真实抓取", "估算", "改价", "上架", "补货", "审批", "执行")
+        if any(phrase not in limitations_text for phrase in required_phrases):
+            add(
+                "SELECTION_LIMITATION_INCOMPLETE",
+                "选品评估报告限制说明必须覆盖演示快照非真实抓取、毛利估算与不自动改价/上架/补货/审批/执行",
+            )
+        bad_selection_key = _find_forbidden_key(proposal, _SELECTION_FORBIDDEN_KEYS)
+        if bad_selection_key:
+            add("WRITE_IN_PROPOSAL", f"选品提案不得包含写字段: {bad_selection_key}")
+        bad_report_key = _find_forbidden_key(report, _SELECTION_FORBIDDEN_KEYS)
+        if bad_report_key:
+            add("WRITE_IN_PROPOSAL", f"选品报告不得包含写字段: {bad_report_key}")
     else:
         add("PROPOSAL_INVALID", "ProposalBrief 动作或 calc_id 不合法")
     if any(k in proposal for k in ("staged", "change_id", "applied")):
         add("WRITE_IN_PROPOSAL", "ProposalBrief 不得包含已冻结/已执行写字段")
+    if any(k in report for k in ("staged", "change_id", "applied")):
+        add("WRITE_IN_PROPOSAL", "报告不得包含已冻结/已执行写字段")
+    planning = ((proposal.get("params") or {}).get("planning")) if action == "replenishment" else None
+    if isinstance(planning, dict):
+        def has_forbidden_key(value: Any) -> str | None:
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    if key in {"staged", "change_id", "applied"}:
+                        return key
+                    found = has_forbidden_key(child)
+                    if found:
+                        return found
+            elif isinstance(value, list):
+                for child in value:
+                    found = has_forbidden_key(child)
+                    if found:
+                        return found
+            return None
+
+        bad_key = has_forbidden_key(planning)
+        if bad_key:
+            add("WRITE_IN_PROPOSAL", f"规划参数不得包含已冻结/已执行写字段: {bad_key}")
+        for risk in planning.get("supplier_risks") or []:
+            if not isinstance(risk, dict):
+                continue
+            sample_size = int(risk.get("sample_size") or 0)
+            min_sample = int(risk.get("min_sample") or 0)
+            scored = risk.get("status") == "SCORED" and sample_size >= min_sample and min_sample > 0
+            has_score = risk.get("score") is not None or risk.get("on_time_rate_bps") is not None
+            if has_score and (not scored or sample_size < min_sample):
+                add(
+                    "SUPPLIER_SCORE_FABRICATED",
+                    f"供应商样本不足或未评分却输出了评分/准时率: {risk.get('supplier_id')}",
+                )
     return {"ok": not issues, "issues": issues}
 
 

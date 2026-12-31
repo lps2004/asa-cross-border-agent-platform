@@ -1,14 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
+  analysisQuestionFeedback,
+  analysisSceneGuide,
   approvalBucket,
   approvalExpired,
   approvalStatusDisplay,
+  buildBusinessTimeline,
   compareNullableDateAsc,
   evaluationStatusDisplay,
+  executionPreviewStatusDisplay,
   filterReplenishmentLines,
+  formatBps,
+  formatCurrencyCents,
   formatMoneyCents,
+  formatRateBps,
   friendlyStatusLabel,
   inboundBatchStatusDisplay,
+  modeDescription,
+  previewBudgetLabel,
+  previewPlanChangeLabel,
+  previewRemainingText,
+  previewScopeBasisLabel,
+  previewSupplierRiskDisplay,
+  previewValidityDisplay,
+  procurementArrivalDisplay,
+  procurementReasonText,
+  procurementSupplierRiskItems,
   productDisplay,
   promoUpliftSourceLabel,
   qualitySummary,
@@ -16,11 +33,21 @@ import {
   receiptInspectionDisplay,
   replenishmentClassDisplay,
   roleLabel,
+  sceneLabel,
+  selectionCostBasisLabel,
+  selectionDimensionLabel,
+  selectionGapLabel,
+  selectionPriceBasisLabel,
+  selectionRecommendationDisplay,
+  selectionRecommendationSummary,
   shortPolicyVersion,
   skipReasonLabel,
   sortReplenishmentLines,
+  summarizeEventBusiness,
   supplyBlockReasonLabel,
+  timelineStreamStatusDisplay,
 } from "./presentation";
+import type { RunEvent } from "./api/types";
 
 describe("presentation helpers", () => {
   it("formats money in yuan", () => {
@@ -167,8 +194,8 @@ describe("presentation helpers", () => {
 
   it("separates demand expiry, replan-required drift and apply-window expiry", () => {
     const now = Date.parse("2026-12-31T10:00:00Z");
-    const future = "2026-12-31T12:00:00Z";
-    const past = "2026-12-31T09:00:00Z";
+    const future = "2099-01-01T00:00:00Z";
+    const past = "2000-01-01T00:00:00Z";
     const pending = {
       status: "PENDING", change_status: "PENDING_GATE", expires_at: future, apply_expires_at: null,
       demand_valid_until: past, validity_state: "EXPIRED", expired_reason: "PROPOSAL_EXPIRED",
@@ -198,5 +225,195 @@ describe("presentation helpers", () => {
     };
     expect(approvalExpired(applied, now)).toBe(false);
     expect(approvalStatusDisplay(applied)).toEqual({ label: "已执行", color: "green" });
+  });
+
+  it("formats procurement currency, rates and arrival status", () => {
+    expect(formatCurrencyCents(123456, "USD")).toBe("$1,234.56");
+    expect(formatCurrencyCents(123456, "CNY")).toBe("¥1,234.56");
+    expect(formatCurrencyCents(123456, "EUR")).toBe("EUR 1,234.56");
+    expect(formatCurrencyCents(null, "USD")).toBe("—");
+    expect(formatRateBps(6667)).toBe("66.7%");
+    expect(formatRateBps(10000)).toBe("100.0%");
+    expect(formatRateBps(null)).toBe("—");
+    expect(procurementArrivalDisplay("ORDERED")).toEqual({ label: "待收货", color: "default" });
+    expect(procurementArrivalDisplay("PARTIAL_RECEIVED")).toEqual({ label: "部分到货", color: "orange" });
+    expect(procurementArrivalDisplay("RECEIVED")).toEqual({ label: "已到齐", color: "green" });
+    expect(procurementReasonText(["SHORT_RECEIVED", "OVER_RECEIVED", "QUALITY_DISCREPANCY"])).toBe("短收、超收、质检差异");
+    expect(procurementReasonText([])).toBe("—");
+  });
+
+  it("presents execution preview states, scope, validity, budget and supplier risk with text labels", () => {
+    expect(executionPreviewStatusDisplay({ execution_ready: true, blocking_reasons: [] })).toEqual({ label: "可执行", color: "green" });
+    expect(executionPreviewStatusDisplay({
+      execution_ready: false, blocking_reasons: [{ code: "REPLAN_REQUIRED", message: "计划已变化" }],
+    })).toEqual({ label: "需重新计算", color: "orange" });
+    expect(executionPreviewStatusDisplay({
+      execution_ready: false, blocking_reasons: [{ code: "GATE_NOT_APPROVED", message: "待审批" }],
+    })).toEqual({ label: "待人工审批", color: "orange" });
+    expect(executionPreviewStatusDisplay({
+      execution_ready: false, blocking_reasons: [{ code: "PROPOSAL_EXPIRED", message: "需求已过期" }],
+    })).toEqual({ label: "已过期", color: "gold" });
+    expect(executionPreviewStatusDisplay({
+      execution_ready: false, blocking_reasons: [{ code: "APPROVAL_MISMATCH", message: "范围不一致" }],
+    })).toEqual({ label: "暂不可执行", color: "red" });
+    expect(previewValidityDisplay("VALID")).toEqual({ label: "有效", color: "green" });
+    expect(previewValidityDisplay("EXPIRED")).toEqual({ label: "已过期", color: "gold" });
+    expect(previewValidityDisplay("REPLAN_REQUIRED")).toEqual({ label: "需重新计算", color: "orange" });
+    expect(previewScopeBasisLabel("GATE_DECISION")).toBe("按审批决策批准范围");
+    expect(previewScopeBasisLabel("REQUESTED_ALL")).toBe("按申请全部明细（待审批）");
+    expect(previewScopeBasisLabel("CUSTOM")).toBe("CUSTOM");
+    expect(previewRemainingText(900)).toBe("剩余 15 分钟");
+    expect(previewRemainingText(89)).toBe("剩余 1 分 29 秒");
+    expect(previewRemainingText(30)).toBe("剩余不足 1 分钟");
+    expect(previewRemainingText(0)).toBe("已过期");
+    expect(previewRemainingText(null)).toBe("未设置截止时间");
+    expect(previewBudgetLabel({ budget_cents: 500000, budget_ok: true })).toEqual({ label: "预算内", color: "green" });
+    expect(previewBudgetLabel({ budget_cents: 500000, budget_ok: false })).toEqual({ label: "超预算", color: "red" });
+    expect(previewBudgetLabel({ budget_cents: null, budget_ok: null })).toEqual({ label: "预算口径不可用", color: "default" });
+    expect(previewSupplierRiskDisplay("SCORED")).toEqual({ label: "已评分", color: "green" });
+    expect(previewSupplierRiskDisplay("INSUFFICIENT_SAMPLE")).toEqual({ label: "样本不足 · 不评分", color: "gold" });
+    expect(previewSupplierRiskDisplay("INSUFFICIENT_TIMING")).toEqual({ label: "缺少时间戳 · 不评分", color: "gold" });
+    expect(previewSupplierRiskDisplay("NOT_FOUND")).toEqual({ label: "无评分卡 · 不评分", color: "default" });
+    expect(previewPlanChangeLabel("CHANGED")).toEqual({ label: "有变化", color: "orange" });
+    expect(previewPlanChangeLabel("ADDED")).toEqual({ label: "新增", color: "blue" });
+    expect(previewPlanChangeLabel("REMOVED")).toEqual({ label: "移除", color: "red" });
+    expect(previewPlanChangeLabel("UNCHANGED")).toEqual({ label: "无变化", color: "default" });
+  });
+
+  it("adds the replenishment-planning scene guide without changing legacy scene labels", () => {
+    expect(sceneLabel("REPLENISHMENT_PLAN")).toBe("补货规划");
+    expect(sceneLabel("REPLENISHMENT")).toBe("补货建议");
+    const guide = analysisSceneGuide("REPLENISHMENT_PLAN");
+    expect(guide.summary).toContain("v5");
+    expect(guide.summary).toContain("供应商履约");
+    expect(guide.summary).toContain("只读");
+    expect(guide.examples).toHaveLength(2);
+    expect(guide.examples.every((item) => item.question.includes("{warehouse}"))).toBe(true);
+    expect(analysisQuestionFeedback("REPLENISHMENT_PLAN", "请为 WH-US-01 做一份补货规划，结合供应商履约风险")).toBeNull();
+  });
+
+  it("maps M22 product selection labels, basis, gaps and scene guide", () => {
+    expect(formatBps(3450)).toBe("34.50%");
+    expect(formatBps(-125)).toBe("-1.25%");
+    expect(formatBps(null)).toBe("—");
+    expect(selectionRecommendationDisplay("PRIORITIZE")).toEqual({ label: "优先考虑", color: "green" });
+    expect(selectionRecommendationDisplay("TEST")).toEqual({ label: "小范围测试", color: "blue" });
+    expect(selectionRecommendationDisplay("WATCH")).toEqual({ label: "持续观察", color: "gold" });
+    expect(selectionRecommendationDisplay("AVOID")).toEqual({ label: "暂不推荐", color: "red" });
+    expect(selectionRecommendationDisplay("INCOMPLETE")).toEqual({ label: "数据不足", color: "default" });
+    expect(selectionRecommendationDisplay("UNKNOWN")).toEqual({ label: "UNKNOWN", color: "default" });
+    expect(selectionDimensionLabel("demand")).toBe("需求");
+    expect(selectionDimensionLabel("risk")).toBe("售后");
+    expect(selectionDimensionLabel("other")).toBe("other");
+    expect(selectionPriceBasisLabel("OWN_WINDOW_NET_AVG")).toBe("近窗口自有净均价");
+    expect(selectionPriceBasisLabel("MARKET_SNAPSHOT")).toBe("演示市场快照价");
+    expect(selectionCostBasisLabel("SUPPLY_SKU_UNIT_COST")).toBe("库存快照 SKU 单位成本");
+    expect(selectionCostBasisLabel("MARKET_ESTIMATED_LANDED_COST")).toBe("演示快照估算到岸成本");
+    expect(selectionGapLabel("MISSING_UNIT_COST: 缺少成本")).toBe("缺少单位成本");
+    expect(selectionGapLabel("NO_SALES_IN_WINDOW")).toBe("窗口内无销量");
+    expect(selectionRecommendationSummary({ PRIORITIZE: 2, TEST: 1, WATCH: 0, AVOID: 1, INCOMPLETE: 3 }))
+      .toBe("优先考虑 2 · 小范围测试 1 · 暂不推荐 1 · 数据不足 3");
+    expect(selectionRecommendationSummary({})).toBe("暂无候选");
+
+    expect(sceneLabel("PRODUCT_SELECTION")).toBe("选品评估");
+    const guide = analysisSceneGuide("PRODUCT_SELECTION");
+    expect(guide.summary).toContain("演示市场快照");
+    expect(guide.summary).toContain("只输出评估建议");
+    expect(guide.summary).toContain("不补货");
+    expect(guide.tip).toContain("只建议不改商品");
+    expect(guide.examples).toHaveLength(2);
+    expect(guide.examples.every((item) => item.question.includes("{warehouse}"))).toBe(true);
+    expect(analysisQuestionFeedback("PRODUCT_SELECTION", "WH-US-01 的选品评估结果是什么？请说明候选档位和数据缺口")).toBeNull();
+    expect(analysisQuestionFeedback("REPLENISHMENT", "WH-US-01 有哪些新品机会？")?.suggestedScene).toBe("PRODUCT_SELECTION");
+  });
+
+  it("builds replenishment supplier risk hints only from real procurement counts", () => {
+    const summary = {
+      po_total: 4, ordered_count: 1, partial_received_count: 1, received_count: 2,
+      open_order_count: 2, overdue_po_count: 2, qc_exception_po_count: 1, qty_discrepancy_po_count: 1,
+      unlinked_receipt_count: 0, open_order_amount_cents: 0, ordered_qty_total: 0, received_qty_total: 0,
+      in_transit_batch_count: 0, in_transit_qty_total: 0, supplier_count: 2, scored_supplier_count: 0,
+      insufficient_supplier_count: 1, insufficient_timing_supplier_count: 1, completed_po_count: 0,
+      on_time_po_count: 0, late_po_count: 0, timing_unknown_po_count: 0, on_time_rate_bps: null,
+    };
+    expect(procurementSupplierRiskItems(summary)).toEqual([
+      "逾期未到齐 2 单", "质检异常 1 单", "样本不足暂不评分 1 家", "缺少时间戳 1 家",
+    ]);
+    expect(procurementSupplierRiskItems({
+      ...summary,
+      overdue_po_count: 0, qc_exception_po_count: 0, insufficient_supplier_count: 0, insufficient_timing_supplier_count: 0,
+    })).toEqual([]);
+  });
+
+  it("translates analysis run events into readable business progress without exposing raw event codes", () => {
+    expect(modeDescription("rule")).toContain("不调用大模型");
+    expect(modeDescription("live")).toContain("真实模型");
+    expect(modeDescription("other")).toBe("");
+
+    const events: RunEvent[] = [
+      { id: 929, seq: 1, kind: "run.started", at: "2026-12-31T13:32:31", payload: { scene: "GRAPH", warehouse_id: "WH-US-01" } },
+      { id: 930, seq: 2, kind: "agent.started", at: "2026-12-31T13:32:31", payload: { role: "coordinator" } },
+      { id: 931, seq: 3, kind: "agent.completed", at: "2026-12-31T13:32:34", payload: { role: "coordinator", status: "COMPLETED" } },
+      { id: 932, seq: 4, kind: "review_result", at: "2026-12-31T13:32:34", payload: { verdict: "PASS" } },
+      { id: 933, seq: 5, kind: "evidence.recorded", at: "2026-12-31T13:32:34", payload: { artifact_count: 1, artifact_ids: ["ART-1"] } },
+      { id: 934, seq: 6, kind: "agent.completed", at: "2026-12-31T13:32:34", payload: { role: "coordinator", status: "COMPLETED" } },
+      { id: 935, seq: 7, kind: "agent.completed", at: "2026-12-31T13:32:34", payload: { role: "evidence", status: "COMPLETED" } },
+      { id: 938, seq: 10, kind: "run.completed", at: "2026-12-31T13:32:34", payload: { status: "COMPLETED", verdict: "PASS", report_id: "RPT-1" } },
+    ];
+    const timeline = buildBusinessTimeline(events);
+    expect(timeline.map((item) => item.title)).toEqual([
+      "开始分析",
+      "协调者开始分派任务",
+      "协调者完成调度",
+      "质量复核通过",
+      "已记录分析证据",
+      "证据检索完成",
+      "分析完成",
+    ]);
+    expect(timeline[0].detail).toBe("场景：图关系查询 · 仓库：WH-US-01");
+    expect(timeline[1].statusLabel).toBe("已开始");
+    expect(timeline[2].eventCount).toBe(2);
+    expect(timeline[2].seqEnd).toBe(6);
+    expect(timeline[2].detail).toContain("共记录 2 次完成情况");
+    expect(timeline[4].detail).toContain("共记录 1 项证据");
+    expect(timeline[6].detail).toContain("已生成分析报告");
+    expect(timeline.map((item) => `${item.title}${item.detail}`).join(" ")).not.toMatch(/run\.|agent\.|artifact_count|verdict|scene=/);
+
+    expect(summarizeEventBusiness({ seq: 1, kind: "run.failed", payload: {} })).toMatchObject({
+      title: "分析失败",
+      tone: "danger",
+    });
+    expect(summarizeEventBusiness({ seq: 1, kind: "run.completed", payload: { status: "DEGRADED" } })).toMatchObject({
+      title: "分析完成（降级结果）",
+      tone: "warning",
+    });
+    expect(summarizeEventBusiness({ seq: 1, kind: "custom.event", payload: {} })).toMatchObject({
+      title: "处理步骤已更新",
+      tone: "neutral",
+    });
+  });
+
+  it("distinguishes completed-run stream closure from connection failures", () => {
+    const base = {
+      connected: false, reconnecting: false, ended: true, error: null, eventCount: 10, live: true,
+    };
+    const done = timelineStreamStatusDisplay({ ...base, taskStatus: "COMPLETED" });
+    expect(done).toEqual({ label: "分析已完成", color: "green", summary: "共收到 10 条处理记录" });
+    expect(JSON.stringify(done)).not.toContain("未连接");
+    expect(timelineStreamStatusDisplay({ ...base, taskStatus: "FAILED" })).toMatchObject({
+      label: "分析未完成", color: "red",
+    });
+    expect(timelineStreamStatusDisplay({ ...base, taskStatus: "RUNNING", ended: false, connected: true })).toMatchObject({
+      label: "实时更新中", color: "blue",
+    });
+    expect(timelineStreamStatusDisplay({ ...base, taskStatus: "RUNNING", ended: false, reconnecting: true })).toMatchObject({
+      label: "连接中断，正在重试…", color: "orange",
+    });
+    expect(timelineStreamStatusDisplay({ ...base, taskStatus: "RUNNING", ended: false, error: "network" })).toMatchObject({
+      label: "实时进度获取失败", color: "red",
+    });
+    expect(timelineStreamStatusDisplay({ ...base, taskStatus: "RUNNING", ended: false })).toMatchObject({
+      label: "正在连接实时进度…",
+    });
   });
 });

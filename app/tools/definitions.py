@@ -51,6 +51,21 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
         "warehouse_id": _WAREHOUSE_ID,
         "sku_ids": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": True, "items": _SKU_ID},
     }, ["warehouse_id"])),
+    ToolSpec("replenishment_workbench", "1.0.0", "READ", SUPPLY_READ_ROLES, _obj({
+        "warehouse_id": _WAREHOUSE_ID,
+        "sku_ids": {"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": True, "items": _SKU_ID},
+    }, ["warehouse_id"])),
+    ToolSpec("procurement_overview", "1.0.0", "READ", SUPPLY_READ_ROLES, _obj({
+        "warehouse_id": _WAREHOUSE_ID,
+    }, ["warehouse_id"])),
+    ToolSpec("operations_overview", "1.0.0", "READ", GENERIC_READ_ROLES, _obj({
+        "warehouse_id": _WAREHOUSE_ID,
+        "window_days": {"type": "integer", "minimum": 7, "maximum": 90},
+    }, ["warehouse_id"])),
+    ToolSpec("selection_candidates", "1.0.0", "READ", GENERIC_READ_ROLES, _obj({
+        "warehouse_id": _WAREHOUSE_ID,
+        "window_days": {"type": "integer", "minimum": 7, "maximum": 90},
+    }, ["warehouse_id"])),
     # --- After-sales read tools ---
     ToolSpec("get_order", "1.0.0", "READ", AFTERSALES_READ_ROLES, _obj({"order_no": _ORDER_NO}, ["order_no"])),
     ToolSpec("evaluate_refund_policy", "1.0.0", "READ", AFTERSALES_READ_ROLES, _obj({

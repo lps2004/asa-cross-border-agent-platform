@@ -12,6 +12,8 @@ from app.query.nl2cypher import NL2CypherService, QueryContext as GraphQueryCont
 from app.query.nl2sql import NL2SQLService, QueryContext as SQLQueryContext
 from app.tools.gateway import Handler
 from app.tools.models import ToolContext, ToolOutput, canonical_role
+from services.operations.service import OperationsService
+from services.supply.procurement import ProcurementFulfillmentService
 from services.supply.service import SupplyService
 from services.trade.service import TradeService
 
@@ -34,12 +36,21 @@ def build_default_handlers(
     knowledge: KnowledgeService | None = None,
     nl2sql: NL2SQLService | None = None,
     nl2cypher: NL2CypherService | None = None,
+    procurement: ProcurementFulfillmentService | None = None,
+    operations: OperationsService | None = None,
 ) -> dict[str, Handler]:
     supply_svc = supply or SupplyService()
     trade_svc = trade or TradeService()
     knowledge_svc = knowledge or KnowledgeService()
     nl2sql_svc = nl2sql or NL2SQLService()
     nl2cypher_svc = nl2cypher or NL2CypherService()
+    procurement_svc = procurement or ProcurementFulfillmentService(
+        database=getattr(supply_svc, "database", None),
+    )
+    operations_svc = operations or OperationsService(
+        supply_database=getattr(supply_svc, "database", None),
+        trade_database=getattr(trade_svc, "database", None),
+    )
 
     def get_supply_snapshot(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
         _require_warehouse(ctx, args["warehouse_id"])
@@ -65,6 +76,179 @@ def build_default_handlers(
         )
         citations = tuple(data.pop("citations", []))
         return ToolOutput(result=data, citations=citations)
+
+    def _compact_plan_line(line: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "sku_id": line.get("sku_id"),
+            "supplier_id": line.get("supplier_id"),
+            "classification": line.get("classification"),
+            "suggested_qty": int(line.get("suggested_qty") or 0),
+            "transport": line.get("transport"),
+            "est_cost_cents": int(line.get("est_cost_cents") or 0),
+            "arrival_date": line.get("arrival_date"),
+            "latest_order_date": line.get("latest_order_date"),
+            "order_urgent": bool(line.get("order_urgent")),
+            "stockout_date": line.get("stockout_date"),
+            "arrival_after_stockout": bool(line.get("arrival_after_stockout")),
+            "supply_blocked": bool(line.get("supply_blocked")),
+            "block_reasons": list(line.get("block_reasons") or []),
+            "available_now": int(line.get("available_now") or 0),
+            "sellable_qty": int(line.get("sellable_qty") or 0),
+        }
+
+    def replenishment_workbench(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
+        _require_warehouse(ctx, args["warehouse_id"])
+        data = supply_svc.replenishment_workbench(
+            args["warehouse_id"], sku_ids=args.get("sku_ids"), as_of=_ctx_as_of(ctx),
+        )
+        citations = tuple(str(c) for c in (data.get("citations") or []))
+        result = {
+            "policy_version": data.get("policy_version"),
+            "plan_calc_id": data.get("plan_calc_id"),
+            "as_of": data.get("as_of"),
+            "warehouse_id": data.get("warehouse_id"),
+            "snapshot_version": int(data.get("snapshot_version") or 0),
+            "snapshot_hash": str(data.get("snapshot_hash") or ""),
+            "summary": dict(data.get("summary") or {}),
+            "total_cost_cents": int(data.get("total_cost_cents") or 0),
+            "budget_cents": int(data.get("budget_cents") or 0),
+            "budget_ok": bool(data.get("budget_ok")),
+            "budget_exceeded": bool(data.get("budget_exceeded")),
+            "no_replenish_needed": bool(data.get("no_replenish_needed")),
+            "error_code": data.get("error_code"),
+            "suggestions": [_compact_plan_line(line) for line in (data.get("suggestions") or [])],
+            "lines": [_compact_plan_line(line) for line in (data.get("lines") or [])],
+        }
+        return ToolOutput(result=result, citations=citations)
+
+    def procurement_overview(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
+        _require_warehouse(ctx, args["warehouse_id"])
+        data = procurement_svc.overview(args["warehouse_id"], as_of=_ctx_as_of(ctx))
+        citations = tuple(str(c) for c in (data.get("citations") or []))
+        suppliers = [{
+            "supplier_id": s.get("supplier_id"),
+            "supplier_name": s.get("supplier_name"),
+            "status": s.get("status"),
+            "score": s.get("score"),
+            "on_time_rate_bps": s.get("on_time_rate_bps"),
+            "sample_size": int(s.get("sample_size") or 0),
+            "min_sample": int(s.get("min_sample") or 0),
+            "overdue_po_count": int(s.get("overdue_po_count") or 0),
+            "qc_exception_po_count": int(s.get("qc_exception_po_count") or 0),
+            "qty_discrepancy_po_count": int(s.get("qty_discrepancy_po_count") or 0),
+            "open_po_count": int(s.get("open_po_count") or 0),
+            "window_days": int(s.get("window_days") or 0),
+            "message": s.get("message"),
+        } for s in (data.get("suppliers") or [])]
+        orders = [{
+            "po_no": o.get("po_no"),
+            "supplier_id": o.get("supplier_id"),
+            "status": o.get("status"),
+            "is_overdue": bool(o.get("is_overdue")),
+            "overdue_days": int(o.get("overdue_days") or 0),
+            "qc_exception": bool(o.get("qc_exception")),
+            "qc_exception_reasons": list(o.get("qc_exception_reasons") or []),
+            "has_qty_discrepancy": bool(o.get("has_qty_discrepancy")),
+            "qty_discrepancy_reasons": list(o.get("qty_discrepancy_reasons") or []),
+            "ordered_qty": int(o.get("ordered_qty") or 0),
+            "received_qty": int(o.get("received_qty") or 0),
+            "expected_arrival_date": o.get("expected_arrival_date"),
+        } for o in (data.get("orders") or [])]
+        result = {
+            "warehouse_id": data.get("warehouse_id"),
+            "warehouse_name": data.get("warehouse_name"),
+            "as_of": data.get("as_of"),
+            "snapshot_version": int(data.get("snapshot_version") or 0),
+            "snapshot_hash": str(data.get("snapshot_hash") or ""),
+            "scorecard_window_days": int(data.get("scorecard_window_days") or 0),
+            "scorecard_min_sample": int(data.get("scorecard_min_sample") or 0),
+            "summary": dict(data.get("summary") or {}),
+            "suppliers": suppliers,
+            "orders": orders,
+        }
+        return ToolOutput(result=result, citations=citations)
+
+    def operations_overview(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
+        _require_warehouse(ctx, args["warehouse_id"])
+        window_days = int(args.get("window_days", 30))
+        data = operations_svc.overview(args["warehouse_id"], window_days=window_days)
+        citations = tuple(str(c) for c in (data.get("citations") or []))
+        products = []
+        for p in (data.get("products") or [])[:50]:
+            products.append({
+                "sku_id": p.get("sku_id"),
+                "title": p.get("title"),
+                "category": p.get("category"),
+                "supplier_id": p.get("supplier_id"),
+                "unit_cost_cents": p.get("unit_cost_cents"),
+                "units_sold": int(p.get("units_sold") or 0),
+                "returned_units": int(p.get("returned_units") or 0),
+                "return_rate_bps": p.get("return_rate_bps"),
+                "net_goods_revenue_cents": int(p.get("net_goods_revenue_cents") or 0),
+                "estimated_goods_cost_cents": p.get("estimated_goods_cost_cents"),
+                "estimated_gross_margin_cents": p.get("estimated_gross_margin_cents"),
+                "estimated_gross_margin_rate_bps": p.get("estimated_gross_margin_rate_bps"),
+                "on_hand_qty": int(p.get("on_hand_qty") or 0),
+                "reserved_qty": int(p.get("reserved_qty") or 0),
+                "in_transit_qty": int(p.get("in_transit_qty") or 0),
+                "available_qty": int(p.get("available_qty") or 0),
+                "data_gaps": list(p.get("data_gaps") or []),
+            })
+        all_products = list(data.get("products") or [])
+        result = {
+            "warehouse_id": data.get("warehouse_id"),
+            "warehouse_name": data.get("warehouse_name"),
+            "as_of": data.get("as_of"),
+            "snapshot_version": int(data.get("snapshot_version") or 0),
+            "snapshot_hash": str(data.get("snapshot_hash") or ""),
+            "window_days": int(data.get("window_days") or 0),
+            "data_freshness": dict(data.get("data_freshness") or {}),
+            "summary": dict(data.get("summary") or {}),
+            "products": products,
+            "products_total": len(all_products),
+            "products_truncated": len(all_products) > len(products),
+            "unmapped_line_count": int(data.get("unmapped_line_count") or 0),
+            "unmapped_revenue_cents": int(data.get("unmapped_revenue_cents") or 0),
+            "missing_cost_sku_ids": list(data.get("missing_cost_sku_ids") or []),
+            "data_gaps": list(data.get("data_gaps") or []),
+            "assumptions": list(data.get("assumptions") or []),
+        }
+        return ToolOutput(result=result, citations=citations)
+
+    def selection_candidates(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
+        _require_warehouse(ctx, args["warehouse_id"])
+        window_days = int(args.get("window_days", 30))
+        data = operations_svc.selection(
+            args["warehouse_id"],
+            tenant_id=ctx.tenant_id,
+            env_id=ctx.env_id,
+            window_days=window_days,
+        )
+        citations = tuple(str(c) for c in (data.get("citations") or []))
+        compact_candidates = []
+        for c in data.get("candidates") or []:
+            compact_candidates.append({
+                "offer_id": c.get("offer_id"),
+                "matched_sku_id": c.get("matched_sku_id"),
+                "recommendation": c.get("recommendation"),
+                "score_total": c.get("score_total"),
+                "score_breakdown": dict(c.get("score_breakdown") or {}),
+                "missing_dimensions": list(c.get("missing_dimensions") or []),
+                "margin_rate_bps": c.get("margin_rate_bps"),
+                "data_gaps": list(c.get("data_gaps") or []),
+            })
+        result = {
+            "warehouse_id": data.get("warehouse_id"),
+            "window_days": int(data.get("window_days") or 0),
+            "policy_version": data.get("policy_version"),
+            "weights": dict(data.get("weights") or {}),
+            "snapshot": dict(data.get("snapshot") or {}),
+            "summary": dict(data.get("summary") or {}),
+            "candidates": compact_candidates,
+            "data_freshness": dict(data.get("data_freshness") or {}),
+            "assumptions": list(data.get("assumptions") or []),
+        }
+        return ToolOutput(result=result, citations=citations)
 
     def get_order(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
         data = trade_svc.get_order(args["order_no"], ctx.user_id, as_of=_ctx_as_of(ctx))
@@ -170,6 +354,10 @@ def build_default_handlers(
         "get_supply_snapshot": get_supply_snapshot,
         "forecast_demand": forecast_demand,
         "plan_replenishment": plan_replenishment,
+        "replenishment_workbench": replenishment_workbench,
+        "procurement_overview": procurement_overview,
+        "operations_overview": operations_overview,
+        "selection_candidates": selection_candidates,
         "get_order": get_order,
         "evaluate_refund_policy": evaluate_refund_policy,
         "calculate_refund": calculate_refund,

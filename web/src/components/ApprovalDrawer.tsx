@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Alert, App, Button, Collapse, Descriptions, Drawer, Radio, Space, Table, Tag, Typography } from "antd";
+import { EyeOutlined } from "@ant-design/icons";
 import type { StagedItem, WorkbenchApproval } from "../api/types";
 import { api, fmtMoney, fmtTime, formatError, loadIdentity } from "../api/client";
+import ExecutionPreviewDrawer from "./ExecutionPreviewDrawer";
 import {
   actionLabel, approvalExpired, approvalStatusDisplay, approvalWriteLabels, approvedAmountCents, approvedScopeText,
   isPartialApproval, riskDisplay, transportLabel,
@@ -23,12 +25,14 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
   const [approveMode, setApproveMode] = useState<"all" | "partial">("all");
   const [selectedSkus, setSelectedSkus] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
       setDecision("approve");
       setApproveMode("all");
       setSelectedSkus([]);
+      setPreviewOpen(false);
     }
   }, [open, approval?.gate_id]);
 
@@ -155,12 +159,20 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
   };
 
   return (
+    <>
     <Drawer
       title={`${pending ? "人工审批" : "审批详情"} · ${label}`}
       width={620}
       open={open}
       onClose={onClose}
-      extra={<Tag color={statusMeta.color}>{statusMeta.label}</Tag>}
+      extra={(
+        <Space size={6}>
+          <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
+          <Button size="small" icon={<EyeOutlined />} onClick={() => setPreviewOpen(true)}>
+            执行前预演
+          </Button>
+        </Space>
+      )}
     >
       <Descriptions size="small" column={1} bordered style={{ marginBottom: 16 }}>
         <Descriptions.Item label="申请摘要">{approval.summary || "—"}</Descriptions.Item>
@@ -365,5 +377,11 @@ export default function ApprovalDrawer({ approval, open, onClose, onDone }: Prop
         }]}
       />
     </Drawer>
+    <ExecutionPreviewDrawer
+      changeId={approval.change_id}
+      open={previewOpen}
+      onClose={() => setPreviewOpen(false)}
+    />
+    </>
   );
 }

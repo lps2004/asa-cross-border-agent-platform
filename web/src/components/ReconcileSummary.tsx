@@ -36,12 +36,12 @@ export default function ReconcileSummary({ data, loading }: Props) {
       <Row gutter={12} style={{ marginBottom: 12 }}>
         <Col span={6}><Statistic title="控制面执行" value={Number(data.control_executions ?? 0)} /></Col>
         <Col span={6}><Statistic title="域回执" value={Number(data.domain_receipts ?? 0)} /></Col>
-        <Col span={6}><Statistic title="重复" value={Number(data.duplicates ?? 0)} valueStyle={{ color: Number(data.duplicates ?? 0) > 0 ? "#cf1322" : undefined }} /></Col>
+        <Col span={6}><Statistic title="重复" value={Number(data.duplicates ?? 0)} valueStyle={{ color: Number(data.duplicates ?? 0) > 0 ? "var(--danger-text)" : undefined }} /></Col>
         <Col span={6}><Statistic title="孤儿 / 金额不一致" value={`${Number(data.orphans ?? 0)} / ${Number(data.amount_mismatches ?? 0)}`} /></Col>
       </Row>
       <div className="section-label">UNKNOWN / EXECUTING 待确认（{unknown.length}）</div>
       {unknown.length === 0 ? <Typography.Text type="secondary">无待确认执行</Typography.Text> : (
-        <div className="gap-8 mb-12">{unknown.map((id) => <span key={id} className="mono" style={{ background: "#fff7e6", border: "1px solid #ffd591", padding: "2px 6px", borderRadius: 4 }}>{id}</span>)}</div>
+        <div className="gap-8 mb-12">{unknown.map((id) => <span key={id} className="mono" style={{ background: "var(--warning-bg)", border: "1px solid rgba(138, 75, 0, 0.18)", padding: "2px 6px", borderRadius: 8 }}>{id}</span>)}</div>
       )}
       {mismatches.length > 0 && (
         <>

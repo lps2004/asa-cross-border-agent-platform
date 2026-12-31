@@ -1,4 +1,6 @@
-import type { ReplenishmentLine, WorkbenchApproval, WorkbenchReceipt, WorkbenchVerification } from "./api/types";
+import type {
+  ExecutionPreview, ProcurementSummary, ReplenishmentLine, RunEvent, WorkbenchApproval, WorkbenchReceipt, WorkbenchVerification,
+} from "./api/types";
 import { parseBackendTime } from "./api/client";
 
 export function formatMoneyCents(value?: number | null): string {
@@ -316,12 +318,80 @@ export function modeLabel(mode?: string | null): string {
   }
 }
 
+export function executionPreviewStatusDisplay(
+  preview: Pick<ExecutionPreview, "execution_ready" | "blocking_reasons">,
+): StatusMeta {
+  if (preview.execution_ready) return { label: "可执行", color: "green" };
+  const codes = new Set((preview.blocking_reasons ?? []).map((item) => item.code));
+  if (codes.has("REPLAN_REQUIRED") || codes.has("SNAPSHOT_CHANGED")) return { label: "需重新计算", color: "orange" };
+  if (codes.has("GATE_NOT_APPROVED")) return { label: "待人工审批", color: "orange" };
+  if (codes.has("PROPOSAL_EXPIRED") || codes.has("GATE_EXPIRED") || codes.has("APPROVAL_APPLY_EXPIRED")) {
+    return { label: "已过期", color: "gold" };
+  }
+  return { label: "暂不可执行", color: "red" };
+}
+
+export function previewValidityDisplay(state?: string | null): StatusMeta {
+  switch (state) {
+    case "VALID": return { label: "有效", color: "green" };
+    case "EXPIRED": return { label: "已过期", color: "gold" };
+    case "REPLAN_REQUIRED": return { label: "需重新计算", color: "orange" };
+    default: return { label: state || "—", color: "default" };
+  }
+}
+
+export function previewScopeBasisLabel(basis?: string | null): string {
+  switch (basis) {
+    case "GATE_DECISION": return "按审批决策批准范围";
+    case "REQUESTED_ALL": return "按申请全部明细（待审批）";
+    default: return basis || "—";
+  }
+}
+
+export function previewRemainingText(seconds?: number | null): string {
+  if (seconds === null || seconds === undefined) return "未设置截止时间";
+  if (seconds <= 0) return "已过期";
+  if (seconds < 60) return "剩余不足 1 分钟";
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest > 0 ? `剩余 ${minutes} 分 ${rest} 秒` : `剩余 ${minutes} 分钟`;
+}
+
+export function previewBudgetLabel(budget?: Pick<NonNullable<ExecutionPreview["budget"]>, "budget_cents" | "budget_ok"> | null): StatusMeta {
+  if (!budget || budget.budget_cents === null || budget.budget_cents === undefined) {
+    return { label: "预算口径不可用", color: "default" };
+  }
+  return budget.budget_ok ? { label: "预算内", color: "green" } : { label: "超预算", color: "red" };
+}
+
+export function previewSupplierRiskDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "SCORED": return { label: "已评分", color: "green" };
+    case "INSUFFICIENT_SAMPLE": return { label: "样本不足 · 不评分", color: "gold" };
+    case "INSUFFICIENT_TIMING": return { label: "缺少时间戳 · 不评分", color: "gold" };
+    case "NOT_FOUND": return { label: "无评分卡 · 不评分", color: "default" };
+    default: return { label: status || "暂无评分", color: "default" };
+  }
+}
+
+export function previewPlanChangeLabel(change?: string | null): StatusMeta {
+  switch (change) {
+    case "UNCHANGED": return { label: "无变化", color: "default" };
+    case "CHANGED": return { label: "有变化", color: "orange" };
+    case "ADDED": return { label: "新增", color: "blue" };
+    case "REMOVED": return { label: "移除", color: "red" };
+    default: return { label: change || "—", color: "default" };
+  }
+}
+
 export function sceneLabel(scene?: string | null): string {
   const labels: Record<string, string> = {
     REPLENISHMENT: "补货建议",
+    REPLENISHMENT_PLAN: "补货规划",
     FULFILLMENT: "履约风险",
     VOC: "客户之声",
     CONTRIBUTION: "经营贡献",
+    PRODUCT_SELECTION: "选品评估",
     JOINT: "联合分析",
     KNOWLEDGE: "知识问答",
     GRAPH: "图关系查询",
@@ -351,6 +421,15 @@ const SCENE_GUIDES: Record<string, SceneGuide> = {
       { question: "{warehouse} 当前补货计划的总成本是多少？是否在预算内？" },
     ],
   },
+  REPLENISHMENT_PLAN: {
+    summary: "只读生成补货规划报告：严格采用 SP-2027-04-v5 工作台正建议，并叠加供应商履约风险、阻断 SKU 与预算结论；不改写补货数量，不冻结、不审批、不执行。",
+    placeholder: "例如：WH-US-01 的补货规划是什么？请说明 v5 基准建议、预算结论和供应商履约风险。",
+    tip: "建议写清：仓库 + 补货规划 + 想看的风险（预算 / 供应商履约 / 阻断 SKU）；该场景只读，提交后不会生成采购单或变更申请。",
+    examples: [
+      { question: "{warehouse} 的补货规划是什么？请结合 v5 基准建议和供应商履约风险说明。" },
+      { question: "{warehouse} 的补货规划是否需要关注阻断 SKU、预算或供应商异常？" },
+    ],
+  },
   FULFILLMENT: {
     summary: "回答当前仓库有哪些订单超过承诺时效仍未出库，以及履约风险订单数量。",
     placeholder: "例如：WH-US-01 当前有哪些超过承诺时效仍未出库的风险订单？",
@@ -376,6 +455,15 @@ const SCENE_GUIDES: Record<string, SceneGuide> = {
     examples: [
       { question: "{warehouse} 当前经营贡献和退款后贡献是多少？" },
       { question: "{warehouse} 广告费和退款对经营贡献有什么影响？" },
+    ],
+  },
+  PRODUCT_SELECTION: {
+    summary: "基于仓库内合成演示市场快照，按固定权重评估候选商品的推荐档位、估算毛利率与数据缺口；只输出评估建议，不改价、不上架、不下架、不补货、不审批、不执行。",
+    placeholder: "例如：WH-US-01 的选品评估结果是什么？请按候选档位说明值得优先考虑的商品和数据缺口。",
+    tip: "建议写清：仓库 + 选品评估 / 新品机会 / 卖什么；结果是演示快照上的规则排序，缺少数据的维度不会补造分数，只建议不改商品。",
+    examples: [
+      { question: "{warehouse} 的选品评估结果是什么？请按候选档位说明值得优先考虑的商品和数据缺口。" },
+      { question: "{warehouse} 有哪些新品机会？请说明演示市场快照口径、候选推荐和依据限制。" },
     ],
   },
   JOINT: {
@@ -429,9 +517,11 @@ export interface AnalysisQuestionFeedback {
 
 const SCENE_KEYWORDS: Record<string, string[]> = {
   REPLENISHMENT: ["补货", "断货", "库存", "安全库存", "采购", "预算", "在途", "运输", "补货量"],
+  REPLENISHMENT_PLAN: ["补货规划", "补货方案", "怎么补货", "如何补货", "规划补货", "补货计划"],
   FULFILLMENT: ["履约", "发货", "出库", "承诺", "时效", "延迟", "超时", "风险订单"],
   VOC: ["投诉", "客诉", "差评", "满意度", "签收", "voc", "complaint"],
   CONTRIBUTION: ["贡献", "毛利", "利润", "广告费", "退款", "费用", "成本"],
+  PRODUCT_SELECTION: ["选品评估", "选品", "产品布局", "新品机会", "卖什么", "product selection", "selection candidates"],
   JOINT: ["联合", "综合", "跨领域", "跨系统", "优先", "经营问题", "补货", "履约", "投诉", "贡献"],
   KNOWLEDGE: ["政策", "规则", "sop", "流程", "标准", "策略", "安全库存", "退货", "预算", "怎么规定", "有哪些要求"],
   GRAPH: ["供应商", "仓库", "采购单", "订单", "关系", "关联", "路径", "sku", "sup", "wh", "po", "so"],
@@ -474,16 +564,20 @@ export function analysisQuestionFeedback(scene?: string | null, question?: strin
   }
 
   if (currentScene !== "KNOWLEDGE" && matchesScene("GRAPH", lower) && /\b(?:SKU|SUP|SO|PO|WH)-[A-Za-z0-9-]+\b/i.test(text) && !matchesScene(currentScene, lower)) {
-    return {
-      code: "OTHER_SCENE",
-      title: "看起来更像「图关系查询」场景",
-      detail: `问题里有实体编号和关系词，当前选的是「${sceneLabel(currentScene)}」；切换场景后可按图查询模板回答。`,
-      suggestedScene: "GRAPH",
-    };
+    const otherSceneHint = ["VOC", "FULFILLMENT", "CONTRIBUTION", "PRODUCT_SELECTION", "KNOWLEDGE", "REPLENISHMENT_PLAN", "REPLENISHMENT", "JOINT"]
+      .some((candidate) => candidate !== currentScene && matchesScene(candidate, lower));
+    if (!otherSceneHint) {
+      return {
+        code: "OTHER_SCENE",
+        title: "看起来更像「图关系查询」场景",
+        detail: `问题里有实体编号和关系词，当前选的是「${sceneLabel(currentScene)}」；切换场景后可按图查询模板回答。`,
+        suggestedScene: "GRAPH",
+      };
+    }
   }
 
   if (!matchesScene(currentScene, lower)) {
-    for (const candidate of ["VOC", "FULFILLMENT", "CONTRIBUTION", "KNOWLEDGE", "REPLENISHMENT", "JOINT", "GRAPH"]) {
+    for (const candidate of ["VOC", "FULFILLMENT", "CONTRIBUTION", "PRODUCT_SELECTION", "KNOWLEDGE", "REPLENISHMENT_PLAN", "REPLENISHMENT", "JOINT", "GRAPH"]) {
       if (candidate !== currentScene && matchesScene(candidate, lower)) {
         return {
           code: "OTHER_SCENE",
@@ -815,4 +909,441 @@ export function compareNullableDateAsc(a?: string | null, b?: string | null): nu
 export function shortPolicyVersion(version: string): string {
   const match = version.match(/(v\d+(?:\.\d+)*)$/i);
   return match ? match[1].toLowerCase() : version;
+}
+
+export function formatCurrencyCents(value?: number | null, currency = "USD"): string {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+  const amount = Number(value) / 100;
+  if (currency === "USD") {
+    return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  if (currency === "CNY") {
+    return `¥${amount.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return `${currency} ${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function formatRateBps(bps?: number | null): string {
+  if (bps === null || bps === undefined || Number.isNaN(Number(bps))) return "—";
+  return `${(Number(bps) / 100).toFixed(1)}%`;
+}
+
+export function formatBps(bps?: number | null): string {
+  if (bps === null || bps === undefined || Number.isNaN(Number(bps))) return "—";
+  const value = Number(bps) / 100;
+  return `${value.toFixed(2)}%`;
+}
+
+export const SELECTION_RECOMMENDATION_LABELS: Record<string, string> = {
+  PRIORITIZE: "优先考虑",
+  TEST: "小范围测试",
+  WATCH: "持续观察",
+  AVOID: "暂不推荐",
+  INCOMPLETE: "数据不足",
+};
+
+export function selectionRecommendationDisplay(recommendation?: string | null): StatusMeta {
+  switch (recommendation) {
+    case "PRIORITIZE": return { label: SELECTION_RECOMMENDATION_LABELS.PRIORITIZE, color: "green" };
+    case "TEST": return { label: SELECTION_RECOMMENDATION_LABELS.TEST, color: "blue" };
+    case "WATCH": return { label: SELECTION_RECOMMENDATION_LABELS.WATCH, color: "gold" };
+    case "AVOID": return { label: SELECTION_RECOMMENDATION_LABELS.AVOID, color: "red" };
+    case "INCOMPLETE": return { label: SELECTION_RECOMMENDATION_LABELS.INCOMPLETE, color: "default" };
+    default: return { label: recommendation || "—", color: "default" };
+  }
+}
+
+export const SELECTION_DIMENSION_LABELS: Record<string, string> = {
+  demand: "需求",
+  competition: "竞争",
+  margin: "利润",
+  supply: "供应",
+  risk: "售后",
+};
+
+export function selectionDimensionLabel(dimension?: string | null): string {
+  if (!dimension) return "—";
+  return SELECTION_DIMENSION_LABELS[dimension] ?? dimension;
+}
+
+export function selectionPriceBasisLabel(basis?: string | null): string {
+  switch (basis) {
+    case "OWN_WINDOW_NET_AVG": return "近窗口自有净均价";
+    case "MARKET_SNAPSHOT": return "演示市场快照价";
+    default: return basis || "—";
+  }
+}
+
+export function selectionCostBasisLabel(basis?: string | null): string {
+  switch (basis) {
+    case "SUPPLY_SKU_UNIT_COST": return "库存快照 SKU 单位成本";
+    case "MARKET_ESTIMATED_LANDED_COST": return "演示快照估算到岸成本";
+    default: return basis || "—";
+  }
+}
+
+export function selectionGapLabel(gap?: string | null): string {
+  const code = String(gap ?? "").split(":")[0].trim();
+  switch (code) {
+    case "NO_SALES_IN_WINDOW": return "窗口内无销量";
+    case "MISSING_UNIT_COST": return "缺少单位成本";
+    case "UNMAPPED_SKU_LINES": return "存在无法映射的订单行";
+    default: return code || "—";
+  }
+}
+
+export function selectionRecommendationSummary(counts?: Record<string, number> | null): string {
+  if (!counts) return "—";
+  const order = ["PRIORITIZE", "TEST", "WATCH", "AVOID", "INCOMPLETE"];
+  const parts = order
+    .filter((key) => Number(counts[key] ?? 0) > 0)
+    .map((key) => `${SELECTION_RECOMMENDATION_LABELS[key] ?? key} ${Number(counts[key])}`);
+  const extra = Object.keys(counts).filter((key) => !order.includes(key) && Number(counts[key] ?? 0) > 0);
+  for (const key of extra) parts.push(`${key} ${Number(counts[key])}`);
+  return parts.length > 0 ? parts.join(" · ") : "暂无候选";
+}
+
+export function procurementArrivalDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "RECEIVED": return { label: "已到齐", color: "green" };
+    case "PARTIAL_RECEIVED": return { label: "部分到货", color: "orange" };
+    case "ORDERED": return { label: "待收货", color: "default" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+export function procurementReasonLabel(code?: string | null): string {
+  switch (code) {
+    case "PENDING_INSPECTION": return "待检未完成";
+    case "QUALITY_DISCREPANCY": return "质检差异";
+    case "SHORT_RECEIVED": return "短收";
+    case "OVER_RECEIVED": return "超收";
+    default: return code || "—";
+  }
+}
+
+export function procurementReasonText(reasons?: string[] | null): string {
+  if (!reasons || reasons.length === 0) return "—";
+  return reasons.map(procurementReasonLabel).join("、");
+}
+
+export function supplierScoreDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "SCORED": return { label: "已评分", color: "green" };
+    case "INSUFFICIENT_SAMPLE": return { label: "样本不足", color: "default" };
+    case "INSUFFICIENT_TIMING": return { label: "缺少时间戳", color: "default" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+/** 补货工作台只读提示项：只陈述采购履约读模型中的事实，不参与 v5 计算。 */
+export function procurementSupplierRiskItems(summary: ProcurementSummary): string[] {
+  const items: string[] = [];
+  if (summary.overdue_po_count > 0) items.push(`逾期未到齐 ${summary.overdue_po_count} 单`);
+  if (summary.qc_exception_po_count > 0) items.push(`质检异常 ${summary.qc_exception_po_count} 单`);
+  if (summary.insufficient_supplier_count > 0) items.push(`样本不足暂不评分 ${summary.insufficient_supplier_count} 家`);
+  if (summary.insufficient_timing_supplier_count > 0) items.push(`缺少时间戳 ${summary.insufficient_timing_supplier_count} 家`);
+  return items;
+}
+
+/* ==========================================================================
+ * 分析处理进度：面向业务用户的事件翻译与状态文案
+ * ========================================================================== */
+
+export interface TimelineEventView {
+  key: string;
+  title: string;
+  detail: string;
+  tone: "info" | "success" | "warning" | "danger" | "neutral";
+  statusLabel: string;
+  at: string | null;
+  seq: number;
+  seqEnd: number;
+  eventCount: number;
+}
+
+export interface TimelineStatusView {
+  label: string;
+  color: string;
+  summary: string;
+}
+
+function runEventPayload(event: RunEvent): Record<string, unknown> {
+  return event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
+    ? event.payload as Record<string, unknown>
+    : {};
+}
+
+function runEventText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  return typeof value === "string" ? value.trim() : String(value);
+}
+
+const ANALYSIS_TERMINAL_STATUSES = new Set(["COMPLETED", "DEGRADED", "BLOCKED", "FAILED"]);
+
+export function modeDescription(mode?: string | null): string {
+  switch (mode) {
+    case "rule":
+      return "规则模式：按固定业务规则生成结论，不调用大模型，结果可复现。";
+    case "scripted":
+      return "脚本模式：按预设脚本返回结果，用于稳定性验证。";
+    case "live":
+      return "实时模式：调用真实模型生成结论，并经过质量复核。";
+    default:
+      return "";
+  }
+}
+
+export function timelineStreamStatusDisplay(input: {
+  taskStatus?: string | null;
+  connected: boolean;
+  reconnecting: boolean;
+  ended: boolean;
+  error: string | null;
+  eventCount: number;
+  live: boolean;
+}): TimelineStatusView {
+  const { taskStatus, connected, reconnecting, ended, error, eventCount, live } = input;
+  const countText = eventCount > 0 ? `共收到 ${eventCount} 条处理记录` : "处理记录加载中…";
+
+  if (taskStatus && ANALYSIS_TERMINAL_STATUSES.has(taskStatus)) {
+    if (error && eventCount === 0) {
+      return { label: "处理记录加载失败", color: "orange", summary: "请点击页面右上角「刷新」重试" };
+    }
+    if (taskStatus === "FAILED" || taskStatus === "BLOCKED") {
+      return { label: "分析未完成", color: "red", summary: countText };
+    }
+    if (taskStatus === "DEGRADED") {
+      return { label: "分析已完成（降级结果）", color: "orange", summary: countText };
+    }
+    return { label: "分析已完成", color: "green", summary: countText };
+  }
+
+  if (!live) {
+    return {
+      label: eventCount > 0 ? "处理记录已加载" : "尚无处理记录",
+      color: "default",
+      summary: eventCount > 0 ? countText : "提交分析后会自动显示处理进度",
+    };
+  }
+  if (connected) {
+    return {
+      label: "实时更新中",
+      color: "blue",
+      summary: eventCount > 0 ? `已接收 ${eventCount} 条处理记录` : "等待处理记录",
+    };
+  }
+  if (reconnecting) {
+    return {
+      label: "连接中断，正在重试…",
+      color: "orange",
+      summary: eventCount > 0 ? `已接收 ${eventCount} 条处理记录` : "正在重新连接处理进度",
+    };
+  }
+  if (ended) {
+    return { label: "处理已结束", color: "green", summary: countText };
+  }
+  if (error) {
+    return { label: "实时进度获取失败", color: "red", summary: "请点击页面右上角「刷新」重试" };
+  }
+  return { label: "正在连接实时进度…", color: "default", summary: "连接建立后会自动显示处理记录" };
+}
+
+export function summarizeEventBusiness(event: RunEvent): Pick<TimelineEventView, "title" | "detail" | "tone" | "statusLabel"> {
+  const p = runEventPayload(event);
+  const role = runEventText(p.role);
+  const roleName = role ? roleLabel(role) : "处理角色";
+
+  switch (event.kind) {
+    case "run.started": {
+      const scene = runEventText(p.scene);
+      const warehouse = runEventText(p.warehouse_id);
+      const detail = [
+        scene ? `场景：${sceneLabel(scene)}` : "",
+        warehouse ? `仓库：${warehouse}` : "",
+      ].filter(Boolean).join(" · ");
+      return {
+        title: "开始分析",
+        detail: detail || "分析任务已提交，系统开始处理。",
+        tone: "info",
+        statusLabel: "开始",
+      };
+    }
+    case "agent.started": {
+      return {
+        title: role === "coordinator" ? "协调者开始分派任务" : `${roleName}开始处理`,
+        detail: role ? "该处理环节已开始。" : "处理环节已启动。",
+        tone: "info",
+        statusLabel: "已开始",
+      };
+    }
+    case "agent.completed": {
+      const status = runEventText(p.status).toUpperCase();
+      if (status === "FAILED" || status === "BLOCKED") {
+        return {
+          title: `${roleName}未完成`,
+          detail: "该处理环节执行失败，请展开技术明细查看原因。",
+          tone: "danger",
+          statusLabel: "未完成",
+        };
+      }
+      if (status === "SKIPPED") {
+        return {
+          title: `${roleName}已跳过`,
+          detail: "当前场景不需要执行该处理环节。",
+          tone: "neutral",
+          statusLabel: "已跳过",
+        };
+      }
+      if (status && status !== "COMPLETED") {
+        return {
+          title: `${roleName}处理结束`,
+          detail: "该处理环节已结束。",
+          tone: "neutral",
+          statusLabel: "已结束",
+        };
+      }
+      return {
+        title: role === "coordinator" ? "协调者完成调度" : `${roleName}完成`,
+        detail: "该处理环节已完成。",
+        tone: "success",
+        statusLabel: "已完成",
+      };
+    }
+    case "review_result": {
+      const verdict = runEventText(p.verdict).toUpperCase();
+      if (verdict === "PASS") {
+        return {
+          title: "质量复核通过",
+          detail: "分析结论符合交付要求。",
+          tone: "success",
+          statusLabel: "通过",
+        };
+      }
+      if (verdict === "FAIL") {
+        return {
+          title: "质量复核未通过",
+          detail: "需要修订或人工确认后再交付。",
+          tone: "danger",
+          statusLabel: "未通过",
+        };
+      }
+      return {
+        title: "质量复核完成",
+        detail: "复核已结束，结论待确认。",
+        tone: "warning",
+        statusLabel: "待确认",
+      };
+    }
+    case "evidence.recorded": {
+      const count = Number(p.artifact_count);
+      return {
+        title: "已记录分析证据",
+        detail: Number.isFinite(count) && count > 0 ? `共记录 ${count} 项证据，可用于报告引用。` : "证据已保存，可用于报告引用。",
+        tone: "info",
+        statusLabel: "已记录",
+      };
+    }
+    case "run.completed": {
+      const status = runEventText(p.status).toUpperCase() || "COMPLETED";
+      const degraded = p.degraded === true || status === "DEGRADED";
+      if (degraded) {
+        return {
+          title: "分析完成（降级结果）",
+          detail: "仅保留可核验的规则结论，不应作为完整成功结果使用。",
+          tone: "warning",
+          statusLabel: "已降级",
+        };
+      }
+      if (status === "BLOCKED" || status === "FAILED") {
+        return {
+          title: "分析未完成",
+          detail: "未生成可交付报告，请查看复核结论或技术明细。",
+          tone: "danger",
+          statusLabel: "未完成",
+        };
+      }
+      const verdict = runEventText(p.verdict).toUpperCase();
+      return {
+        title: "分析完成",
+        detail: verdict === "PASS" ? "质量复核通过，已生成分析报告。" : "已生成分析报告。",
+        tone: "success",
+        statusLabel: "已完成",
+      };
+    }
+    case "run.failed": {
+      const message = runEventText(p.message);
+      return {
+        title: "分析失败",
+        detail: message || "系统未能完成本次分析，请展开技术明细查看失败原因。",
+        tone: "danger",
+        statusLabel: "失败",
+      };
+    }
+    case "model.degraded": {
+      const reason = runEventText(p.reason);
+      return {
+        title: "模型能力降级",
+        detail: reason ? `降级原因：${reason}` : "已保留可核验的规则结论。",
+        tone: "warning",
+        statusLabel: "已降级",
+      };
+    }
+    case "budget.exhausted": {
+      return {
+        title: "分析预算耗尽",
+        detail: "已达到时间或调用次数上限，本次分析提前结束。",
+        tone: "warning",
+        statusLabel: "已结束",
+      };
+    }
+    default:
+      return {
+        title: "处理步骤已更新",
+        detail: "系统记录了新的处理进展。",
+        tone: "neutral",
+        statusLabel: "已记录",
+      };
+  }
+}
+
+export function buildBusinessTimeline(events: RunEvent[]): TimelineEventView[] {
+  const ordered = [...events].sort((a, b) => (a.seq - b.seq) || ((a.id ?? 0) - (b.id ?? 0)));
+  const items: TimelineEventView[] = [];
+  const completedByAgent = new Map<string, number>();
+
+  for (const event of ordered) {
+    if (event.kind === "agent.completed") {
+      const p = runEventPayload(event);
+      const role = runEventText(p.role);
+      const status = runEventText(p.status).toUpperCase() || "COMPLETED";
+      const agentKey = `${role}:${status}`;
+      const existingIndex = completedByAgent.get(agentKey);
+      if (existingIndex !== undefined) {
+        const existing = items[existingIndex];
+        existing.eventCount += 1;
+        existing.seqEnd = Math.max(existing.seqEnd, event.seq);
+        existing.at = event.at ?? existing.at;
+        existing.detail = `共记录 ${existing.eventCount} 次完成情况。`;
+        continue;
+      }
+    }
+    const base = summarizeEventBusiness(event);
+    const item: TimelineEventView = {
+      key: `${event.id ?? "seq"}-${event.seq}-${event.kind}`,
+      ...base,
+      at: event.at ?? null,
+      seq: event.seq,
+      seqEnd: event.seq,
+      eventCount: 1,
+    };
+    if (event.kind === "agent.completed") {
+      const p = runEventPayload(event);
+      const role = runEventText(p.role);
+      const status = runEventText(p.status).toUpperCase() || "COMPLETED";
+      completedByAgent.set(`${role}:${status}`, items.length);
+    }
+    items.push(item);
+  }
+  return items;
 }

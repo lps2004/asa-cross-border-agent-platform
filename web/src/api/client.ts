@@ -1,7 +1,8 @@
 import type {
   AlertItem, AnalysisDetail, AnalysisReport, AnalysisTask, Collaboration, ErrorEnvelope, EvaluationDashboard,
-  EvidenceData, Identity, Observation, ProposalData, QualityHealth, ReplenishmentPlan, RunEvent, WorkbenchApproval,
-  WorkbenchReceipt, WorkbenchSnapshot, WorkbenchVerification,
+  EvidenceData, ExecutionPreview, Identity, Observation, OperationsOverview, ProcurementOrderDetailResponse, ProcurementOverview,
+  ProductSelectionPayload, ProposalData, QualityHealth,
+  ReplenishmentPlan, RunEvent, WorkbenchApproval, WorkbenchReceipt, WorkbenchSnapshot, WorkbenchVerification,
 } from "./types";
 
 const STORAGE_KEY = "asa.workbench.identity";
@@ -277,14 +278,37 @@ export const api = {
   verifyChange: (changeId: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/changes/${encodeURIComponent(changeId)}/verify`, { method: "POST" }),
   change: (changeId: string) => apiFetch<Record<string, unknown>>(`/api/v1/changes/${encodeURIComponent(changeId)}`),
+  changePreview: (changeId: string) => apiFetch<ExecutionPreview>(`/api/v1/changes/${encodeURIComponent(changeId)}/preview`),
 
   quality: () => apiFetch<QualityHealth>("/api/v1/quality/health"),
   evaluations: () => apiFetch<EvaluationDashboard>("/api/v1/evaluations/dashboard"),
+  procurementOverview: (warehouseId: string, asOf?: string) => {
+    const params = new URLSearchParams({ warehouse_id: warehouseId });
+    if (asOf) params.set("as_of", asOf);
+    return apiFetch<ProcurementOverview>(`/api/v1/procurement/overview?${params.toString()}`);
+  },
+  procurementOrder: (poNo: string, warehouseId?: string, asOf?: string) => {
+    const params = new URLSearchParams();
+    if (warehouseId) params.set("warehouse_id", warehouseId);
+    if (asOf) params.set("as_of", asOf);
+    const query = params.toString();
+    return apiFetch<ProcurementOrderDetailResponse>(
+      `/api/v1/procurement/orders/${encodeURIComponent(poNo)}${query ? `?${query}` : ""}`,
+    );
+  },
   replenishmentPlan: (warehouseId: string, asOf?: string, compareChangeId?: string) => {
     const params = new URLSearchParams({ warehouse_id: warehouseId });
     if (asOf) params.set("as_of", asOf);
     if (compareChangeId) params.set("compare_change_id", compareChangeId);
     return apiFetch<ReplenishmentPlan>(`/api/v1/replenishment/plan?${params.toString()}`);
+  },
+  operationsOverview: (warehouseId: string, windowDays = 30) => {
+    const params = new URLSearchParams({ warehouse_id: warehouseId, window_days: String(windowDays) });
+    return apiFetch<OperationsOverview>(`/api/v1/operations/overview?${params.toString()}`);
+  },
+  selectionCandidates: (warehouseId: string, windowDays = 30) => {
+    const params = new URLSearchParams({ warehouse_id: warehouseId, window_days: String(windowDays) });
+    return apiFetch<ProductSelectionPayload>(`/api/v1/operations/selection?${params.toString()}`);
   },
 };
 

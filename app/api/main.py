@@ -16,7 +16,8 @@ from fastapi.responses import JSONResponse
 from app.api.deps import resolve_control_database
 from app.api.errors import envelope, install_error_handlers, trace_id_for
 from app.api.routes import (
-    analyses, auth, decisions, evaluations, execution, governance, observability, replenishment, workbench,
+    analyses, auth, decisions, evaluations, execution, governance, observability, operations,
+    procurement, replenishment, workbench,
 )
 from app.api.schemas import HealthResponse, ReadyResponse
 from app.api.worker import AnalysisWorker
@@ -161,6 +162,8 @@ def create_app(
     app.include_router(evaluations.router)
     app.include_router(execution.router)
     app.include_router(replenishment.router)
+    app.include_router(procurement.router)
+    app.include_router(operations.router)
     app.include_router(observability.router)
     return app
 

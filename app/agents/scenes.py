@@ -4,13 +4,20 @@ from __future__ import annotations
 
 from app.domain.errors import AppError, ErrorCode
 
-SCENES = ("REPLENISHMENT", "FULFILLMENT", "VOC", "CONTRIBUTION", "JOINT", "KNOWLEDGE", "GRAPH")
+SCENES = (
+    "REPLENISHMENT", "REPLENISHMENT_PLAN", "FULFILLMENT", "VOC", "CONTRIBUTION", "JOINT",
+    "KNOWLEDGE", "GRAPH", "PRODUCT_SELECTION",
+)
 DOMAIN_SCENES = ("FULFILLMENT", "VOC", "CONTRIBUTION")
 
 _KEYWORDS: dict[str, tuple[str, ...]] = {
     "FULFILLMENT": ("履约", "延迟发货", "承诺时效", "未出库", "fulfillment", "late shipment", "outbound"),
     "VOC": ("voc", "投诉率", "客诉", "差评", "投诉订单", "满意度", "complaint"),
     "CONTRIBUTION": ("贡献", "毛利", "利润", "广告费", "费用", "contribution", "margin"),
+    "PRODUCT_SELECTION": (
+        "选品评估", "选品", "产品布局", "新品机会", "卖什么", "product selection", "selection candidates",
+    ),
+    "REPLENISHMENT_PLAN": ("补货规划", "补货方案", "怎么补货", "如何补货", "规划补货", "replenishment plan"),
     "REPLENISHMENT": ("补货", "断货", "库存", "安全库存", "replenish"),
     "KNOWLEDGE": ("退货政策", "知识库", "政策问答", "sop", "policy"),
     "JOINT": ("联合分析", "四类", "综合经营", "跨系统"),
@@ -30,9 +37,14 @@ def route_scene(question: str, requested_scene: str | None = None) -> str:
         return "REPLENISHMENT"
     matched: list[str] = []
     # Graph relationship questions route to GRAPH before generic REPLENISHMENT keywords (inventory/库存).
-    for scene in ("JOINT", "GRAPH", "FULFILLMENT", "VOC", "CONTRIBUTION", "REPLENISHMENT", "KNOWLEDGE"):
+    for scene in (
+        "JOINT", "GRAPH", "FULFILLMENT", "VOC", "CONTRIBUTION", "PRODUCT_SELECTION",
+        "REPLENISHMENT_PLAN", "REPLENISHMENT", "KNOWLEDGE",
+    ):
         if any(k.lower() in text for k in _KEYWORDS[scene]):
             matched.append(scene)
+    if "REPLENISHMENT_PLAN" in matched and "REPLENISHMENT" in matched:
+        matched.remove("REPLENISHMENT")
     if "JOINT" in matched:
         return "JOINT"
     if len(matched) >= 2:

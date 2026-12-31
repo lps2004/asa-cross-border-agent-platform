@@ -48,7 +48,9 @@ test("登录后逐页巡检全部工作台菜单且无页面异常", async ({ pa
   await loginAs(page, "U-2001");
 
   const stops: Array<{ menu: string; path: RegExp; heading: string }> = [
+    { menu: "经营视图", path: /\/operations$/, heading: "经营视图" },
     { menu: "补货计划", path: /\/replenishment$/, heading: "补货计划" },
+    { menu: "采购履约", path: /\/procurement$/, heading: "采购履约" },
     { menu: "经营问答", path: /\/analysis$/, heading: "经营问答" },
     { menu: "预警与方案", path: /\/alerts$/, heading: "预警与方案" },
     { menu: "审批与执行", path: /\/approvals$/, heading: "审批与执行" },
@@ -146,6 +148,146 @@ test("登录后逐页巡检全部工作台菜单且无页面异常", async ({ pa
   expect(pageErrors).toEqual([]);
 });
 
+test("经营视图概览、选品评估抽屉与 Agent 解读端到端只读", async ({ page }) => {
+  await loginAs(page, "U-2001");
+  await page.getByRole("menuitem", { name: "经营视图" }).click();
+  await expect(page).toHaveURL(/\/operations$/);
+  await expect(page.getByRole("heading", { name: "经营视图", level: 1 })).toBeVisible();
+  await expect(page.locator(".ant-spin-spinning")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".ant-alert-error")).toHaveCount(0);
+
+  await expect(page.locator(".operations-freshness")).toContainText("销售窗口");
+  await expect(page.locator(".operations-freshness")).toContainText("库存快照");
+  await expect(page.getByText("估算毛利未含平台费/广告/物流，不等同贡献毛利")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: /商品 \/ SKU/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /SKU-1001/ }).first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await expect(page.getByRole("button", { name: /审批|执行|应用|改价|上架|下架|提交分析|采购下单/ })).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "选品评估" }).click();
+  await expect(page.getByText(/演示市场快照 · 非真实抓取 · 截至/)).toBeVisible();
+  await expect(page.getByText("MKT-DEMO-2026-12-28-01").first()).toBeVisible();
+  await expect(page.getByText(/只输出评估建议，不修改商品/)).toBeVisible();
+  await expect(page.getByText("固定权重：需求 30% · 竞争 25% · 利润 25% · 供应 10% · 售后 10%", { exact: false })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "推荐档位" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /OFR-US-001/ }).first()).toContainText("优先考虑");
+  await expect(page.getByRole("row", { name: /OFR-US-011/ }).first()).toContainText("持续观察");
+  await expect(page.getByRole("row", { name: /OFR-US-012/ }).first()).toContainText("暂不推荐");
+  await expectNoHorizontalOverflow(page);
+  await expect(page.getByRole("button", { name: /审批|执行|应用|改价|上架|下架|提交分析|采购下单/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "查看 OFR-US-001 依据" }).click();
+  const drawer = page.locator(".operations-candidate-drawer .ant-drawer-content");
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByText("候选依据 · OFR-US-001")).toBeVisible();
+  await expect(drawer.getByText("五维评分与权重使用")).toBeVisible();
+  await expect(drawer.getByText("计算依据")).toBeVisible();
+  await expect(drawer.getByText("依据缺口（", { exact: false })).toBeVisible();
+  await expect(drawer.getByText("演示来源与引用")).toBeVisible();
+  await expect(drawer.getByText("demo://", { exact: false }).first()).toBeVisible();
+  await expect(drawer.getByText("SKU-1001").first()).toBeVisible();
+  await expect(drawer.getByRole("button", { name: /审批|执行|应用|改价|上架|下架|提交分析|采购下单/ })).toHaveCount(0);
+  await drawer.locator(".ant-drawer-close").click();
+  await expect(page.locator(".ant-drawer-open")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "用 Agent 解读" }).click();
+  await expect(page).toHaveURL(/\/analysis\?scene=PRODUCT_SELECTION&warehouse_id=WH-US-01$/);
+  await expect(page.getByRole("heading", { name: "经营问答", level: 1 })).toBeVisible();
+  const sceneSelect = page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select");
+  await expect(sceneSelect.locator(".ant-select-selection-item")).toHaveText("选品评估");
+  const warehouseInput = page.locator(".ant-form-item").filter({ hasText: /^仓库/ }).locator("input");
+  await expect(warehouseInput).toHaveValue("WH-US-01");
+  await expect(page.getByText("选品评估为只读分析")).toBeVisible();
+  await expect(page.locator(".scene-guide")).toContainText("演示市场快照");
+  await expect(page.locator(".scene-guide")).toContainText("只建议不改商品");
+
+  const questionInput = page.locator("textarea").first();
+  await expect(questionInput).toHaveValue("");
+  await page.locator(".scene-example-btn").filter({ hasText: "的选品评估结果是什么" }).click();
+  await expect(questionInput).toHaveValue(/WH-US-01 的选品评估结果是什么/);
+  await page.getByRole("button", { name: "提交分析" }).click();
+
+  await expect(page).toHaveURL(/\/analysis\/ANL-[A-Za-z0-9]+/, { timeout: 20_000 });
+  await expect(page.locator(".page-header .ant-tag").filter({ hasText: /已完成|已降级/ }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("tab", { name: "报告与引用" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("WH-US-01 选品评估报告（演示市场快照）")).toBeVisible({ timeout: 20_000 });
+  const reportPane = page.locator(".ant-tabs-tabpane-active");
+  await expect(reportPane.getByText(/候选 12 个/).first()).toBeVisible();
+  await expect(reportPane.getByText(/低数据候选 12 个/).first()).toBeVisible();
+  await expect(reportPane.getByText(/不自动改价\/上架\/补货\/审批\/执行/).first()).toBeVisible();
+  await expect(reportPane.getByText(/OFR-US-001/).first()).toBeVisible();
+  await expect(reportPane.getByText(/MKT-DEMO-2026-12-28-01/).first()).toBeVisible();
+  await expect(reportPane.getByText(/非真实抓取/).first()).toBeVisible();
+  await expect(reportPane.getByText("引用与来源")).toBeVisible();
+  await expect(page.locator(".ant-alert-error")).toHaveCount(0);
+});
+
+test("执行前预演只读核对与 Agent 补货规划端到端", async ({ page }) => {
+  await loginAs(page, "A-01");
+  await page.getByRole("menuitem", { name: "审批与执行" }).click();
+  await expect(page.getByRole("heading", { name: "审批与执行", level: 1 })).toBeVisible();
+
+  const pendingRow = page
+    .locator("tbody tr.ant-table-row")
+    .filter({ hasText: "补货申请" })
+    .filter({ hasText: "待审批" })
+    .filter({ hasText: "U-2001" })
+    .first();
+  await expect(pendingRow).toBeVisible({ timeout: 15_000 });
+  await pendingRow.getByRole("button", { name: /审\s*批/ }).click();
+  const approvalDrawer = page.locator(".ant-drawer").filter({ hasText: "人工审批 · 补货申请" });
+  await expect(approvalDrawer).toBeVisible();
+  await approvalDrawer.getByRole("button", { name: "执行前预演" }).click();
+
+  const previewDrawer = page.locator(".ant-drawer").filter({ hasText: "执行前预演 · 补货申请" });
+  await expect(previewDrawer).toBeVisible({ timeout: 15_000 });
+  await expect(previewDrawer.getByText("执行前预演：待人工审批")).toBeVisible({ timeout: 15_000 });
+  await expect(previewDrawer.getByText("GATE_NOT_APPROVED").first()).toBeVisible();
+  await expect(previewDrawer.getByText("按申请全部明细（待审批）").first()).toBeVisible();
+  await expect(previewDrawer.getByText(/采购单草稿 \d+ 张/).first()).toBeVisible();
+  await expect(previewDrawer.getByText(/头程运输单草稿 \d+ 张/).first()).toBeVisible();
+  await expect(previewDrawer.getByText(/草稿键 supplier:/).first()).toBeVisible();
+  await expect(previewDrawer.getByText(/writes_performed = 0/).first()).toBeVisible();
+  await expect(previewDrawer.getByText("口径、假设与引用")).toBeVisible();
+  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(pageOverflow).toBeLessThanOrEqual(1);
+  await previewDrawer.locator(".ant-drawer-close").click();
+  await expect(previewDrawer).toHaveCount(0);
+  await approvalDrawer.locator(".ant-drawer-close").click();
+  await expect(page.locator(".ant-drawer-open")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "切换身份" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await loginAs(page, "U-2001");
+  await page.getByRole("menuitem", { name: "补货计划" }).click();
+  await expect(page).toHaveURL(/\/replenishment$/);
+  await page.getByRole("button", { name: /Agent 补货规划/ }).click();
+  await expect(page).toHaveURL(/\/analysis\?scene=REPLENISHMENT_PLAN&warehouse_id=WH-US-01$/);
+  await expect(page.getByRole("heading", { name: "经营问答", level: 1 })).toBeVisible();
+  const sceneSelect = page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select");
+  await expect(sceneSelect.locator(".ant-select-selection-item")).toHaveText("补货规划");
+  const warehouseInput = page.locator(".ant-form-item").filter({ hasText: /^仓库/ }).locator("input");
+  await expect(warehouseInput).toHaveValue("WH-US-01");
+  await expect(page.getByText("补货规划为只读分析")).toBeVisible();
+  await expect(page.locator(".scene-guide")).toContainText("SP-2027-04-v5");
+  await expect(page.locator(".scene-guide")).toContainText("供应商履约风险");
+
+  const questionInput = page.locator("textarea").first();
+  await page.locator(".scene-example-btn").filter({ hasText: "的补货规划是什么" }).click();
+  await expect(questionInput).toHaveValue(/WH-US-01 的补货规划是什么/);
+  await page.getByRole("button", { name: "提交分析" }).click();
+
+  await expect(page).toHaveURL(/\/analysis\/ANL-[A-Za-z0-9]+/, { timeout: 20_000 });
+  await expect(page.locator(".page-header .ant-tag").filter({ hasText: /已完成|已降级/ }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("tab", { name: "报告与引用" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("WH-US-01 补货规划报告（v5 规则基准 + 履约风险）")).toBeVisible({ timeout: 20_000 });
+  const reportPane = page.locator(".ant-tabs-tabpane-active");
+  await expect(reportPane.getByText(/SP-2027-04-v5/).first()).toBeVisible();
+  await expect(reportPane.getByText("引用与来源")).toBeVisible();
+  await expect(reportPane.getByText(/不改写 v5 数量/).first()).toBeVisible();
+  await expect(page.locator(".ant-alert-error")).toHaveCount(0);
+});
+
 test("A-01 部分批准补货 SKU，U-2001 触发执行并生成回执与核对", async ({ page }) => {
   const expectedChangeId = "CHG-";
 
@@ -205,9 +347,11 @@ test("A-01 部分批准补货 SKU，U-2001 触发执行并生成回执与核对"
   await expect(approvedRow.getByText(/部分批准/)).toBeVisible();
 
   await approvedRow.getByRole("button", { name: "触发执行" }).click();
-  const executeModal = page.locator(".ant-modal-confirm").filter({ hasText: "确认执行「补货申请」？" });
+  const executeModal = page.locator(".ant-modal").filter({ hasText: "确认执行「补货申请」？" });
   await expect(executeModal).toBeVisible();
-  await expect(executeModal.getByText(/部分批准/)).toBeVisible();
+  await expect(executeModal.getByText("预演结论：可执行")).toBeVisible({ timeout: 15_000 });
+  await expect(executeModal.getByText(/部分批准/).first()).toBeVisible();
+  await expect(executeModal.getByText(/writes_performed = 0/).first()).toBeVisible();
   await executeModal.getByRole("button", { name: "确认执行" }).click();
 
   const resultBanner = page.locator(".ant-alert").filter({ hasText: "最近一次执行 · 补货申请：执行成功" });
@@ -251,11 +395,17 @@ test("经营问答提交后进入分析详情，通过 SSE 收到完成事件并
   await expect(page.getByRole("tab", { name: "报告与引用" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText(/报告摘要 · RPT-/)).toBeVisible({ timeout: 20_000 });
 
-  const eventsTab = page.getByRole("tab", { name: "实时进度与事件" });
+  const eventsTab = page.getByRole("tab", { name: "处理进度" });
   await eventsTab.click();
-  await expect(page.getByText("运行事件（SSE 实时 + Last-Event-ID 续传）")).toBeVisible();
+  await expect(page.getByText("处理记录", { exact: true })).toBeVisible();
+  await expect(page.locator(".analysis-progress-summary").getByText("分析已完成")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".analysis-progress-summary")).toContainText(/共收到 \d+ 条处理记录/);
+  await expect(page.locator(".analysis-timeline").getByText("分析完成", { exact: true })).toBeVisible();
+  await expect(page.locator(".analysis-progress").getByText("SSE 未连接")).toHaveCount(0);
+
+  await page.locator(".analysis-tech-details > summary").click();
   await expect(page.locator(".event-kind").filter({ hasText: "run.completed" }).first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator(".timeline-event").filter({ hasText: "运行结束：" }).first()).toBeVisible();
+  await expect(page.locator(".raw-event-item").filter({ hasText: "运行结束：" }).first()).toBeVisible();
   await expect(page.getByText(/Last-Event-ID:/)).toBeVisible();
   await expect(page.getByText(/已收 \d+ 条事件/)).toBeVisible();
 

@@ -13,20 +13,59 @@ const queryClient = new QueryClient({
   },
 });
 
+const FONT_SANS = [
+  "-apple-system",
+  "BlinkMacSystemFont",
+  "\"SF Pro Text\"",
+  "\"PingFang SC\"",
+  "\"Segoe UI\"",
+  "\"Microsoft YaHei\"",
+  "Roboto",
+  "\"Helvetica Neue\"",
+  "Arial",
+  "sans-serif",
+].join(", ");
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ConfigProvider
       locale={zhCN}
       theme={{
         token: {
-          colorPrimary: "#1f5fbf",
-          colorLink: "#0958d9",
-          colorTextSecondary: "#595959",
-          colorTextDescription: "#595959",
-          colorTextTertiary: "#595959",
-          borderRadius: 6,
-          colorBgLayout: "#f3f5f8",
-          fontFamily: "'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif",
+          colorPrimary: "#0071ec",
+          colorInfo: "#0071ec",
+          colorLink: "#0062ce",
+          colorError: "#de332a",
+          colorText: "#1d1d1f",
+          colorTextSecondary: "rgba(60, 60, 67, 0.73)",
+          colorTextDescription: "rgba(60, 60, 67, 0.73)",
+          colorTextTertiary: "rgba(60, 60, 67, 0.73)",
+          colorTextPlaceholder: "rgba(60, 60, 67, 0.76)",
+          colorBgLayout: "#f2f2f7",
+          colorBgContainer: "#ffffff",
+          colorBgElevated: "#ffffff",
+          colorBorder: "rgba(60, 60, 67, 0.22)",
+          colorBorderSecondary: "rgba(60, 60, 67, 0.12)",
+          colorSplit: "rgba(60, 60, 67, 0.12)",
+          borderRadius: 10,
+          borderRadiusLG: 14,
+          borderRadiusSM: 8,
+          fontFamily: FONT_SANS,
+          fontSize: 14,
+          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.08)",
+          boxShadowSecondary: "0 8px 24px rgba(0, 0, 0, 0.08)",
+        },
+        components: {
+          Table: {
+            headerBg: "rgba(118, 118, 128, 0.08)",
+            headerColor: "rgba(60, 60, 67, 0.73)",
+            headerSplitColor: "transparent",
+            headerSortActiveBg: "rgba(118, 118, 128, 0.12)",
+            headerSortHoverBg: "rgba(118, 118, 128, 0.10)",
+            rowHoverBg: "rgba(118, 118, 128, 0.06)",
+            borderColor: "rgba(60, 60, 67, 0.12)",
+            cellFontSize: 13,
+          },
         },
       }}
     >

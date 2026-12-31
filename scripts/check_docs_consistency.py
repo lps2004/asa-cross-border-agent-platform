@@ -74,7 +74,15 @@ def check_docs_exist_and_key_facts() -> None:
         "v0.3", "400 条", "95 表 / 1 视图 / 29 触发器", "SP-2027-03-v4", "TNT-000001", "TNT-000002",
         "M0–M9", f"{passed_count}/36", "Neo4j", "NL2Cypher", "v0.3-m9-uat",
         "full_400_v1", "uat_29_live", "verify_all", "备份恢复", "UAT-26", "UAT-28", "UAT-29",
-        "409 passed", "523 passed", "539 passed", "M0–M19", "SP-2027-04-v5",
+        "409 passed", "523 passed", "539 passed", "554 passed", "573 passed",
+        "M0–M19", "M0–M20", "M0–M21", "SP-2027-04-v5",
+        "M20 采购履约", "采购履约", "GET /api/v1/procurement/overview", "seed_demo_procurement.py",
+        "Vitest 14", "Playwright 8", "Vitest 16", "Playwright 9",
+        "M21 执行前预演", "执行前预演", "Agent 补货规划", "REPLENISHMENT_PLAN",
+        "M22 主流经营视图", "M0–M22", "选品评估", "GET /api/v1/operations/overview",
+        "GET /api/v1/operations/selection", "SELECTION-2027-01-v1", "MKT-DEMO-2026-12-28-01",
+        "工具总数 28", "READ 18", "Vitest 18", "Vitest 19", "Playwright 10", "616 passed",
+        "GET /api/v1/changes/{change_id}/preview", "writes_performed",
         "M17 工程收口", "M18 认证/可靠性/评测补强", "compose.yaml",
         "check_invariants.py", "GET /metrics", "Idempotency-Key", "outbox_events", "redteam_16",
     ):
@@ -131,10 +139,25 @@ def check_docs_exist_and_key_facts() -> None:
     for token in ("已实现对照", "M0–M18", "523 passed", "95 表 / 1 视图 / 29 触发器"):
         assert token in docs10, f"docs/10 missing {token!r}"
     docs11 = _read("docs/11_工作台手工验收清单.md")
-    for token in ("Playwright", "SP-2027-03-v4", "RCV-1001", "RCV-1005", "A-01", "U-1005"):
+    for token in (
+        "Playwright", "Playwright 8", "Playwright 9", "554 passed", "573 passed", "SP-2027-03-v4", "RCV-1001", "RCV-1005",
+        "A-01", "U-1005", "M20", "M21", "采购履约", "供应商交期风险提示", "样本不足",
+        "执行前预演", "Agent 补货规划", "REPLENISHMENT_PLAN",
+        "GET /api/v1/changes/{change_id}/preview", "writes_performed", "POLICY_VERSION_MISMATCH",
+        "Playwright 10", "Vitest 18", "Vitest 19", "M22", "经营视图", "选品评估", "演示市场快照",
+        "用 Agent 解读", "PRODUCT_SELECTION", "SELECTION-2027-01-v1", "MKT-DEMO-2026-12-28-01",
+        "operations/overview", "operations/selection", "616 passed",
+    ):
         assert token in docs11, f"docs/11 missing {token!r}"
     docs12 = _read("docs/12_演示脚本.md")
-    for token in ("D-12", "check_invariants.py", "523 passed", "compose build", "redteam_16", "outbox_dispatch"):
+    for token in (
+        "D-12", "D-5A", "D-5B", "D-5C", "M0–M20", "M21", "554 passed", "573 passed", "check_invariants.py", "523 passed",
+        "compose build", "redteam_16", "outbox_dispatch", "seed_demo_procurement.py", "采购履约",
+        "执行前预演", "Agent 补货规划", "REPLENISHMENT_PLAN", "Playwright 9",
+        "D-5D", "D-5E", "M0–M22", "M22", "经营视图", "选品评估", "演示市场快照",
+        "PRODUCT_SELECTION", "用 Agent 解读", "SELECTION-2027-01-v1", "MKT-DEMO-2026-12-28-01",
+        "Playwright 10", "616 passed",
+    ):
         assert token in docs12, f"docs/12 missing {token!r}"
     docs13 = _read("docs/13_面试材料.md")
     for token in ("M17 工程收口", "M18 认证 / 可靠性 / 红队", "523 passed", "8 类", "GET /metrics", "Outbox", "redteam_16"):
@@ -145,7 +168,11 @@ def check_docs_exist_and_key_facts() -> None:
     docs15 = _read("docs/15_版本演进与冻结基线.md")
     for token in (
         "SP-2026-12-v1", "SP-2027-01-v2", "SP-2027-02-v3", "SP-2027-03-v4", "SP-2027-04-v5",
-        "409 passed", "523 passed", "539 passed", "88 表", "95 表", "M9", "M19",
+        "409 passed", "523 passed", "539 passed", "554 passed", "573 passed", "88 表", "95 表",
+        "M9", "M19", "M20", "M21", "M0–M20", "M0–M21", "采购履约闭环", "Vitest 14", "Playwright 8",
+        "Vitest 16", "Playwright 9", "执行前预演", "Agent 补货规划", "REPLENISHMENT_PLAN",
+        "M22", "M0–M22", "28 工具", "Vitest 18", "Vitest 19", "Playwright 10", "选品评估",
+        "SELECTION-2027-01-v1", "MKT-DEMO-2026-12-28-01", "616 passed",
     ):
         assert token in docs15, f"docs/15 missing {token!r}"
     m9 = _read("acceptance/m9_acceptance.md")

@@ -28,11 +28,11 @@ for db in (None, "asa_intel_test"):
             metrics = cur.fetchone()["c"]
     finally:
         conn.close()
-    assert tools == 24, (db, tools)
+    assert tools == 28, (db, tools)
     assert docs == 6, (db, docs)
     assert snaps == 2, (db, snaps)
     assert metrics == 66, (db, metrics)
-print("seed counts OK: tools=24 docs=6 READY snapshots=2 metric_values=66 (dev+test)")
+print("seed counts OK: tools=28 docs=6 READY snapshots=2 metric_values=66 (dev+test)")
 '@
 
 $graphCheck = @'
@@ -203,8 +203,8 @@ if ($pytestText -match "\b\d+ skipped\b") {
     Write-Host "tests must not be silently skipped"
     exit 1
 }
-if ($pytestText -notmatch "\b539 passed\b") {
-    Write-Host "unexpected pytest pass count (expected 539 passed)"
+if ($pytestText -notmatch "\b616 passed\b") {
+    Write-Host "unexpected pytest pass count (expected 616 passed)"
     exit 1
 }
 
@@ -337,5 +337,5 @@ else:
 & $py -c $uatCheck
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 95/1/29 + 523 passed (M10–M18 + E2E/vendor adapter/warehouse facts/compose+invariants+concurrency+metrics+auth/idempotency/outbox/redteam) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
+Write-Host "M9 GATE OK: docs/full-400/UAT/HUB consistent + MySQL/Neo4j healthy + 95/1/29 + 616 passed (M10–M22 + E2E/vendor adapter/warehouse facts/procurement fulfillment/execution preview+replenishment planning/operations overview+product selection read-only/compose+invariants+concurrency+metrics+auth/idempotency/outbox/redteam) + web verify_web + graph projections 144/393 PO=0 + UAT 36/36 PASSED (v0.3-m9-uat) or 35/36 BLOCKED + backups cleaned."
 exit 0

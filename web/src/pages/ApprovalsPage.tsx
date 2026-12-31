@@ -1,18 +1,19 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Descriptions, Input, Segmented, Select, Space, Table, Tabs, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Descriptions, Input, Modal, Segmented, Select, Space, Table, Tabs, Tag, Typography } from "antd";
 import { PlayCircleOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, fmtMoney, fmtTime, formatError, friendlyErrorCode, loadIdentity, parseBackendTime } from "../api/client";
 import type { StagedItem, WorkbenchApproval, WorkbenchReceipt } from "../api/types";
 import ApprovalDrawer from "../components/ApprovalDrawer";
+import ExecutionPreviewDrawer from "../components/ExecutionPreviewDrawer";
 import ReconcileSummary from "../components/ReconcileSummary";
 import StatusStrip from "../components/StatusStrip";
 import {
   actionLabel, approvalBucket, approvalExpired, approvalStatusDisplay, approvalWriteLabels, approvedAmountCents,
-  approvedScopeText, changeStatusDisplay, executionStateDisplay, gateStatusDisplay, identifierEntries,
-  isPartialApproval, receiptRawIdentifiers, receiptStateDisplay, riskDisplay, summarizeVerify, transportLabel,
-  verifyStateDisplay, writeActionLabel,
+  approvedScopeText, changeStatusDisplay, executionPreviewStatusDisplay, executionStateDisplay, gateStatusDisplay,
+  identifierEntries, isPartialApproval, previewRemainingText, previewScopeBasisLabel, receiptRawIdentifiers,
+  receiptStateDisplay, riskDisplay, summarizeVerify, transportLabel, verifyStateDisplay, writeActionLabel,
 } from "../presentation";
 
 type Scope = "mine" | "managed" | "executable";
@@ -59,6 +60,8 @@ export default function ApprovalsPage() {
   const [changeInput, setChangeInput] = useState("");
   const [lookupId, setLookupId] = useState("");
   const [lastApplyResult, setLastApplyResult] = useState<ApplyFeedback | null>(null);
+  const [applyConfirm, setApplyConfirm] = useState<ApplyTarget | null>(null);
+  const [applyPreviewOpen, setApplyPreviewOpen] = useState(false);
   const activeTab = searchParams.get("tab") ?? "queue";
   const readScope: "mine" | "tenant" = canReadTenantExec ? "tenant" : "mine";
 
@@ -82,6 +85,12 @@ export default function ApprovalsPage() {
     queryKey: ["change", lookupId],
     queryFn: () => api.change(lookupId),
     enabled: Boolean(lookupId),
+    retry: false,
+  });
+  const applyPreview = useQuery({
+    queryKey: ["changePreview", applyConfirm?.changeId],
+    queryFn: () => api.changePreview(applyConfirm!.changeId),
+    enabled: Boolean(applyConfirm?.changeId),
     retry: false,
   });
 
@@ -137,33 +146,14 @@ export default function ApprovalsPage() {
   });
 
   const confirmApply = (target: ApplyTarget) => {
-    modal.confirm({
-      title: `确认执行「${target.actionLabel}」？`,
-      width: 520,
-      content: (
-        <div>
-          <p><strong>{target.actionLabel}</strong>{target.summary ? `：${target.summary}` : ""}</p>
-          {target.scopeText && <p>批准范围：<strong>{target.scopeText}</strong></p>}
-          {target.amountCents !== null && target.amountCents !== undefined && (
-            <p>本次执行金额：<strong>{fmtMoney(target.amountCents)}</strong></p>
-          )}
-          {target.writeLabels && target.writeLabels.length > 0 && (
-            <p>将生成：{target.writeLabels.join("、")}</p>
-          )}
-          <p>确认后服务端以受控执行身份写入业务沙箱，幂等键 = 变更编号，最多写入 1 次；仅已批准且未过期的申请可执行。</p>
-          <p>若返回 UNKNOWN（待确认），页面会提示轮询回执，不会自动重发。</p>
-          <details className="tech-details">
-            <summary>技术详情</summary>
-            <div className="mono break" style={{ marginTop: 6 }}>change_id {target.changeId}{target.target ? ` · target ${target.target}` : ""}</div>
-          </details>
-        </div>
-      ),
-      okText: "确认执行",
-      cancelText: "取消",
-      onOk: async () => {
-        try { await apply.mutateAsync(target); } catch { /* handled in onError */ }
-      },
-    });
+    setApplyPreviewOpen(false);
+    setApplyConfirm(target);
+  };
+
+  const closeApplyConfirm = () => {
+    if (apply.isPending) return;
+    setApplyPreviewOpen(false);
+    setApplyConfirm(null);
   };
 
   const confirmResend = (receipt: WorkbenchReceipt) => {
@@ -825,6 +815,118 @@ export default function ApprovalsPage() {
             ),
           },
         ]}
+      />
+
+      <Modal
+        open={Boolean(applyConfirm)}
+        title={`确认执行「${applyConfirm?.actionLabel ?? ""}」？`}
+        width={560}
+        onCancel={closeApplyConfirm}
+        okText="确认执行"
+        cancelText="取消"
+        okButtonProps={{ disabled: !applyPreview.data?.execution_ready || apply.isPending, loading: apply.isPending }}
+        onOk={async () => {
+          if (!applyConfirm || !applyPreview.data?.execution_ready) return;
+          try {
+            await apply.mutateAsync(applyConfirm);
+            setApplyConfirm(null);
+            setApplyPreviewOpen(false);
+          } catch { /* handled in onError */ }
+        }}
+      >
+        {applyConfirm && (
+          <div>
+            <p><strong>{applyConfirm.actionLabel}</strong>{applyConfirm.summary ? `：${applyConfirm.summary}` : ""}</p>
+            {applyConfirm.scopeText && <p>批准范围：<strong>{applyConfirm.scopeText}</strong></p>}
+            {applyConfirm.amountCents !== null && applyConfirm.amountCents !== undefined && (
+              <p>本次执行金额：<strong>{fmtMoney(applyConfirm.amountCents)}</strong></p>
+            )}
+            {applyConfirm.writeLabels && applyConfirm.writeLabels.length > 0 && (
+              <p>将生成：{applyConfirm.writeLabels.join("、")}</p>
+            )}
+            <div className="apply-preview-block">
+              <div className="section-label">执行前预演（只读）</div>
+              {applyPreview.isLoading && (
+                <Typography.Paragraph type="secondary">正在加载执行前预演（只读查询，不会触发执行）…</Typography.Paragraph>
+              )}
+              {applyPreview.isError && (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="执行前预演加载失败，暂不可确认执行"
+                  description={formatError(applyPreview.error)}
+                  action={<Button size="small" onClick={() => applyPreview.refetch()}>重试预演</Button>}
+                />
+              )}
+              {applyPreview.data && (() => {
+                const preview = applyPreview.data;
+                const meta = executionPreviewStatusDisplay(preview);
+                return (
+                  <div>
+                    <Alert
+                      type={preview.execution_ready ? "success" : "error"}
+                      showIcon
+                      message={`预演结论：${meta.label}`}
+                      description={(
+                        <div>
+                          <p>
+                            批准范围：{previewScopeBasisLabel(preview.scope_basis)}；预计金额 {fmtMoney(preview.approved_amount_cents)}；
+                            预计 {preview.expected_writes.purchase_order_count} 张采购单草稿、{preview.expected_writes.shipping_order_count} 张头程运输单草稿。
+                          </p>
+                          <p>
+                            剩余时效：{previewRemainingText(preview.validity.remaining_seconds)}；只读预演，writes_performed = {preview.writes_performed}。
+                          </p>
+                        </div>
+                      )}
+                    />
+                    {preview.blocking_reasons.length > 0 && (
+                      <ul className="preview-blockers">
+                        {preview.blocking_reasons.map((item) => (
+                          <li key={`${item.code}-${item.message}`}>
+                            <Tag color="red">{item.code}</Tag> {item.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <Space wrap style={{ marginTop: 8 }}>
+                      <Button size="small" onClick={() => setApplyPreviewOpen(true)}>查看预演明细</Button>
+                      {!preview.execution_ready && preview.validity.replan_available && (
+                        <Button
+                          size="small"
+                          type="primary"
+                          onClick={() => {
+                            setApplyConfirm(null);
+                            setApplyPreviewOpen(false);
+                            navigate(`/replenishment?replan_from=${encodeURIComponent(applyConfirm.changeId)}`);
+                          }}
+                        >
+                          重新计算补货需求
+                        </Button>
+                      )}
+                    </Space>
+                    {!preview.execution_ready && !preview.validity.replan_available && (
+                      <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
+                        预演判定当前不可执行，请先处理上述阻断原因；服务端仍会重新校验。
+                      </Typography.Paragraph>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+            <p>确认后服务端以受控执行身份写入业务沙箱，幂等键 = 变更编号，最多写入 1 次；仅已批准且未过期的申请可执行。</p>
+            <p>若返回 UNKNOWN（待确认），页面会提示轮询回执，不会自动重发。</p>
+            <details className="tech-details">
+              <summary>技术详情</summary>
+              <div className="mono break" style={{ marginTop: 6 }}>change_id {applyConfirm.changeId}{applyConfirm.target ? ` · target ${applyConfirm.target}` : ""}</div>
+            </details>
+          </div>
+        )}
+      </Modal>
+
+      <ExecutionPreviewDrawer
+        changeId={applyConfirm?.changeId ?? null}
+        open={applyPreviewOpen}
+        onClose={() => setApplyPreviewOpen(false)}
       />
 
       <ApprovalDrawer

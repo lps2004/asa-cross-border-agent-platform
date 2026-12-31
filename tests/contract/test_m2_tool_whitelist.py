@@ -11,11 +11,14 @@ BY_NAME = {s.tool_name: s for s in CORE_TOOL_SPECS}
 
 
 def test_whitelist_tool_counts_and_role_matrix():
-    assert len(CORE_TOOL_SPECS) == 24
-    assert len(BY_NAME) == 24
-    assert Counter(s.kind for s in CORE_TOOL_SPECS) == {"READ": 14, "ORCHESTRATION": 4, "WRITE": 6}
+    assert len(CORE_TOOL_SPECS) == 28
+    assert len(BY_NAME) == 28
+    assert Counter(s.kind for s in CORE_TOOL_SPECS) == {"READ": 18, "ORCHESTRATION": 4, "WRITE": 6}
     supply_roles = ("A01", "A02", "A03", "A07", "A08")
-    for name in ("get_supply_snapshot", "forecast_demand", "plan_replenishment"):
+    for name in (
+        "get_supply_snapshot", "forecast_demand", "plan_replenishment",
+        "replenishment_workbench", "procurement_overview",
+    ):
         assert BY_NAME[name].allowed_roles == supply_roles
     for name in ("get_order", "evaluate_refund_policy", "calculate_refund"):
         assert BY_NAME[name].allowed_roles == ("A01", "A02", "E01", "A07", "A08")

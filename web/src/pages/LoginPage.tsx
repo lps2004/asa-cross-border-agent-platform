@@ -59,7 +59,7 @@ export default function LoginPage() {
           <Space direction="vertical" size={16} className="full-width">
             <div>
               <Typography.Title level={3} style={{ marginBottom: 4 }}>
-                <LockOutlined style={{ color: "#1f5fbf", marginRight: 8 }} />
+                <LockOutlined style={{ color: "var(--accent-text)", marginRight: 8 }} />
                 ASA 多 Agent 工作台 · 账号登录
               </Typography.Title>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
@@ -119,7 +119,7 @@ export default function LoginPage() {
         <Space direction="vertical" size={16} className="full-width">
           <div>
             <Typography.Title level={3} style={{ marginBottom: 4 }}>
-              <ExperimentOutlined style={{ color: "#1f5fbf", marginRight: 8 }} />
+              <ExperimentOutlined style={{ color: "var(--accent-text)", marginRight: 8 }} />
               ASA 多 Agent 工作台 · 开发登录
             </Typography.Title>
             <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>

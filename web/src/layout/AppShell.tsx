@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Avatar, Badge, Button, Layout, Menu, Space, Tag, Tooltip, Typography } from "antd";
+import { Avatar, Badge, Button, Drawer, Layout, Menu, Space, Tag, Tooltip, Typography } from "antd";
 import {
-  AlertOutlined, AuditOutlined, BarChartOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
-  MessageOutlined, SafetyCertificateOutlined,
+  AlertOutlined, AppstoreOutlined, AuditOutlined, BarChartOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
+  MenuOutlined, MessageOutlined, SafetyCertificateOutlined, TruckOutlined,
 } from "@ant-design/icons";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { checkReady, fmtTime, identityScope, loadIdentity, logoutSession } from "../api/client";
@@ -24,7 +24,9 @@ function ReplenishmentIcon() {
 
 const NAV = [
   { key: "/", icon: <DashboardOutlined />, label: "驾驶舱" },
+  { key: "/operations", icon: <AppstoreOutlined />, label: "经营视图" },
   { key: "/replenishment", icon: <ReplenishmentIcon />, label: "补货计划" },
+  { key: "/procurement", icon: <TruckOutlined />, label: "采购履约" },
   { key: "/analysis", icon: <MessageOutlined />, label: "经营问答" },
   { key: "/alerts", icon: <AlertOutlined />, label: "预警与方案" },
   { key: "/approvals", icon: <AuditOutlined />, label: "审批与执行" },
@@ -38,6 +40,7 @@ export default function AppShell() {
   const queryClient = useQueryClient();
   const identity = loadIdentity()!;
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const ready = useQuery({
     queryKey: ["ready", ...identityScope(identity)],
     queryFn: () => checkReady(identity),
@@ -51,19 +54,21 @@ export default function AppShell() {
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <Sider
-        width={216}
-        theme="dark"
+        className="app-shell-sider"
+        width={232}
+        theme="light"
         breakpoint="lg"
         collapsedWidth={64}
         collapsed={collapsed}
         onCollapse={(value) => setCollapsed(value)}
       >
         <div className={`sider-brand${collapsed ? " collapsed" : ""}`} title="ASA 工作台">
-          <span className="brand-dot" />
-          {!collapsed && <span>ASA 工作台</span>}
+          <span className="brand-mark" aria-hidden="true">A</span>
+          {!collapsed && <span className="brand-name">ASA 工作台</span>}
         </div>
         <Menu
-          theme="dark"
+          className="app-nav-menu"
+          theme="light"
           mode="inline"
           selectedKeys={[selectedKey]}
           items={NAV}
@@ -72,10 +77,18 @@ export default function AppShell() {
       </Sider>
       <Layout>
         <Header className="app-header">
-          <Space size={8} className="app-header-left">
-            <SafetyCertificateOutlined style={{ color: "#1f5fbf", flexShrink: 0 }} />
+          <div className="app-header-left">
+            <Button
+              className="mobile-nav-trigger"
+              type="text"
+              icon={<MenuOutlined />}
+              aria-label="打开导航"
+              onClick={() => setMobileNavOpen(true)}
+            />
+            <span className="mobile-brand">ASA 工作台</span>
+            <SafetyCertificateOutlined className="header-tagline-icon" />
             <Typography.Text strong className="app-header-title">多 Agent 经营分析 · 人工审批 · 受控执行</Typography.Text>
-          </Space>
+          </div>
           <div className="app-header-right">
             <Tooltip title={ready.isError ? String((ready.error as Error)?.message ?? "后端不可达") : "Runtime API 依赖探测结果"}>
               <Badge status={readyOk ? "success" : ready.isLoading ? "processing" : "error"} text={readyText} />
@@ -83,12 +96,12 @@ export default function AppShell() {
             {ready.dataUpdatedAt > 0 && (
               <Typography.Text type="secondary" className="mono hide-xl">探测 {fmtTime(new Date(ready.dataUpdatedAt).toISOString())}</Typography.Text>
             )}
-            <Avatar size={30} style={{ background: "#1f5fbf", flexShrink: 0 }}>{identity.user_id.replace(/^U-/, "").slice(0, 2)}</Avatar>
-            <div style={{ lineHeight: 1.25, minWidth: 0 }}>
+            <Avatar size={30} style={{ background: "var(--accent-fill)", flexShrink: 0 }}>{identity.user_id.replace(/^U-/, "").slice(0, 2)}</Avatar>
+            <div className="header-user-block">
               <div className="header-user-name">{identity.user_id} · {identity.label.replace(/（.*）/, "")}</div>
               <div className="identity-meta mono hide-lg">{identity.tenant_id} / {identity.env_id}</div>
             </div>
-            <Space size={4} className="hide-lg">
+            <Space size={4} className="hide-lg header-role-tags">
               {identity.roles.map((role) => <Tag key={role} color="blue">{role}</Tag>)}
               {identity.warehouse_id && <Tag color="cyan">{identity.warehouse_id}</Tag>}
             </Space>
@@ -110,6 +123,31 @@ export default function AppShell() {
           <Outlet />
         </Content>
       </Layout>
+      <Drawer
+        open={mobileNavOpen}
+        onClose={() => setMobileNavOpen(false)}
+        placement="left"
+        width={280}
+        rootClassName="mobile-nav-drawer"
+        title={(
+          <span className="mobile-nav-brand">
+            <span className="brand-mark" aria-hidden="true">A</span>
+            ASA 工作台
+          </span>
+        )}
+      >
+        <Menu
+          className="mobile-nav-menu"
+          theme="light"
+          mode="inline"
+          selectedKeys={[selectedKey]}
+          items={NAV}
+          onClick={({ key }) => {
+            setMobileNavOpen(false);
+            navigate(key);
+          }}
+        />
+      </Drawer>
     </Layout>
   );
 }

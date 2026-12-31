@@ -67,7 +67,7 @@ def _audit_row(db: str, audit_id: int) -> dict:
 @pytest.fixture()
 def locked_env(m3_db, m4_env):
     registry = ToolRegistry(database=m3_db)
-    assert registry.sync_defaults() == 24
+    assert registry.sync_defaults() == 28
     supply = SupplyService(database=m4_env["supply_db"])
     trade = TradeService(database=m4_env["trade_db"])
     knowledge = KnowledgeService(database=m3_db)
@@ -89,7 +89,7 @@ def test_eight_locked_core_tools_run_with_versioned_results_and_matching_audit(l
 
     locked = registry.assert_locked(CORE8)
     assert locked == {name: "1.0.0" for name in CORE8}
-    assert len(registry.assert_locked()) == 24
+    assert len(registry.assert_locked()) == 28
     for name in CORE8:
         spec = registry.resolve(name, "1.0.0")
         assert spec is not None and spec.status == "ACTIVE"
@@ -193,7 +193,7 @@ def test_unknown_tool_and_schema_drift_are_rejected_and_audited(locked_env):
         assert row["action"] == "tool_invalid_args"
         assert row["target"] == "get_supply_snapshot"
     finally:
-        assert registry.sync_defaults() == 24
+        assert registry.sync_defaults() == 28
     assert registry.assert_locked(CORE8)["get_supply_snapshot"] == "1.0.0"
 
 

@@ -66,7 +66,7 @@ DEMO_BATCHES = [
 DEMO_RECEIPTS = [
     {
         "receipt_id": "RCV-1001", "sku_id": "SKU-1001", "warehouse_id": "WH-US-01",
-        "purchase_order_ref": "PO-2026-1201", "expected_qty": 10, "received_qty": 8,
+        "purchase_order_ref": "PO-2026-1001", "expected_qty": 10, "received_qty": 8,
         "qualified_qty": 7, "inspection_status": "PARTIAL", "source_ref": "WMS-RCV-1001",
         "source_updated_at": datetime(2026, 12, 28, 9, 30, 0),
     },

@@ -76,7 +76,7 @@ def test_registry_sync_is_idempotent_and_resolves_specs(gateway_env):
     _gateway, registry, _db, _knowledge = gateway_env
     assert registry.sync_defaults() == len(CORE_TOOL_SPECS)
     assert registry.sync_defaults() == len(CORE_TOOL_SPECS)
-    assert len(registry.list_all()) == 24
+    assert len(registry.list_all()) == 28
     spec = registry.resolve("get_supply_snapshot")
     assert spec is not None and spec.kind == "READ" and spec.allowed_roles[0] == "A01"
     assert registry.resolve("does_not_exist") is None

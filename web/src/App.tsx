@@ -6,6 +6,7 @@ import AppShell from "./layout/AppShell";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const OperationsPage = lazy(() => import("./pages/OperationsPage"));
 const AnalysisPage = lazy(() => import("./pages/AnalysisPage"));
 const AnalysisDetailPage = lazy(() => import("./pages/AnalysisDetailPage"));
 const AlertsPage = lazy(() => import("./pages/AlertsPage"));
@@ -13,6 +14,7 @@ const ApprovalsPage = lazy(() => import("./pages/ApprovalsPage"));
 const QualityPage = lazy(() => import("./pages/QualityPage"));
 const EvaluationsPage = lazy(() => import("./pages/EvaluationsPage"));
 const ReplenishmentPage = lazy(() => import("./pages/ReplenishmentPage"));
+const ProcurementPage = lazy(() => import("./pages/ProcurementPage"));
 
 function RequireAuth({ children }: { children: JSX.Element }) {
   const location = useLocation();
@@ -44,8 +46,10 @@ export default function App() {
           }
         >
           <Route index element={<DashboardPage />} />
+          <Route path="operations" element={<OperationsPage />} />
           <Route path="analysis" element={<AnalysisPage />} />
           <Route path="replenishment" element={<ReplenishmentPage />} />
+          <Route path="procurement" element={<ProcurementPage />} />
           <Route path="analysis/:analysisId" element={<AnalysisDetailPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="approvals" element={<ApprovalsPage />} />

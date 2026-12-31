@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Radio, Row, Select, Table, Tag, Typography } from "antd";
 import { ExclamationCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SwapOutlined } from "@ant-design/icons";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, checkReady, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
 import {
   analysisQuestionFeedback,
@@ -16,9 +16,11 @@ import type { SceneExample } from "../presentation";
 
 const SCENES = [
   { value: "REPLENISHMENT", label: "补货建议" },
+  { value: "REPLENISHMENT_PLAN", label: "补货规划" },
   { value: "FULFILLMENT", label: "履约风险" },
   { value: "VOC", label: "客户之声" },
   { value: "CONTRIBUTION", label: "经营贡献" },
+  { value: "PRODUCT_SELECTION", label: "选品评估" },
   { value: "JOINT", label: "联合分析" },
   { value: "KNOWLEDGE", label: "知识问答" },
   { value: "GRAPH", label: "图关系查询" },
@@ -31,6 +33,11 @@ export default function AnalysisPage() {
   const queryClient = useQueryClient();
   const identity = loadIdentity()!;
   const [form] = Form.useForm();
+  const [searchParams] = useSearchParams();
+  const queryScene = searchParams.get("scene");
+  const queryWarehouse = searchParams.get("warehouse_id")?.trim() ?? "";
+  const initialScene = SCENES.some((item) => item.value === queryScene) ? (queryScene as string) : "REPLENISHMENT";
+  const initialWarehouse = queryWarehouse || identity.warehouse_id || "WH-US-01";
   const scene = Form.useWatch("scene", form);
   const watchedWarehouse = Form.useWatch("warehouse_id", form);
   const watchedQuestion = Form.useWatch("question", form);
@@ -41,10 +48,19 @@ export default function AnalysisPage() {
   const [keyword, setKeyword] = useState("");
   const [taskPage, setTaskPage] = useState(1);
 
-  const activeScene = scene ?? "REPLENISHMENT";
+  const activeScene = scene ?? initialScene;
   const activeGuide = analysisSceneGuide(activeScene);
-  const exampleWarehouse = watchedWarehouse || identity.warehouse_id || "WH-US-01";
+  const exampleWarehouse = watchedWarehouse || initialWarehouse;
   const questionFeedback = analysisQuestionFeedback(activeScene, watchedQuestion);
+
+  useEffect(() => {
+    if (queryScene && SCENES.some((item) => item.value === queryScene)) {
+      form.setFieldsValue({
+        scene: queryScene,
+        ...(queryWarehouse ? { warehouse_id: queryWarehouse } : {}),
+      });
+    }
+  }, [queryScene, queryWarehouse, form]);
 
   const applyExample = (example: SceneExample) => {
     const rendered = renderSceneExample(example, exampleWarehouse);
@@ -192,8 +208,8 @@ export default function AnalysisPage() {
               form={form}
               layout="vertical"
               initialValues={{
-                scene: "REPLENISHMENT",
-                warehouse_id: identity.warehouse_id ?? "WH-US-01",
+                scene: initialScene,
+                warehouse_id: initialWarehouse,
                 sku_ids: [],
                 mode: "rule",
               }}
@@ -249,6 +265,26 @@ export default function AnalysisPage() {
                 </ul>
                 <p className="scene-guide-tip">{activeGuide.tip}</p>
               </section>
+
+              {activeScene === "REPLENISHMENT_PLAN" && (
+                <Alert
+                  type="info"
+                  showIcon
+                  className="mb-12"
+                  message="补货规划为只读分析"
+                  description="严格采用 SP-2027-04-v5 工作台正建议并叠加供应商履约风险；不改写补货数量，不冻结变更，不审批、不执行。"
+                />
+              )}
+
+              {activeScene === "PRODUCT_SELECTION" && (
+                <Alert
+                  type="info"
+                  showIcon
+                  className="mb-12"
+                  message="选品评估为只读分析"
+                  description="基于仓库内合成演示市场快照（非真实抓取），只按固定权重给出候选档位与数据缺口；只给建议，不改价、不上架、不下架、不补货、不审批、不执行。"
+                />
+              )}
 
               <Form.Item
                 name="question"

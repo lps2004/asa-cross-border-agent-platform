@@ -134,7 +134,7 @@ export default function ReportView({ report, selectedClaimId, onSelectClaim }: P
                     <div
                       key={claim.claim_id}
                       className={`claim-card ${meta.cls} ${selectedClaimId === claim.claim_id ? "selected" : ""}`}
-                      style={{ padding: "10px 12px", background: "#fff", cursor: "pointer", borderRadius: 4 }}
+                      style={{ padding: "10px 12px", background: "var(--bg)", cursor: "pointer", borderRadius: "var(--radius-sm)" }}
                       onClick={() => onSelectClaim(claim)}
                     >
                       <Space size={6} wrap style={{ marginBottom: 4 }}>

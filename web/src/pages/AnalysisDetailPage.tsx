@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Row, Space, Spin, Table, Tabs, Tag, Timeline, Typography } from "antd";
+import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Row, Space, Spin, Table, Tabs, Tag, Timeline, Tooltip, Typography } from "antd";
 import { ArrowLeftOutlined, DatabaseOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, emptyDash, fmtTime, formatError } from "../api/client";
@@ -9,7 +9,7 @@ import ReportView from "../components/ReportView";
 import EvidenceDrawer from "../components/EvidenceDrawer";
 import TraceTimeline from "../components/TraceTimeline";
 import BudgetCard from "../components/BudgetCard";
-import { analysisStatusDisplay, modeLabel, nodeStatusDisplay, roleLabel, skipReasonLabel } from "../presentation";
+import { analysisStatusDisplay, modeDescription, modeLabel, nodeStatusDisplay, roleLabel, skipReasonLabel } from "../presentation";
 
 const TERMINAL = new Set(["COMPLETED", "DEGRADED", "BLOCKED", "FAILED"]);
 
@@ -195,8 +195,8 @@ export default function AnalysisDetailPage() {
 
   const traceTab = (
     <div className="stack">
-      <Card size="small" title="运行事件（SSE 实时 + Last-Event-ID 续传）">
-        <TraceTimeline runId={data.run_id} live />
+      <Card size="small" title="处理记录">
+        <TraceTimeline runId={data.run_id} taskStatus={data.status} live />
       </Card>
       <Row gutter={16}>
         <Col xs={24} lg={10}><BudgetCard budget={data.budget} /></Col>
@@ -229,9 +229,12 @@ export default function AnalysisDetailPage() {
             <h1 className="page-title" style={{ marginBottom: 0 }}>分析详情</h1>
             {(() => { const meta = analysisStatusDisplay(data.status); return <Tag color={meta.color}>{meta.label}</Tag>; })()}
             <Tag>v{data.plan_version}</Tag>
-            <Tag>{modeLabel(data.mode)}</Tag>
+            <Tooltip title={modeDescription(data.mode) || undefined}>
+              <Tag>{modeLabel(data.mode)}</Tag>
+            </Tooltip>
           </Space>
           <div className="page-subtitle mt-8">{data.question}</div>
+          {modeDescription(data.mode) && <div className="identity-meta mt-8">{modeDescription(data.mode)}</div>}
         </div>
         <Button icon={<ReloadOutlined />} onClick={() => { detail.refetch(); report.refetch(); evidence.refetch(); collab.refetch(); }} loading={detail.isFetching}>
           刷新
@@ -249,7 +252,7 @@ export default function AnalysisDetailPage() {
         <Alert
           type="error" showIcon className="alert-banner"
           message={`分析未成功（${data.status}）`}
-          description={`原因码：${String(data.budget?.error_code ?? "见运行事件 / 节点错误码")}。没有可交付的正式报告时，请查看协作轨迹与事件。`}
+          description={`原因码：${String(data.budget?.error_code ?? "见处理进度 / 节点错误码")}。没有可交付的正式报告时，请查看处理进度与协作轨迹。`}
         />
       )}
 
@@ -325,7 +328,7 @@ export default function AnalysisDetailPage() {
             children: !hasReport ? (
               terminal ? (
                 <Card size="small">
-                  <Empty description="本次运行没有生成报告（可能被阻塞或失败），请查看运行事件与协作轨迹。" />
+                  <Empty description="本次运行没有生成报告（可能被阻塞或失败），请查看处理进度与协作轨迹。" />
                 </Card>
               ) : (
                 <Card size="small">
@@ -341,7 +344,7 @@ export default function AnalysisDetailPage() {
               <ReportView report={report.data} selectedClaimId={selectedClaimId} onSelectClaim={onSelectClaim} />
             ) : null,
           },
-          { key: "events", label: "实时进度与事件", children: traceTab },
+          { key: "events", label: "处理进度", children: traceTab },
           {
             key: "collab",
             label: `协作轨迹${collab.data ? `（${collab.data.plans.length} 版）` : ""}`,

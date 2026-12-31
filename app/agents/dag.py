@@ -22,12 +22,14 @@ ROLE_CODE_BY_DB = {v: k for k, v in DB_ROLE_BY_CODE.items()}
 DOMAIN_ROLES = ("A03", "A04", "A05", "A06")
 SCENE_ACTIVE_ROLES: dict[str, tuple[str, ...]] = {
     "REPLENISHMENT": ("A01", "A02", "A03", "A07", "A08"),
+    "REPLENISHMENT_PLAN": ("A01", "A02", "A03", "A07", "A08"),
     "FULFILLMENT": ("A01", "A02", "A04", "A07", "A08"),
     "VOC": ("A01", "A02", "A05", "A07", "A08"),
     "CONTRIBUTION": ("A01", "A02", "A06", "A07", "A08"),
     "JOINT": ("A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08"),
     "KNOWLEDGE": ("A01", "A02", "A07", "A08"),
     "GRAPH": ("A01", "A02", "A07", "A08"),
+    "PRODUCT_SELECTION": ("A01", "A02", "A03", "A07", "A08"),
 }
 
 

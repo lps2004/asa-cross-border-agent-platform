@@ -15,6 +15,7 @@ import {
   HomeOutlined,
   MobileOutlined,
   ReloadOutlined,
+  RobotOutlined,
   SkinOutlined,
 } from "@ant-design/icons";
 import { api, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
@@ -26,7 +27,9 @@ import {
   compareNullableDateAsc,
   filterReplenishmentLines,
   formatMoneyCents,
+  formatRateBps,
   inboundBatchStatusDisplay,
+  procurementSupplierRiskItems,
   productDisplay,
   promoUpliftSourceLabel,
   receiptBlockReasonText,
@@ -150,9 +153,9 @@ function InventoryProjectionChart({ line }: { line: ReplenishmentLine }) {
             <line x1={pad.left} x2={W - pad.right} y1={yAt(0)} y2={yAt(0)} stroke="#ef4444" strokeWidth={1} strokeDasharray="4 4" />
           )}
           <path d={toPath("baseline_qty")} fill="none" stroke="#94a3b8" strokeWidth={2} strokeDasharray="6 4" />
-          <path d={toPath("planned_qty")} fill="none" stroke="#1677ff" strokeWidth={2.5} />
+          <path d={toPath("planned_qty")} fill="none" stroke="#0071ec" strokeWidth={2.5} />
           {points.map((p: InventoryProjectionPoint, i) => (
-            <circle key={`pt-${p.date}`} cx={xAt(i)} cy={yAt(p.planned_qty)} r={1.6} fill="#1677ff">
+            <circle key={`pt-${p.date}`} cx={xAt(i)} cy={yAt(p.planned_qty)} r={1.6} fill="#0071ec">
               <title>{`${p.date} 计划结存 ${p.planned_qty}（不补货基线 ${p.baseline_qty}）`}</title>
             </circle>
           ))}
@@ -172,7 +175,7 @@ function InventoryProjectionChart({ line }: { line: ReplenishmentLine }) {
           ))}
           {arrivalIndex >= 0 && (
             <g>
-              <circle cx={xAt(arrivalIndex)} cy={yAt(points[arrivalIndex].planned_qty)} r={4.5} fill="#1677ff" stroke="#fff" strokeWidth={1.5} />
+              <circle cx={xAt(arrivalIndex)} cy={yAt(points[arrivalIndex].planned_qty)} r={4.5} fill="#0071ec" stroke="#fff" strokeWidth={1.5} />
               <text
                 x={Math.min(xAt(arrivalIndex) + 6, W - pad.right - 2)}
                 y={Math.max(yAt(points[arrivalIndex].planned_qty) - 8, pad.top + 12)}
@@ -203,7 +206,7 @@ function InventoryProjectionChart({ line }: { line: ReplenishmentLine }) {
         <span className="legend-item"><i className="legend-swatch planned" />补货后计划</span>
         <span className="legend-item"><i className="legend-swatch promo" />促销日</span>
         <span className="legend-item"><i className="legend-swatch" style={{ background: "#fa8c16" }} />在途批次到货</span>
-        <span className="legend-item"><i className="legend-swatch" style={{ background: "#1677ff" }} />建议补货到货</span>
+        <span className="legend-item"><i className="legend-swatch" style={{ background: "#0071ec" }} />建议补货到货</span>
         <span className="legend-item"><i className="legend-swatch zero" />0 库存线 / 断货</span>
       </div>
       <div className="identity-meta mt-8">
@@ -505,6 +508,7 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
 
 export default function ReplenishmentPage() {
   const identity = loadIdentity()!;
+  const navigate = useNavigate();
   const defaultWarehouse = identity.warehouse_id ?? "WH-US-01";
   const [searchParams] = useSearchParams();
   const replanFrom = searchParams.get("replan_from") ?? undefined;
@@ -517,6 +521,16 @@ export default function ReplenishmentPage() {
     queryKey: ["replenishment", ...identityScope(identity), warehouse, replanFrom ?? "current"],
     queryFn: () => api.replenishmentPlan(warehouse, undefined, replanFrom),
   });
+  const procurementHint = useQuery({
+    queryKey: ["procurement-supplier-hint", ...identityScope(identity), warehouse],
+    queryFn: () => api.procurementOverview(warehouse),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const supplierRiskItems = useMemo(
+    () => (procurementHint.data ? procurementSupplierRiskItems(procurementHint.data.summary) : []),
+    [procurementHint.data],
+  );
   const data = plan.data;
   const sortedLines = useMemo(() => sortReplenishmentLines(data?.lines ?? []), [data]);
   const counts = useMemo(() => ({
@@ -685,6 +699,15 @@ export default function ReplenishmentPage() {
               ]}
             />
           )}
+          <Button
+            type="primary"
+            ghost
+            icon={<RobotOutlined />}
+            title="跳转到经营问答并预填补货规划场景（只读，不自动提交、不冻结变更）"
+            onClick={() => navigate(`/analysis?scene=REPLENISHMENT_PLAN&warehouse_id=${encodeURIComponent(warehouse)}`)}
+          >
+            Agent 补货规划
+          </Button>
           <Button icon={<ReloadOutlined />} onClick={() => plan.refetch()} loading={plan.isFetching}>刷新</Button>
         </Space>
       </div>
@@ -870,6 +893,32 @@ export default function ReplenishmentPage() {
               </div>
             </Card>
           </div>
+
+          {supplierRiskItems.length > 0 && procurementHint.data && (
+            <Alert
+              type="warning"
+              showIcon
+              className="alert-banner procurement-hint-alert"
+              message="供应商交期风险提示"
+              description={(
+                <span>
+                  {supplierRiskItems.join(" · ")}
+                  {procurementHint.data.summary.scored_supplier_count > 0 && procurementHint.data.summary.on_time_rate_bps !== null
+                    ? ` · 近 ${procurementHint.data.scorecard_window_days} 天供应商准时率 ${formatRateBps(procurementHint.data.summary.on_time_rate_bps)}`
+                    : ""}
+                  {" "}· 仅作只读参考，不改变当前补货数量与建议。
+                </span>
+              )}
+              action={(
+                <Button
+                  size="small"
+                  onClick={() => navigate(`/procurement?warehouse=${encodeURIComponent(warehouse)}`)}
+                >
+                  查看采购履约
+                </Button>
+              )}
+            />
+          )}
 
           <Card
             size="small"
