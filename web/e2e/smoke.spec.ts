@@ -28,7 +28,7 @@ test("登录后进入驾驶舱，登录主操作首屏可见且核心摘要卡�
   await primaryButton.click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "驾驶舱", level: 1 })).toBeVisible();
-  await expect(page.getByText("API 就绪")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("服务正常")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("待审批（当前用户可见范围）")).toBeVisible();
   await expect(page.getByText("数据健康摘要")).toBeVisible();
   await expect(page.getByText("评测摘要", { exact: true })).toBeVisible();

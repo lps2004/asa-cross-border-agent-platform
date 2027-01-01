@@ -38,7 +38,7 @@ async function loginAs(page: Page, userId: string) {
   await expect(page.getByRole("button", { name: new RegExp(`以 ${userId}`) })).toBeVisible();
   await page.getByRole("button", { name: /进入工作台/ }).click();
   await expect(page).not.toHaveURL(/\/login$/);
-  await expect(page.getByText("API 就绪")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("服务正常").first()).toBeVisible({ timeout: 15_000 });
 }
 
 test("登录后逐页巡检全部工作台菜单且无页面异常", async ({ page }) => {
@@ -144,7 +144,7 @@ test("登录后逐页巡检全部工作台菜单且无页面异常", async ({ pa
     }
   }
 
-  await expect(page.getByText("API 就绪")).toBeVisible();
+  await expect(page.getByText("服务正常").first()).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
 
@@ -287,10 +287,12 @@ test("经营视图竞品差异页签、人工确认清单、差异抽屉与 Agen
   await expect(page.getByRole("tab", { name: "报告与引用" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("WH-US-01 竞品差异与调整建议报告（演示市场快照）")).toBeVisible({ timeout: 20_000 });
   const reportPane = page.locator(".ant-tabs-tabpane-active");
-  await expect(reportPane.getByText(/OFR-US-002/).first()).toBeVisible();
+  await expect(reportPane.getByText(/SKU-1013/).first()).toBeVisible();
   await expect(reportPane.getByText(/非真实抓取/).first()).toBeVisible();
   await expect(reportPane.getByText(/人工确认/).first()).toBeVisible();
   await expect(reportPane.getByText("引用与来源")).toBeVisible();
+  await reportPane.getByRole("button", { name: /展开查看全部/ }).click();
+  await expect(reportPane.getByText(/OFR-US-002/).first()).toBeVisible();
   await expect(page.locator(".ant-alert-error")).toHaveCount(0);
 });
 
@@ -354,7 +356,7 @@ test("执行前预演只读核对与 Agent 补货规划端到端", async ({ page
   await expect(page.getByRole("tab", { name: "报告与引用" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("WH-US-01 补货规划报告（v5 规则基准 + 履约风险）")).toBeVisible({ timeout: 20_000 });
   const reportPane = page.locator(".ant-tabs-tabpane-active");
-  await expect(reportPane.getByText(/SP-2027-04-v5/).first()).toBeVisible();
+  await expect(reportPane.getByText(/基于 策略 v5/).first()).toBeVisible();
   await expect(reportPane.getByText("引用与来源")).toBeVisible();
   await expect(reportPane.getByText(/不改写 v5 数量/).first()).toBeVisible();
   await expect(page.locator(".ant-alert-error")).toHaveCount(0);
@@ -465,7 +467,7 @@ test("经营问答提交后进入分析详情，通过 SSE 收到完成事件并
   // 提交后无需手动切换页签，报告生成后应自动切到「报告与引用」并显示答案
   await expect(page.locator(".page-header .ant-tag").filter({ hasText: /已完成|已降级/ }).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("tab", { name: "报告与引用" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText(/报告摘要 · RPT-/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("报告摘要", { exact: true })).toBeVisible({ timeout: 20_000 });
 
   const eventsTab = page.getByRole("tab", { name: "处理进度" });
   await eventsTab.click();
@@ -482,7 +484,7 @@ test("经营问答提交后进入分析详情，通过 SSE 收到完成事件并
   await expect(page.getByText(/已收 \d+ 条事件/)).toBeVisible();
 
   await page.getByRole("tab", { name: "报告与引用" }).click();
-  await expect(page.getByText(/报告摘要 · RPT-/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("报告摘要", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("引用与来源")).toBeVisible();
   await expect(page.locator(".ant-alert-error")).toHaveCount(0);
 });

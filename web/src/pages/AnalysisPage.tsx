@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Radio, Row, Select, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Empty, Form, Grid, Input, Modal, Radio, Row, Select, Table, Tag, Typography } from "antd";
 import { ExclamationCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SwapOutlined } from "@ant-design/icons";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, checkReady, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
@@ -33,6 +33,8 @@ export default function AnalysisPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const identity = loadIdentity()!;
+  const screens = Grid.useBreakpoint();
+  const compactTable = screens.sm === false;
   const [form] = Form.useForm();
   const [searchParams] = useSearchParams();
   const queryScene = searchParams.get("scene");
@@ -135,7 +137,7 @@ export default function AnalysisPage() {
 
   const columns = [
     {
-      title: "分析 ID", dataIndex: "analysis_id", width: 196,
+      title: "分析 ID", dataIndex: "analysis_id", width: 196, responsive: ["sm"],
       render: (id: string, row: { plan_version?: number; mode?: string }) => (
         <div>
           <Link className="mono" to={`/analysis/${encodeURIComponent(id)}`}>{id}</Link>
@@ -153,8 +155,15 @@ export default function AnalysisPage() {
       title: "状态", dataIndex: "status", width: 76,
       render: (s: string) => { const meta = analysisStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; },
     },
-    { title: "问题", dataIndex: "question", ellipsis: true },
-    { title: "创建时间", dataIndex: "created_at", width: 124, render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
+    {
+      title: "问题", dataIndex: "question", ellipsis: true,
+      render: (question: string, row: { analysis_id: string }) => (
+        compactTable
+          ? <Link className="analysis-question-link" to={`/analysis/${encodeURIComponent(row.analysis_id)}`}>{question}</Link>
+          : question
+      ),
+    },
+    { title: "创建时间", dataIndex: "created_at", width: 124, responsive: ["md"], render: (t: string) => <span className="mono">{fmtTime(t)}</span> },
   ];
 
   const taskItems = useMemo(() => list.data?.items ?? [], [list.data]);
@@ -223,7 +232,7 @@ export default function AnalysisPage() {
               }}
             >
               <Row gutter={12}>
-                <Col span={14}>
+                <Col xs={24} sm={14}>
                   <Form.Item
                     name="scene"
                     label="场景"
@@ -233,7 +242,7 @@ export default function AnalysisPage() {
                     <Select options={SCENES} listHeight={400} />
                   </Form.Item>
                 </Col>
-                <Col span={10}>
+                <Col xs={24} sm={10}>
                   <Form.Item name="warehouse_id" label="仓库" rules={[{ required: true }]}>
                     <Input placeholder="WH-US-01" />
                   </Form.Item>
@@ -437,7 +446,7 @@ export default function AnalysisPage() {
               dataSource={filteredItems}
               columns={columns as never}
               pagination={{ current: taskPage, pageSize: 10, showSizeChanger: false, onChange: setTaskPage }}
-              scroll={{ x: 660 }}
+              scroll={compactTable ? undefined : { x: 660 }}
               onRow={(record) => ({
                 tabIndex: 0,
                 "aria-label": `查看分析 ${record.analysis_id}：${record.question}`,

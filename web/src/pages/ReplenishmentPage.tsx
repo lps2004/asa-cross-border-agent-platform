@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Alert, Button, Card, Descriptions, Drawer, Empty, Select, Space, Table, Tag, Typography,
+  Alert, Button, Card, Descriptions, Drawer, Empty, Grid, Select, Space, Table, Tag, Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
@@ -302,7 +302,7 @@ function ReplenishmentDetail({ line, plan }: { line: ReplenishmentLine; plan: Re
         {line.arrival_after_stockout && !line.supply_blocked && <Tag color="red">到货晚于断货日 {line.pre_arrival_stockout_days} 天</Tag>}
         {line.supply_blocked && <Tag color="red">已阻断补货</Tag>}
         {line.block_reasons.map((code) => <Tag color="red" key={code}>{supplyBlockReasonLabel(code)}</Tag>)}
-        <Tag>建议 {line.supply_blocked ? "阻断置 0" : line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "暂不补货"}</Tag>
+        <Tag>建议 {line.supply_blocked ? "0 件（已阻断）" : line.suggested_qty > 0 ? `${line.suggested_qty} 件` : "暂不补货"}</Tag>
       </Space>
 
       <Descriptions size="small" column={1} className="mt-16 mb-12">
@@ -515,6 +515,8 @@ export default function ReplenishmentPage() {
   const [warehouse, setWarehouse] = useState(defaultWarehouse);
   const [filter, setFilter] = useState("all");
   const [selectedSku, setSelectedSku] = useState<string | null>(null);
+  const screens = Grid.useBreakpoint();
+  const compactTable = screens.md === false;
   const [policyOpen, setPolicyOpen] = useState(false);
 
   const plan = useQuery({
@@ -555,11 +557,12 @@ export default function ReplenishmentPage() {
 
   const columns: ColumnsType<ReplenishmentLine> = [
     {
-      title: "SKU / 商品", dataIndex: "sku_id", width: 226, fixed: "left",
+      title: "SKU / 商品", dataIndex: "sku_id", width: compactTable ? 196 : 226,
+      fixed: compactTable ? undefined : "left",
       render: (_: unknown, r) => <ProductCell line={r} />,
     },
     {
-      title: "商品分类", dataIndex: "sku_id", width: 96,
+      title: "商品分类", dataIndex: "sku_id", width: 96, responsive: ["md"],
       render: (_: unknown, r) => {
         const product = productDisplay(r.sku_id, r.title);
         return (
@@ -570,7 +573,7 @@ export default function ReplenishmentPage() {
       },
     },
     {
-      title: "风险分类", dataIndex: "classification", width: 116,
+      title: "风险分类", dataIndex: "classification", width: compactTable ? 104 : 116,
       render: (value: string, r) => {
         const cls = replenishmentClassDisplay(value);
         return (
@@ -582,7 +585,7 @@ export default function ReplenishmentPage() {
       },
     },
     {
-      title: "可售 / 在途", key: "supply", width: 148,
+      title: "可售 / 在途", key: "supply", width: 148, responsive: ["md"],
       render: (_: unknown, r) => {
         const exceptions = [
           r.overdue_in_transit_qty > 0 ? `逾期 ${r.overdue_in_transit_qty}` : null,
@@ -609,12 +612,12 @@ export default function ReplenishmentPage() {
       },
     },
     {
-      title: "建议补货", key: "suggested", width: 156,
+      title: "建议补货", key: "suggested", width: compactTable ? 128 : 156,
       sorter: (a, b) => a.suggested_qty - b.suggested_qty,
       sortDirections: ["descend", "ascend"],
       render: (_: unknown, r) => (r.supply_blocked ? (
         <div>
-          <Tag color="red">阻断置 0</Tag>
+          <Tag color="red">已阻断 · 建议 0 件</Tag>
           <div
             className="identity-meta text-danger replenishment-clamp"
             title={receiptBlockReasonText(r.block_reasons)}
@@ -637,7 +640,7 @@ export default function ReplenishmentPage() {
       )),
     },
     {
-      title: "断货日", key: "stockout", width: 104,
+      title: "断货日", key: "stockout", width: compactTable ? 96 : 104,
       sorter: (a, b) => compareNullableDateAsc(a.stockout_date, b.stockout_date),
       sortDirections: ["ascend", "descend"],
       render: (_: unknown, r) => {
@@ -647,7 +650,7 @@ export default function ReplenishmentPage() {
       },
     },
     {
-      title: "最晚下单", key: "latest_order", width: 128,
+      title: "最晚下单", key: "latest_order", width: 128, responsive: ["md"],
       sorter: (a, b) => compareNullableDateAsc(a.latest_order_date, b.latest_order_date),
       sortDirections: ["ascend", "descend"],
       render: (_: unknown, r) => (r.suggested_qty > 0 && r.latest_order_date ? (
@@ -658,7 +661,7 @@ export default function ReplenishmentPage() {
       ) : <span className="muted">—</span>),
     },
     {
-      title: "操作", key: "action", width: 84, fixed: "right",
+      title: "操作", key: "action", width: 84, fixed: compactTable ? undefined : "right", responsive: ["md"],
       render: (_: unknown, r) => (
         <Button
           type="link"
@@ -942,6 +945,7 @@ export default function ReplenishmentPage() {
                 显示 {visibleLines.length} / {sortedLines.length} 个 SKU
               </Typography.Text>
             </div>
+            <p className="replenishment-mobile-hint">左右滑动查看完整列 · 点按任意行查看补货拆解</p>
             <Table<ReplenishmentLine>
               className="replenishment-table"
               rowKey="sku_id"
@@ -949,10 +953,18 @@ export default function ReplenishmentPage() {
               columns={columns}
               dataSource={visibleLines}
               pagination={false}
-              scroll={{ x: 1058 }}
+              scroll={{ x: compactTable ? 524 : 1058 }}
               rowClassName={(record) => (record.supply_blocked ? "replenishment-blocked-row" : record.order_urgent ? "replenishment-urgent-row" : "")}
               onRow={(record) => ({
+                tabIndex: 0,
+                "aria-label": `查看 ${record.sku_id} 补货拆解`,
                 onClick: () => setSelectedSku(record.sku_id),
+                onKeyDown: (event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setSelectedSku(record.sku_id);
+                  }
+                },
                 style: { cursor: "pointer" },
               })}
               locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选下没有 SKU" /> }}

@@ -20,7 +20,9 @@ import {
   competitorSuggestionSummary,
   formatBps,
   formatCurrencyCents,
+  productCategoryLabel,
   productDisplay,
+  snapshotSourceTypeLabel,
 } from "../presentation";
 
 const POSITIONING_ORDER = ["PREMIUM", "PARITY", "VALUE", "UNKNOWN"];
@@ -122,7 +124,7 @@ function CompetitorDiffDrawer({
         <Typography.Title level={5} style={{ margin: "0 0 6px" }}>{product.name}</Typography.Title>
         <Space size={6} wrap className="mb-12">
           <Tag color={positioning.color}>{positioning.label}</Tag>
-          <Tag>{row.category || product.category}</Tag>
+          <Tag>{productCategoryLabel(row.category) || product.category}</Tag>
           <Tag>已确认竞品 {row.confirmed_offer_count} 条</Tag>
           {row.pending_offer_count > 0 && <Tag color="orange">待确认匹配 {row.pending_offer_count} 条</Tag>}
         </Space>
@@ -447,7 +449,7 @@ export default function CompetitorDiffPanel({
         return (
           <div>
             <div className="replenishment-sku-title">{product.name}</div>
-            <div className="identity-meta">{row.sku_id} · {row.category || product.category} · {product.spec}</div>
+            <div className="identity-meta">{row.sku_id} · {productCategoryLabel(row.category) || product.category} · {product.spec}</div>
           </div>
         );
       },
@@ -538,7 +540,7 @@ export default function CompetitorDiffPanel({
         description={(
           <span>
             市场快照 <span className="mono">{snapshot.snapshot_id}</span> · 自有卖点档案 <span className="mono">{snapshot.own_profile_snapshot_id}</span>（截至 {fmtTime(snapshot.own_profile_as_of)}）·
-            来源类型 {snapshot.source_type}（演示）· {snapshot.source_note}
+            来源：{snapshotSourceTypeLabel(snapshot.source_type)}（演示）· {snapshot.source_note}
           </span>
         )}
       />

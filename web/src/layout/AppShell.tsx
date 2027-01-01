@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Avatar, Badge, Button, Drawer, Layout, Menu, Space, Tag, Tooltip, Typography } from "antd";
 import {
-  AlertOutlined, AppstoreOutlined, AuditOutlined, BarChartOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
-  MenuOutlined, MessageOutlined, SafetyCertificateOutlined, TruckOutlined,
+  AlertOutlined, AppstoreOutlined, AuditOutlined, BarChartOutlined, DashboardOutlined, DatabaseOutlined,
+  MenuOutlined, MessageOutlined, SafetyCertificateOutlined, SwapOutlined, TruckOutlined, UserOutlined,
 } from "@ant-design/icons";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { checkReady, fmtTime, identityScope, loadIdentity, logoutSession } from "../api/client";
@@ -49,7 +49,7 @@ export default function AppShell() {
   });
   const selectedKey = NAV.find((n) => n.key !== "/" && location.pathname.startsWith(n.key))?.key ?? "/";
   const readyOk = ready.isSuccess && ready.data?.status === "ready";
-  const readyText = readyOk ? "API 就绪" : ready.isLoading ? "探测中" : "API 未就绪";
+  const readyText = readyOk ? "服务正常" : ready.isLoading ? "正在连接" : "服务连接中断";
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -90,13 +90,15 @@ export default function AppShell() {
             <Typography.Text strong className="app-header-title">多 Agent 经营分析 · 人工审批 · 受控执行</Typography.Text>
           </div>
           <div className="app-header-right">
-            <Tooltip title={ready.isError ? String((ready.error as Error)?.message ?? "后端不可达") : "Runtime API 依赖探测结果"}>
-              <Badge status={readyOk ? "success" : ready.isLoading ? "processing" : "error"} text={readyText} />
+            <Tooltip title={ready.isError ? `服务连接失败：${String((ready.error as Error)?.message ?? "暂时无法连接，请稍后重试")}` : "显示工作台与数据服务的连接状态"}>
+              <span className="header-service-status" role="status" aria-live="polite" aria-label={`服务状态：${readyText}`}>
+                <Badge status={readyOk ? "success" : ready.isLoading ? "processing" : "error"} text={readyText} />
+              </span>
             </Tooltip>
             {ready.dataUpdatedAt > 0 && (
               <Typography.Text type="secondary" className="mono hide-xl">探测 {fmtTime(new Date(ready.dataUpdatedAt).toISOString())}</Typography.Text>
             )}
-            <Avatar size={30} style={{ background: "var(--accent-fill)", flexShrink: 0 }}>{identity.user_id.replace(/^U-/, "").slice(0, 2)}</Avatar>
+            <Avatar size={30} icon={<UserOutlined />} aria-hidden="true" style={{ background: "var(--accent-fill)", flexShrink: 0 }} />
             <div className="header-user-block">
               <div className="header-user-name">{identity.user_id} · {identity.label.replace(/（.*）/, "")}</div>
               <div className="identity-meta mono hide-lg">{identity.tenant_id} / {identity.env_id}</div>
@@ -108,7 +110,7 @@ export default function AppShell() {
             <Button
               className="header-switch-btn"
               aria-label="切换身份"
-              icon={<LogoutOutlined />}
+              icon={<SwapOutlined />}
               onClick={() => {
                 queryClient.clear();
                 void logoutSession();

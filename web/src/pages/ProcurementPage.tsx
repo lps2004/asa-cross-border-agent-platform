@@ -452,7 +452,7 @@ export default function ProcurementPage() {
               <span className="replenishment-status-dot" aria-hidden="true" />
               <span className="replenishment-status-label">数据时点 {fmtTime(data.snapshot_as_of)}</span>
               <span className="replenishment-status-sep" aria-hidden="true">·</span>
-              <span>快照 v{data.snapshot_version}（schema {data.snapshot_schema}）</span>
+              <span>快照 v{data.snapshot_version}（数据格式第 {data.snapshot_schema} 版）</span>
               <span className="replenishment-status-sep" aria-hidden="true">·</span>
               <span>{data.warehouse_id}{data.warehouse_name ? ` · ${data.warehouse_name}` : ""}</span>
               <Tag color="blue" bordered={false}>只读履约事实</Tag>
@@ -727,7 +727,7 @@ export default function ProcurementPage() {
                 <Descriptions.Item label="仓库 / 来源">
                   {data.warehouse_id}{data.warehouse_name ? ` · ${data.warehouse_name}` : ""}
                 </Descriptions.Item>
-                <Descriptions.Item label="快照版本">v{data.snapshot_version} · schema {data.snapshot_schema}</Descriptions.Item>
+                <Descriptions.Item label="快照版本">v{data.snapshot_version} · 数据格式第 {data.snapshot_schema} 版</Descriptions.Item>
                 <Descriptions.Item label="快照时点">{fmtTime(data.snapshot_as_of)}</Descriptions.Item>
                 <Descriptions.Item label="查询时点 as_of">{fmtTime(data.as_of)}</Descriptions.Item>
                 <Descriptions.Item label="快照校验"><span className="break">{data.snapshot_hash}</span></Descriptions.Item>

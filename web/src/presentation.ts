@@ -999,10 +999,122 @@ export function selectionGapLabel(gap?: string | null): string {
   const code = String(gap ?? "").split(":")[0].trim();
   switch (code) {
     case "NO_SALES_IN_WINDOW": return "窗口内无销量";
-    case "MISSING_UNIT_COST": return "缺少单位成本";
+    case "MISSING_UNIT_COST":
+    case "MISSING_SKU_UNIT_COST": return "缺少单位成本";
+    case "MISSING_REFERENCE_PRICE": return "缺少有效参考价";
+    case "MISSING_ESTIMATED_LANDED_COST": return "缺少估算到岸成本";
     case "UNMAPPED_SKU_LINES": return "存在无法映射的订单行";
+    case "SKU_NOT_IN_WAREHOUSE": return "候选 SKU 不在当前仓库";
+    case "NO_OWN_SALES_REVIEW_PROXY": return "缺少自有销量（用评论数代理）";
+    case "NO_AFTERSALES_SAMPLE": return "缺少售后样本";
+    case "SUPPLY_SCORECARD_INSUFFICIENT": return "供应商评分样本不足";
+    case "SUPPLY_SCORECARD_UNAVAILABLE": return "供应商评分不可用";
     default: return code || "—";
   }
+}
+
+export function selectionGapDetail(gap?: string | null): string {
+  const raw = String(gap ?? "");
+  const idx = raw.indexOf(":");
+  if (idx < 0) return "";
+  return raw.slice(idx + 1).trim()
+    .replace(/INSUFFICIENT_SAMPLE/g, "样本不足")
+    .replace(/INSUFFICIENT_TIMING/g, "履约时间样本不足")
+    .replace(/NO_SCORECARD/g, "无评分记录");
+}
+
+export function supplierScorecardStatusLabel(status?: string | null): string {
+  switch (status) {
+    case "SCORED": return "已评分";
+    case "INSUFFICIENT_SAMPLE": return "样本不足";
+    case "INSUFFICIENT_TIMING": return "履约时间样本不足";
+    case "NO_SCORECARD": return "无评分记录";
+    case "NO_MATCHED_SKU": return "未匹配 SKU";
+    case "UNKNOWN": return "状态未知";
+    default: return status ? friendlyStatusLabel(status) : "—";
+  }
+}
+
+export function snapshotSourceTypeLabel(sourceType?: string | null): string {
+  switch (sourceType) {
+    case "DEMO_PUBLIC_SNAPSHOT": return "合成演示市场快照";
+    case "DEMO_OWN_PRODUCT_PROFILE": return "合成演示自有商品档案";
+    default: return sourceType || "来源未标注";
+  }
+}
+
+export function citationSourceTypeLabel(type?: string | null): string {
+  const raw = String(type ?? "").trim();
+  const normalized = raw.toLowerCase();
+  if (normalized === "sku") return "商品档案";
+  if (normalized === "snapshot") return "库存与市场快照";
+  if (normalized === "doc" || raw.toUpperCase().startsWith("DOC-")) return "政策与文档";
+  if (normalized === "sql") return "查询血缘";
+  if (normalized === "metric") return "指标口径";
+  if (normalized === "graph") return "关系图谱";
+  if (normalized === "kb" || normalized === "knowledge") return "知识库";
+  if (normalized === "supply_policy") return "供应策略";
+  return raw || "其他来源";
+}
+
+export function productCategoryLabel(category?: string | null): string {
+  const raw = String(category ?? "").trim();
+  if (!raw) return "";
+  const map: Record<string, string> = {
+    home_storage: "家居收纳",
+    kitchen: "厨房用品",
+    outdoor: "户外运动",
+    pet: "宠物用品",
+    electronics: "3C 配件",
+    beauty: "美妆个护",
+    travel: "旅行用品",
+    other: "其他商品",
+    final_sale: "清仓款",
+    standard: "标准款",
+    promo: "促销款",
+  };
+  return map[raw.toLowerCase()] ?? raw;
+}
+
+const REPORT_TEXT_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\bSELLING_POINT_AMPLIFY\b/g, "放大自有独有卖点"],
+  [/\bSELLING_POINT_TEST\b/g, "测试竞品侧重卖点"],
+  [/\bPRICE_ADVANTAGE\b/g, "保持价格优势"],
+  [/\bCONFIRM_MATCH\b/g, "确认匹配"],
+  [/\bPRICE_REVIEW\b/g, "评估价格响应"],
+  [/\bMARGIN_GUARD\b/g, "守住毛利安全线"],
+  [/\bPROMO_CHECK\b/g, "核对竞品促销"],
+  [/\bREVIEW_BENCHMARK\b/g, "参考口碑基线"],
+  [/\bSTOCKOUT_RISK\b/g, "断货风险"],
+  [/\bSLOW_MOVING\b/g, "慢动/无销"],
+  [/\bPROMO_STOCK\b/g, "促销备货"],
+  [/\bPRIORITIZE\b/g, "优先考虑"],
+  [/\bINCOMPLETE\b/g, "数据不足"],
+  [/\bREGULAR\b/g, "常规补货"],
+  [/\bPREMIUM\b/g, "高于竞品中位价"],
+  [/\bPARITY\b/g, "与竞品中位价接近"],
+  [/\bHEALTHY\b/g, "库存健康"],
+  [/\bUNKNOWN\b/g, "数据不足"],
+  [/\bWATCH\b/g, "持续观察"],
+  [/\bVALUE\b/g, "低于竞品中位价"],
+  [/\bAVOID\b/g, "暂不推荐"],
+  [/\bTEST\b/g, "小范围测试"],
+  [/\binventory_available_total\b/g, "可用库存总数"],
+  [/\bqty\b/g, "件"],
+  [/运输\s+air\b/gi, "运输方式：空运"],
+  [/运输\s+sea\b/gi, "运输方式：海运"],
+  [/运输\s+rail\b/gi, "运输方式：铁路"],
+  [/运输\s+express\b/gi, "运输方式：快递"],
+  [/\s*SP-\d{4}-\d{2}-(v\d+)/g, " 策略 $1"],
+];
+
+export function reportBusinessText(text?: string | null): string {
+  if (!text) return "";
+  let out = String(text);
+  for (const [pattern, replacement] of REPORT_TEXT_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
 }
 
 export function selectionRecommendationSummary(counts?: Record<string, number> | null): string {

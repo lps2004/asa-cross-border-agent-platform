@@ -12,9 +12,10 @@ import type {
 } from "../api/types";
 import CompetitorDiffPanel from "../components/CompetitorDiffPanel";
 import {
-  formatBps, formatCurrencyCents, formatMoneyCents, productDisplay, selectionCostBasisLabel,
-  selectionDimensionLabel, selectionGapLabel, selectionPriceBasisLabel, selectionRecommendationDisplay,
-  selectionRecommendationSummary,
+  formatBps, formatCurrencyCents, formatMoneyCents, productCategoryLabel, productDisplay, selectionCostBasisLabel,
+  selectionDimensionLabel, selectionGapDetail, selectionGapLabel, selectionPriceBasisLabel,
+  selectionRecommendationDisplay, selectionRecommendationSummary, snapshotSourceTypeLabel,
+  supplierScorecardStatusLabel,
 } from "../presentation";
 
 type OperationsTab = "overview" | "selection" | "competitor";
@@ -58,7 +59,7 @@ function ProductGapTags({ gaps }: { gaps: string[] }) {
   return (
     <Space size={4} wrap>
       {gaps.map((gap) => (
-        <Tag key={gap} color="gold">{selectionGapLabel(gap)}</Tag>
+        <Tag key={gap} color="gold" title={gap}>{selectionGapLabel(gap)}</Tag>
       ))}
     </Space>
   );
@@ -77,7 +78,7 @@ function OverviewPanel({ data }: { data: OperationsOverview }) {
         return (
           <div>
             <div className="replenishment-sku-title">{product.name}</div>
-            <div className="identity-meta">{row.sku_id} · {row.category || product.category} · {product.spec}</div>
+            <div className="identity-meta">{row.sku_id} · {productCategoryLabel(row.category) || product.category} · {product.spec}</div>
           </div>
         );
       },
@@ -215,15 +216,18 @@ function OverviewPanel({ data }: { data: OperationsOverview }) {
         {data.products.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前仓库在所选窗口内没有可展示的商品经营记录" />
         ) : (
-          <Table<OperationsProductRow>
-            size="small"
-            rowKey="sku_id"
-            pagination={false}
-            columns={columns}
-            dataSource={data.products}
-            scroll={{ x: 936 }}
-            className="operations-table"
-          />
+          <>
+            <p className="operations-scroll-hint">左右滑动查看完整列</p>
+            <Table<OperationsProductRow>
+              size="small"
+              rowKey="sku_id"
+              pagination={false}
+              columns={columns}
+              dataSource={data.products}
+              scroll={{ x: 936 }}
+              className="operations-table"
+            />
+          </>
         )}
       </Card>
 
@@ -277,7 +281,7 @@ function CandidateDrawer({
             </Space>
             <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
               <Descriptions.Item label="候选 / 仓库">{candidate.offer_id} · {candidate.warehouse_id}</Descriptions.Item>
-              <Descriptions.Item label="品类">{candidate.category || "—"}</Descriptions.Item>
+              <Descriptions.Item label="品类">{productCategoryLabel(candidate.category) || "—"}</Descriptions.Item>
               <Descriptions.Item label="匹配 SKU">
                 {candidate.matched_sku_id ? <span className="mono">{candidate.matched_sku_id}</span> : "未匹配当前仓库 SKU"}
               </Descriptions.Item>
@@ -333,7 +337,7 @@ function CandidateDrawer({
               </Descriptions.Item>
               <Descriptions.Item label="供应商评分卡">
                 {candidate.basis.supplier_id
-                  ? `${candidate.basis.supplier_name ?? candidate.basis.supplier_id}（${candidate.basis.supplier_id}）· 状态 ${candidate.basis.supplier_scorecard_status ?? "—"}`
+                  ? `${candidate.basis.supplier_name ?? candidate.basis.supplier_id}（${candidate.basis.supplier_id}）· 状态 ${supplierScorecardStatusLabel(candidate.basis.supplier_scorecard_status)}`
                   : "无匹配供应商评分卡"}
               </Descriptions.Item>
             </Descriptions>
@@ -345,7 +349,15 @@ function CandidateDrawer({
               <Typography.Text type="secondary">无数据缺口，五个维度均有可用数据。</Typography.Text>
             ) : (
               <ul className="operations-gap-list operations-gap-list--boxed">
-                {candidate.data_gaps.map((gap) => <li key={gap}>{gap}</li>)}
+                {candidate.data_gaps.map((gap) => {
+                  const detail = selectionGapDetail(gap);
+                  return (
+                    <li key={gap}>
+                      <span className="operations-gap-label">{selectionGapLabel(gap)}</span>
+                      {detail && <span className="identity-meta"> · {detail}</span>}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -421,7 +433,7 @@ function SelectionPanel({
         <div>
           <div className="replenishment-sku-title">{candidate.title}</div>
           <div className="identity-meta">
-            {candidate.platform_label} · {candidate.competitor_name} · {candidate.category}
+            {candidate.platform_label} · {candidate.competitor_name} · {productCategoryLabel(candidate.category)}
           </div>
           <div className="identity-meta mono">{candidate.offer_id}{candidate.promo_flag ? " · 促销中" : ""}</div>
         </div>
@@ -500,7 +512,7 @@ function SelectionPanel({
         description={(
           <span>
             快照 <span className="mono">{snapshot.snapshot_id}</span> · 采集于 {fmtTime(snapshot.collected_at)} ·
-            来源类型 {snapshot.source_type}（演示）· {snapshot.source_note}
+            来源：{snapshotSourceTypeLabel(snapshot.source_type)} · {snapshot.source_note}
           </span>
         )}
       />
@@ -558,15 +570,18 @@ function SelectionPanel({
         {data.candidates.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前仓库暂无演示市场候选" />
         ) : (
-          <Table<SelectionCandidate>
-            size="small"
-            rowKey="offer_id"
-            pagination={false}
-            columns={columns}
-            dataSource={data.candidates}
-            scroll={{ x: 970 }}
-            className="operations-table"
-          />
+          <>
+            <p className="operations-scroll-hint">左右滑动查看完整列 · 点按「查看依据」查看评分拆解</p>
+            <Table<SelectionCandidate>
+              size="small"
+              rowKey="offer_id"
+              pagination={false}
+              columns={columns}
+              dataSource={data.candidates}
+              scroll={{ x: 970 }}
+              className="operations-table"
+            />
+          </>
         )}
       </Card>
     </div>

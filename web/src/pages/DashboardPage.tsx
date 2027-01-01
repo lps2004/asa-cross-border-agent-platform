@@ -325,7 +325,7 @@ export default function DashboardPage() {
                     ),
                   },
                   { title: "状态", dataIndex: "status", render: (s: string) => { const meta = analysisStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; } },
-                  { title: "模式", dataIndex: "mode", render: (m: string) => <span className="dashboard-nowrap">{modeLabel(m)}</span> },
+                  { title: "模式", dataIndex: "mode", responsive: ["md"], render: (m: string) => <span className="dashboard-nowrap">{modeLabel(m)}</span> },
                   { title: "问题", dataIndex: "question", ellipsis: true },
                 ]}
               />

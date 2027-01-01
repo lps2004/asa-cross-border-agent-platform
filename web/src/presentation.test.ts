@@ -6,6 +6,7 @@ import {
   approvalExpired,
   approvalStatusDisplay,
   buildBusinessTimeline,
+  citationSourceTypeLabel,
   compareNullableDateAsc,
   competitorGapLabel,
   competitorMatchStatusDisplay,
@@ -30,6 +31,8 @@ import {
   previewScopeBasisLabel,
   previewSupplierRiskDisplay,
   previewValidityDisplay,
+  productCategoryLabel,
+  reportBusinessText,
   procurementArrivalDisplay,
   procurementReasonText,
   procurementSupplierRiskItems,
@@ -43,14 +46,17 @@ import {
   sceneLabel,
   selectionCostBasisLabel,
   selectionDimensionLabel,
+  selectionGapDetail,
   selectionGapLabel,
   selectionPriceBasisLabel,
   selectionRecommendationDisplay,
   selectionRecommendationSummary,
   shortPolicyVersion,
   skipReasonLabel,
+  snapshotSourceTypeLabel,
   sortReplenishmentLines,
   summarizeEventBusiness,
+  supplierScorecardStatusLabel,
   supplyBlockReasonLabel,
   timelineStreamStatusDisplay,
 } from "./presentation";
@@ -320,7 +326,34 @@ describe("presentation helpers", () => {
     expect(selectionCostBasisLabel("SUPPLY_SKU_UNIT_COST")).toBe("库存快照 SKU 单位成本");
     expect(selectionCostBasisLabel("MARKET_ESTIMATED_LANDED_COST")).toBe("演示快照估算到岸成本");
     expect(selectionGapLabel("MISSING_UNIT_COST: 缺少成本")).toBe("缺少单位成本");
+    expect(selectionGapLabel("MISSING_SKU_UNIT_COST: 匹配 SKU 缺少成本")).toBe("缺少单位成本");
+    expect(selectionGapLabel("MISSING_REFERENCE_PRICE")).toBe("缺少有效参考价");
+    expect(selectionGapLabel("MISSING_ESTIMATED_LANDED_COST")).toBe("缺少估算到岸成本");
     expect(selectionGapLabel("NO_SALES_IN_WINDOW")).toBe("窗口内无销量");
+    expect(selectionGapLabel("SKU_NOT_IN_WAREHOUSE: 未匹配")).toBe("候选 SKU 不在当前仓库");
+    expect(selectionGapLabel("NO_OWN_SALES_REVIEW_PROXY: 无自有销量")).toBe("缺少自有销量（用评论数代理）");
+    expect(selectionGapLabel("NO_AFTERSALES_SAMPLE: 无样本")).toBe("缺少售后样本");
+    expect(selectionGapLabel("SUPPLY_SCORECARD_INSUFFICIENT: 供应商 SUP-01")).toBe("供应商评分样本不足");
+    expect(selectionGapLabel("SUPPLY_SCORECARD_UNAVAILABLE: 无评分历史")).toBe("供应商评分不可用");
+    expect(selectionGapDetail("SUPPLY_SCORECARD_INSUFFICIENT: 供应商 SUP-01 评分卡状态 INSUFFICIENT_SAMPLE，不填补分数"))
+      .toBe("供应商 SUP-01 评分卡状态 样本不足，不填补分数");
+    expect(selectionGapDetail("NO_OWN_SALES_REVIEW_PROXY: 无自有销量，使用市场评论数代理"))
+      .toBe("无自有销量，使用市场评论数代理");
+    expect(selectionGapDetail("NO_SALES_IN_WINDOW")).toBe("");
+    expect(supplierScorecardStatusLabel("SCORED")).toBe("已评分");
+    expect(supplierScorecardStatusLabel("INSUFFICIENT_SAMPLE")).toBe("样本不足");
+    expect(supplierScorecardStatusLabel("INSUFFICIENT_TIMING")).toBe("履约时间样本不足");
+    expect(supplierScorecardStatusLabel("NO_SCORECARD")).toBe("无评分记录");
+    expect(supplierScorecardStatusLabel("NO_MATCHED_SKU")).toBe("未匹配 SKU");
+    expect(supplierScorecardStatusLabel(null)).toBe("—");
+    expect(snapshotSourceTypeLabel("DEMO_PUBLIC_SNAPSHOT")).toBe("合成演示市场快照");
+    expect(snapshotSourceTypeLabel("DEMO_OWN_PRODUCT_PROFILE")).toBe("合成演示自有商品档案");
+    expect(snapshotSourceTypeLabel("OTHER")).toBe("OTHER");
+    expect(citationSourceTypeLabel("sku")).toBe("商品档案");
+    expect(citationSourceTypeLabel("snapshot")).toBe("库存与市场快照");
+    expect(citationSourceTypeLabel("DOC-SUP-T1")).toBe("政策与文档");
+    expect(citationSourceTypeLabel("supply_policy")).toBe("供应策略");
+    expect(citationSourceTypeLabel("sql")).toBe("查询血缘");
     expect(selectionRecommendationSummary({ PRIORITIZE: 2, TEST: 1, WATCH: 0, AVOID: 1, INCOMPLETE: 3 }))
       .toBe("优先考虑 2 · 小范围测试 1 · 暂不推荐 1 · 数据不足 3");
     expect(selectionRecommendationSummary({})).toBe("暂无候选");
@@ -454,6 +487,25 @@ describe("presentation helpers", () => {
     expect(buildBusinessTimeline([{
       seq: 1, kind: "agent.completed", payload: { role: "replenishment", status: "COMPLETED" },
     }], "PRODUCT_SELECTION")[0]).toMatchObject({ title: "选品分析完成", statusLabel: "已完成" });
+  });
+
+  it("translates raw report enums into business wording while keeping identifiers", () => {
+    expect(reportBusinessText("候选 OFR-US-009 档位 PRIORITIZE，匹配 SKU-1005，总分 83。"))
+      .toBe("候选 OFR-US-009 档位 优先考虑，匹配 SKU-1005，总分 83。");
+    expect(reportBusinessText("SKU-1001 分类 STOCKOUT_RISK，建议补货 30 件，运输 air，预计成本 36000 分。"))
+      .toContain("断货风险");
+    expect(reportBusinessText("SKU-1001 分类 STOCKOUT_RISK，建议补货 30 件，运输 air，预计成本 36000 分。"))
+      .toContain("运输方式：空运");
+    expect(reportBusinessText("inventory_available_total=480.00 qty。")).toBe("可用库存总数=480.00 件。");
+    expect(reportBusinessText("建议数量在 SP-2027-04-v5 窗口内有效。")).toBe("建议数量在 策略 v5 窗口内有效。");
+    expect(reportBusinessText("SKU SKU-1001 保持原样。")).toBe("SKU SKU-1001 保持原样。");
+    expect(reportBusinessText(null)).toBe("");
+    expect(productCategoryLabel("electronics")).toBe("3C 配件");
+    expect(productCategoryLabel("HOME_STORAGE")).toBe("家居收纳");
+    expect(productCategoryLabel("final_sale")).toBe("清仓款");
+    expect(productCategoryLabel("standard")).toBe("标准款");
+    expect(productCategoryLabel("自定义品类")).toBe("自定义品类");
+    expect(productCategoryLabel(null)).toBe("");
   });
 
   it("distinguishes completed-run stream closure from connection failures", () => {
