@@ -1246,10 +1246,10 @@ export function timelineStreamStatusDisplay(input: {
   return { label: "正在连接实时进度…", color: "default", summary: "连接建立后会自动显示处理记录" };
 }
 
-export function summarizeEventBusiness(event: RunEvent): Pick<TimelineEventView, "title" | "detail" | "tone" | "statusLabel"> {
+export function summarizeEventBusiness(event: RunEvent, fallbackScene?: string | null): Pick<TimelineEventView, "title" | "detail" | "tone" | "statusLabel"> {
   const p = runEventPayload(event);
   const role = runEventText(p.role);
-  const eventScene = runEventText(p.scene);
+  const eventScene = runEventText(p.scene) || runEventText(fallbackScene);
   const roleName = role ? roleLabel(role, eventScene) : "处理角色";
 
   switch (event.kind) {
@@ -1405,7 +1405,7 @@ export function summarizeEventBusiness(event: RunEvent): Pick<TimelineEventView,
   }
 }
 
-export function buildBusinessTimeline(events: RunEvent[]): TimelineEventView[] {
+export function buildBusinessTimeline(events: RunEvent[], scene?: string | null): TimelineEventView[] {
   const ordered = [...events].sort((a, b) => (a.seq - b.seq) || ((a.id ?? 0) - (b.id ?? 0)));
   const items: TimelineEventView[] = [];
   const completedByAgent = new Map<string, number>();
@@ -1426,7 +1426,7 @@ export function buildBusinessTimeline(events: RunEvent[]): TimelineEventView[] {
         continue;
       }
     }
-    const base = summarizeEventBusiness(event);
+    const base = summarizeEventBusiness(event, scene);
     const item: TimelineEventView = {
       key: `${event.id ?? "seq"}-${event.seq}-${event.kind}`,
       ...base,

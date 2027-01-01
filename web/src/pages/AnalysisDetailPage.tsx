@@ -196,7 +196,7 @@ export default function AnalysisDetailPage() {
   const traceTab = (
     <div className="stack">
       <Card size="small" title="处理记录">
-        <TraceTimeline runId={data.run_id} taskStatus={data.status} live />
+        <TraceTimeline runId={data.run_id} taskStatus={data.status} scene={data.scene} live />
       </Card>
       <Row gutter={16}>
         <Col xs={24} lg={10}><BudgetCard budget={data.budget} /></Col>

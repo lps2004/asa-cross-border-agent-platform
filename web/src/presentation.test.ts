@@ -448,6 +448,12 @@ describe("presentation helpers", () => {
     expect(summarizeEventBusiness({
       seq: 1, kind: "agent.started", payload: { role: "replenishment", scene: "COMPETITOR_DIFF" },
     })).toMatchObject({ title: "竞品分析开始处理" });
+    expect(buildBusinessTimeline([{
+      seq: 1, kind: "agent.completed", payload: { role: "replenishment", status: "COMPLETED" },
+    }], "COMPETITOR_DIFF")[0]).toMatchObject({ title: "竞品分析完成", statusLabel: "已完成" });
+    expect(buildBusinessTimeline([{
+      seq: 1, kind: "agent.completed", payload: { role: "replenishment", status: "COMPLETED" },
+    }], "PRODUCT_SELECTION")[0]).toMatchObject({ title: "选品分析完成", statusLabel: "已完成" });
   });
 
   it("distinguishes completed-run stream closure from connection failures", () => {

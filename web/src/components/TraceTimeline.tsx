@@ -35,13 +35,14 @@ interface Props {
   live?: boolean;
   compact?: boolean;
   taskStatus?: string | null;
+  scene?: string | null;
 }
 
-export default function TraceTimeline({ runId, events: external, live = false, compact = false, taskStatus }: Props) {
+export default function TraceTimeline({ runId, events: external, live = false, compact = false, taskStatus, scene }: Props) {
   const stream = useEventStream(runId, live && !external);
   const events = external ?? stream.events;
   const showStreamState = live && !external;
-  const businessEvents = useMemo(() => buildBusinessTimeline(events), [events]);
+  const businessEvents = useMemo(() => buildBusinessTimeline(events, scene), [events, scene]);
   const status = timelineStreamStatusDisplay({
     taskStatus,
     connected: stream.connected,
