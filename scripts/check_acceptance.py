@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Validate M9 acceptance traceability: HUB-001..044, UAT-01..36, full_400, live UAT-29.
+"""Validate M9 acceptance traceability (HUB-044, UAT-36, full_400, live UAT-29) and
+the M20-M24 incremental acceptance mapping (v0.3-m20-m24-incremental).
 
 Run: python scripts/check_acceptance.py
 """
@@ -122,13 +123,97 @@ def check_full_400() -> dict:
     return doc
 
 
+def check_m20_m24_incremental() -> int:
+    """Validate the M20-M24 incremental mapping without touching the frozen M9 matrix."""
+    import hashlib
+
+    mapping = _load("acceptance/m20_m24_mapping.json")
+    assert mapping["version"] == "v0.3-m20-m24-incremental", mapping.get("version")
+    assert mapping["status"] == "PASSED", mapping.get("status")
+    assert mapping["frozen_baseline"]["uat_mapping"] == "v0.3-m9-uat"
+    assert mapping["frozen_baseline"]["hub_mapping"] == "v0.3-m9-hub"
+    expected_milestones = ["M20", "M21", "M22", "M23", "M24"]
+    assert mapping["milestones"] == expected_milestones, mapping.get("milestones")
+    items = mapping["items"]
+    assert mapping["total"] == len(items) == 17, (mapping["total"], len(items))
+    expected_ids = [
+        "INC-M20-01", "INC-M20-02",
+        "INC-M21-01", "INC-M21-02", "INC-M21-03",
+        "INC-M22-01", "INC-M22-02", "INC-M22-03", "INC-M22-04",
+        "INC-M23-01", "INC-M23-02", "INC-M23-03",
+        "INC-M24-01", "INC-M24-02", "INC-M24-03", "INC-M24-04", "INC-M24-05",
+    ]
+    assert [item["id"] for item in items] == expected_ids, [item["id"] for item in items]
+    seen_milestones = set()
+    by_id = {}
+    for item in items:
+        item_id = item["id"]
+        milestone = item["milestone"]
+        assert milestone in expected_milestones, item_id
+        assert item_id.startswith(f"INC-{milestone}-"), (item_id, milestone)
+        for field in ("capability", "acceptance", "implementation_paths", "tests", "evidence", "commands"):
+            assert item.get(field), f"{item_id} missing/empty {field}"
+        assert item["status"] == "PASSED", (item_id, item["status"])
+        for path in item["implementation_paths"] + item["tests"] + item["evidence"]:
+            assert _exists(path), f"{item_id} missing path: {path}"
+        seen_milestones.add(milestone)
+        by_id[item_id] = item
+    assert seen_milestones == set(expected_milestones), sorted(seen_milestones)
+
+    live_item = by_id["INC-M24-03"]
+    metrics = live_item["verified_metrics"]
+    report = _load("evals/reports/m24_live_multiagent_v1.json")
+    assert report["status"] == "EXECUTED", report.get("status")
+    gate = report["gate"]
+    summary = report["summary"]
+    meta = report["meta"]
+    actual = {
+        "dataset_version": meta["dataset_version"],
+        "cases_total": gate["cases_total"],
+        "executed": gate["executed"],
+        "passed": gate["passed"],
+        "failed": gate["failed"],
+        "threshold": gate["threshold"],
+        "veto_count": gate["veto_count"],
+        "live_calls": summary["live_calls"],
+        "live_tokens": summary["live_tokens"],
+        "avg_call_latency_ms": summary["avg_call_latency_ms"],
+        "duration_s": meta["duration_s"],
+        "checked_business_table_count": meta["checked_business_table_count"],
+        "business_tables_unchanged": meta["business_tables_unchanged"],
+    }
+    assert gate["overall"] == "PASS", gate
+    for key, expected in metrics.items():
+        assert actual.get(key) == expected, f"M24 report drift {key}: {actual.get(key)!r} != {expected!r}"
+    dataset_rel = "evals/datasets/m24_live_multiagent_12.jsonl"
+    assert meta["dataset"] == dataset_rel, meta.get("dataset")
+    assert hashlib.sha256((ROOT / dataset_rel).read_bytes()).hexdigest() == meta["dataset_sha256"]
+
+    doc = (ROOT / "acceptance/m20_m24_incremental_acceptance.md").read_text(encoding="utf-8")
+    for token in (
+        "v0.3-m20-m24-incremental",
+        "727 passed",
+        "Vitest 30",
+        "Playwright 11",
+        "12/12 PASS",
+        "veto=0",
+        "238,344",
+        "31 张",
+        *expected_ids,
+    ):
+        assert token in doc, f"m20_m24_incremental_acceptance.md missing {token!r}"
+    return len(items)
+
+
 def main() -> int:
     status = check_uat_mapping_and_live()
     check_hub_mapping()
     doc = check_full_400()
+    incremental = check_m20_m24_incremental()
     print(
         f"ACCEPTANCE MATRIX OK: hubs=44 uat={status['passed']}/36(v0.3-m9-uat) "
-        f"planned={status['planned']} full400={doc['gate']['overall']} live_uat29={'PASS' if status['live_pass'] else 'BLOCKED'}"
+        f"planned={status['planned']} full400={doc['gate']['overall']} live_uat29={'PASS' if status['live_pass'] else 'BLOCKED'} "
+        f"incremental={incremental}/{incremental}(v0.3-m20-m24-incremental)"
     )
     return 0
 

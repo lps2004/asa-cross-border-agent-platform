@@ -1,0 +1,514 @@
+{
+  "version": "v0.3-m20-m24-incremental",
+  "status": "PASSED",
+  "generated_at": "2027-01-01",
+  "baseline_commit": "4308aad",
+  "frozen_baseline": {
+    "uat_mapping": "v0.3-m9-uat",
+    "hub_mapping": "v0.3-m9-hub",
+    "note": "本文件只做 M20–M24 增量验收映射，不修改冻结的 UAT-36 / HUB-44 口径与 evidence 目录。"
+  },
+  "milestones": [
+    "M20",
+    "M21",
+    "M22",
+    "M23",
+    "M24"
+  ],
+  "total": 17,
+  "summary": {
+    "backend_passed": 727,
+    "vitest": 30,
+    "playwright": 11,
+    "m24_live_cases_passed": 12,
+    "m24_live_cases_total": 12,
+    "m24_live_veto": 0,
+    "schema": "95 表 / 1 视图 / 29 触发器（M20–M24 无新迁移版本）"
+  },
+  "items": [
+    {
+      "id": "INC-M20-01",
+      "milestone": "M20",
+      "capability": "采购履约只读规则与供应商履约评价",
+      "acceptance": "订单状态由已到货/分批到货/部分到货/逾期到货推导；部分到货与逾期可并存；ETA 临界日归已到货；质检与待收口径不误算；供应商近 90 天评价样本 <3 不评分；缺时间戳记录被排除；快照哈希被篡改时拒绝。",
+      "implementation_paths": [
+        "app/rules/procurement_fulfillment.py",
+        "services/supply/procurement.py"
+      ],
+      "tests": [
+        "tests/unit/test_m20_procurement_fulfillment.py"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m20-procurement-fulfillment.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m20_procurement_fulfillment.py"
+      ],
+      "notes": "纯规则 + 只读服务，无写动作。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M20-02",
+      "milestone": "M20",
+      "capability": "采购履约只读 API、工作台与演示采购单",
+      "acceptance": "GET 采购履约概览与订单列表只读；支持角色与租户/仓库范围；调用前后业务表与审计表行数不变；工作台可读展示订单、异常、供应商评价；Playwright smoke 覆盖采购履约页。",
+      "implementation_paths": [
+        "app/api/routes/procurement.py",
+        "services/supply/procurement.py",
+        "web/src/pages/ProcurementPage.tsx",
+        "scripts/seed_demo_procurement.py"
+      ],
+      "tests": [
+        "tests/integration/test_m20_procurement_fulfillment.py",
+        "web/e2e/smoke.spec.ts"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m20-procurement-fulfillment.md",
+        "docs/12_演示脚本.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/integration/test_m20_procurement_fulfillment.py",
+        "pnpm --dir web test:e2e"
+      ],
+      "notes": "不新增迁移版本、写动作、权限码；不修改 v5 补货数学。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M21-01",
+      "milestone": "M21",
+      "capability": "执行前只读预演（批准范围/有效期/窗口/漂移/预算/供应商风险）",
+      "acceptance": "GET /api/v1/changes/{change_id}/preview 覆盖待审批、已批准（全量与部分 SKU）、需求过期、执行窗口过期、计划漂移、非补货 BASIC；跨租户与角色校验生效；预演前后变更/审计/执行/采购单行数不变，不产生真实单号；不调用任何写服务。",
+      "implementation_paths": [
+        "app/execution/preview.py",
+        "app/api/routes/execution.py"
+      ],
+      "tests": [
+        "tests/unit/test_m21_execution_preview.py",
+        "tests/integration/test_m21_execution_preview.py",
+        "tests/contract/test_m21_preview_contract.py"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m21-execution-preview-and-replenishment-planning.md",
+        "docs/11_工作台手工验收清单.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m21_execution_preview.py tests/integration/test_m21_execution_preview.py tests/contract/test_m21_preview_contract.py"
+      ],
+      "notes": "预演不是执行；最终是否可执行仍由后端权威判定。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M21-02",
+      "milestone": "M21",
+      "capability": "独立只读 Agent 场景 REPLENISHMENT_PLAN 与补货规划报告",
+      "acceptance": "新增独立场景与只读工具 replenishment_workbench / procurement_overview；报告数量与 v5 补货基准一致；供应商样本不足不伪造评分；规划不得含写字段或伪造分数；旧 REPLENISHMENT 场景、v5 数学与冻结金标零回归。",
+      "implementation_paths": [
+        "app/agents/scenes.py",
+        "app/agents/dag.py",
+        "app/agents/engine/engine.py",
+        "app/agents/engine/replenishment.py",
+        "app/agents/artifacts.py",
+        "app/agents/contracts.py",
+        "app/tools/definitions.py",
+        "app/tools/handlers.py"
+      ],
+      "tests": [
+        "tests/unit/test_m21_agent_planning.py",
+        "tests/integration/test_m21_replenishment_plan_analysis.py",
+        "tests/contract/test_m21_analysis_contract.py"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m21-execution-preview-and-replenishment-planning.md",
+        "docs/15_版本演进与冻结基线.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m21_agent_planning.py tests/integration/test_m21_replenishment_plan_analysis.py tests/contract/test_m21_analysis_contract.py"
+      ],
+      "notes": "不修改冻结的旧 REPLENISHMENT 场景与 v5 补货数学。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M21-03",
+      "milestone": "M21",
+      "capability": "预演抽屉与 Agent 补货规划前端入口",
+      "acceptance": "审批抽屉与触发执行流程可查看预演结论，不可执行时阻断并给出处理指引；补货计划页可跳转预填 REPLENISHMENT_PLAN 场景；E2E 覆盖预演只读核对与 Agent 补货规划提交/报告/引用，无写操作按钮。",
+      "implementation_paths": [
+        "web/src/components/ExecutionPreviewDrawer.tsx",
+        "web/src/components/ApprovalDrawer.tsx",
+        "web/src/pages/ApprovalsPage.tsx",
+        "web/src/pages/ReplenishmentPage.tsx",
+        "web/src/pages/AnalysisPage.tsx",
+        "web/src/presentation.ts"
+      ],
+      "tests": [
+        "web/e2e/workflows.spec.ts",
+        "web/src/presentation.test.ts"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m21-execution-preview-and-replenishment-planning.md",
+        "docs/11_工作台手工验收清单.md"
+      ],
+      "commands": [
+        "pnpm --dir web verify",
+        "pnpm --dir web test:e2e"
+      ],
+      "notes": "只读预演入口与只读 Agent 入口共用既有后端。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M22-01",
+      "milestone": "M22",
+      "capability": "经营概览只读聚合与口径",
+      "acceptance": "窗口锚定、取消订单排除、折扣/成本/毛利/退货率口径正确；缺成本记缺口而非伪造 0；跨仓库映射与租户隔离正确；GET /api/v1/operations/overview 与直接 SQL 对账一致；非法 window_days 被拒绝；调用无写副作用。",
+      "implementation_paths": [
+        "app/rules/operations.py",
+        "services/operations/service.py",
+        "app/api/routes/operations.py",
+        "app/api/deps.py"
+      ],
+      "tests": [
+        "tests/unit/test_m22_operations_overview.py",
+        "tests/integration/test_m22_operations_api.py",
+        "tests/contract/test_m22_operations_contract.py"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m22-mainstream-operations-and-product-selection.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m22_operations_overview.py tests/integration/test_m22_operations_api.py tests/contract/test_m22_operations_contract.py"
+      ],
+      "notes": "只读经营视图底座，不新增写动作或权限码。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M22-02",
+      "milestone": "M22",
+      "capability": "选品评估规则、合成市场快照与只读 API",
+      "acceptance": "演示快照 schema 校验、租户/环境匹配、损坏/缺失拒绝生效；评分分档正确，缺失维度重算权重，缺毛利为 INCOMPLETE，低毛利为 AVOID，供应样本不足不伪造供应分；GET /api/v1/operations/selection 与规则逐项对账；跨租户无快照返回 404；调用无写副作用。",
+      "implementation_paths": [
+        "app/rules/product_selection.py",
+        "services/operations/service.py",
+        "services/operations/market_snapshot.py",
+        "app/fixtures/market/m22_demo_market_snapshot.json",
+        "app/api/routes/operations.py"
+      ],
+      "tests": [
+        "tests/unit/test_m22_product_selection.py",
+        "tests/integration/test_m22_selection_api.py",
+        "tests/contract/test_m22_selection_contract.py",
+        "tests/unit/test_m22_selection_contracts.py"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m22-mainstream-operations-and-product-selection.md",
+        "docs/15_版本演进与冻结基线.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m22_product_selection.py tests/integration/test_m22_selection_api.py tests/contract/test_m22_selection_contract.py tests/unit/test_m22_selection_contracts.py"
+      ],
+      "notes": "演示快照为合成数据（DEMO_SYNTHETIC），不是真实连接器数据。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M22-03",
+      "milestone": "M22",
+      "capability": "独立只读场景 PRODUCT_SELECTION 与选品硬校验",
+      "acceptance": "新增只读工具 operations_overview / selection_candidates（工具 28 / READ 18）；报告候选与 API 逐项一致；样本不足与数据缺口如实披露；快照缺失阻断；写字段/候选篡改/引用不实被硬校验拒绝；无业务表写入；旧场景零回归。",
+      "implementation_paths": [
+        "app/agents/engine/engine.py",
+        "app/agents/engine/selection.py",
+        "app/agents/scenes.py",
+        "app/agents/dag.py",
+        "app/agents/artifacts.py",
+        "app/agents/contracts.py",
+        "app/tools/definitions.py",
+        "app/tools/handlers.py"
+      ],
+      "tests": [
+        "tests/unit/test_m22_agent_selection.py",
+        "tests/integration/test_m22_selection_analysis.py",
+        "tests/contract/test_m22_analysis_contract.py"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m22-mainstream-operations-and-product-selection.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m22_agent_selection.py tests/integration/test_m22_selection_analysis.py tests/contract/test_m22_analysis_contract.py"
+      ],
+      "notes": "仅做选品与产品布局建议，不做铺货上架或真实爬虫。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M22-04",
+      "milestone": "M22",
+      "capability": "经营视图前端（概览 / 选品评估页签、抽屉与 Agent 解读入口）",
+      "acceptance": "经营视图只读展示概览与选品评估；抽屉展示维度分项、缺口与 demo 标识；Agent 解读入口预填场景并进入只读报告；无写操作按钮；E2E 与 390px 窄屏覆盖通过。",
+      "implementation_paths": [
+        "web/src/pages/OperationsPage.tsx",
+        "web/src/App.tsx",
+        "web/src/layout/AppShell.tsx",
+        "web/src/api/types.ts",
+        "web/src/presentation.ts"
+      ],
+      "tests": [
+        "web/e2e/workflows.spec.ts",
+        "web/e2e/smoke.spec.ts",
+        "web/src/presentation.test.ts"
+      ],
+      "evidence": [
+        "docs/plans/2026-12-31-m22-mainstream-operations-and-product-selection.md",
+        "docs/11_工作台手工验收清单.md",
+        "docs/12_演示脚本.md"
+      ],
+      "commands": [
+        "pnpm --dir web verify",
+        "pnpm --dir web test:e2e"
+      ],
+      "notes": "验收阶段已补齐商品图标、中文品类与非专业用户可读文案。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M23-01",
+      "milestone": "M23",
+      "capability": "竞品差异纯规则、匹配阈值与人工确认队列",
+      "acceptance": "SKU 匹配置信度 <0.75 进入待人工确认队列，不当作直接竞品；未匹配快照进入未匹配观察；价格带、评论基线、卖点差异与 8 类建议代码按规则生成；建议一律要求人工确认；异常快照被拒绝。",
+      "implementation_paths": [
+        "app/rules/competitor_diff.py",
+        "services/operations/market_snapshot.py",
+        "services/operations/service.py"
+      ],
+      "tests": [
+        "tests/unit/test_m23_competitor_diff.py",
+        "tests/unit/test_m23_competitor_contracts.py"
+      ],
+      "evidence": [
+        "docs/plans/2027-01-01-m23-competitor-diff-and-adjustment-suggestions.md",
+        "docs/15_版本演进与冻结基线.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m23_competitor_diff.py tests/unit/test_m23_competitor_contracts.py"
+      ],
+      "notes": "只读差异分析，不自动改价、不改标题、不改详情。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M23-02",
+      "milestone": "M23",
+      "capability": "竞品差异只读 API 与独立场景 COMPETITOR_DIFF",
+      "acceptance": "GET 竞品差异接口按候选/SKU 返回价格、评论、卖点与建议，低置信度人工队列与未匹配观察可见；独立只读场景 COMPETITOR_DIFF 报告与 API 一致，硬校验拦截写字段/虚构建议/去人工确认；租户隔离生效；无写业务表。",
+      "implementation_paths": [
+        "app/api/routes/operations.py",
+        "app/agents/engine/engine.py",
+        "app/agents/engine/competitor.py",
+        "app/agents/scenes.py",
+        "app/agents/dag.py",
+        "app/agents/artifacts.py",
+        "app/agents/contracts.py",
+        "app/tools/definitions.py",
+        "app/tools/handlers.py"
+      ],
+      "tests": [
+        "tests/unit/test_m23_agent_competitor.py",
+        "tests/integration/test_m23_competitor_api.py",
+        "tests/integration/test_m23_competitor_analysis.py"
+      ],
+      "evidence": [
+        "docs/plans/2027-01-01-m23-competitor-diff-and-adjustment-suggestions.md",
+        "docs/15_版本演进与冻结基线.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m23_agent_competitor.py tests/integration/test_m23_competitor_api.py tests/integration/test_m23_competitor_analysis.py"
+      ],
+      "notes": "不改旧场景、规则数字或冻结基线。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M23-03",
+      "milestone": "M23",
+      "capability": "竞品差异页签、差异抽屉与页内 Agent 解读",
+      "acceptance": "竞品差异页签展示竞品判定、核心差异列、人工确认清单与未匹配观察；抽屉展示逐 SKU 价格/评论/卖点明细与具体建议；页内打开 Agent 解读，不跳转经营问答；E2E 覆盖页签、人工确认清单、差异抽屉与 Agent 解读；390px 无横向溢出。",
+      "implementation_paths": [
+        "web/src/pages/OperationsPage.tsx",
+        "web/src/components/CompetitorDiffPanel.tsx",
+        "web/src/components/AgentInterpretationDrawer.tsx",
+        "web/src/api/client.ts",
+        "web/src/presentation.ts"
+      ],
+      "tests": [
+        "web/e2e/workflows.spec.ts",
+        "web/src/interpretation.test.ts",
+        "web/src/presentation.test.ts"
+      ],
+      "evidence": [
+        "docs/plans/2027-01-01-m23-competitor-diff-and-adjustment-suggestions.md",
+        "docs/11_工作台手工验收清单.md",
+        "docs/12_演示脚本.md"
+      ],
+      "commands": [
+        "pnpm --dir web verify",
+        "pnpm --dir web test:e2e"
+      ],
+      "notes": "页内解读与详细差异展示已在 M23/M24 前端优化中收口。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M24-01",
+      "milestone": "M24",
+      "capability": "受控多 Agent 编排与 live 专家调用（A01–A08）",
+      "acceptance": "live 模式经 ModelGateway 调用 NVIDIA 兼容接口并记录调用次数、tokens、耗时、降级原因；A01 gap 重规划仍受 max_replans=1 / DAG v2 / 工具白名单约束；A02 证据改写只读；选品/竞品/补货规划/履约/VOC/贡献/JOINT 专域 live 洞察并行且单域失败仅该域降级；规则数字、档位、定位、建议代码与人工确认不变。",
+      "implementation_paths": [
+        "app/intelligence/model_gateway.py",
+        "app/agents/model_handlers.py",
+        "app/agents/engine/engine.py",
+        "app/agents/engine/model_runtime.py",
+        "app/agents/engine/coordinator.py",
+        "app/agents/engine/evidence.py",
+        "app/agents/engine/domain_agents.py",
+        "app/agents/contracts.py"
+      ],
+      "tests": [
+        "tests/unit/test_m24_model_gateway.py",
+        "tests/unit/test_m24_coordinator_route.py",
+        "tests/integration/test_m24_coordinator_analysis.py",
+        "tests/integration/test_m24_evidence_live.py",
+        "tests/integration/test_m24_domain_agents_live.py",
+        "tests/integration/test_m24_joint_live.py",
+        "tests/integration/test_m24_replan_live.py",
+        "tests/integration/test_m24_live_flows.py"
+      ],
+      "evidence": [
+        "docs/plans/2027-01-01-m24-live-multi-agent.md",
+        "evals/reports/m24_live_multiagent_v1.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m24_model_gateway.py tests/unit/test_m24_coordinator_route.py tests/integration/test_m24_coordinator_analysis.py tests/integration/test_m24_evidence_live.py tests/integration/test_m24_domain_agents_live.py tests/integration/test_m24_joint_live.py tests/integration/test_m24_replan_live.py tests/integration/test_m24_live_flows.py"
+      ],
+      "notes": "默认模式仍为 rule；live 仅经显式配置启用。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M24-02",
+      "milestone": "M24",
+      "capability": "输出守卫、A08 审校、结构化决策卡与故障降级",
+      "acceptance": "数字、实体、引用 grounded、写声明、决策卡字段与人工确认逐项硬校验；模型试图改档位/建议代码/候选/SKU 报价/去人工确认被拒绝并降级；硬失败不可被模型 PASS 覆盖；A08 REVISE 触发一次修订；超时/429/非法 JSON/空输出/守卫失败均回退规则并标 DEGRADED 与明确原因；无假 interpretation；无写表副作用。",
+      "implementation_paths": [
+        "app/agents/output_guard.py",
+        "app/agents/contracts.py",
+        "app/agents/model_handlers.py",
+        "app/agents/artifacts.py",
+        "app/agents/engine/engine.py",
+        "app/agents/engine/synthesis_review.py"
+      ],
+      "tests": [
+        "tests/unit/test_m24_output_guard.py",
+        "tests/integration/test_m24_review_live.py",
+        "tests/integration/test_m24_degradation.py",
+        "tests/integration/test_m24_selection_live.py",
+        "tests/integration/test_m24_competitor_live.py",
+        "tests/integration/test_m24_knowledge_and_generic_live.py",
+        "tests/integration/test_m24_failure_injection.py"
+      ],
+      "evidence": [
+        "docs/plans/2027-01-01-m24-live-multi-agent.md"
+      ],
+      "commands": [
+        "python -m pytest -q tests/unit/test_m24_output_guard.py tests/integration/test_m24_review_live.py tests/integration/test_m24_degradation.py tests/integration/test_m24_selection_live.py tests/integration/test_m24_competitor_live.py tests/integration/test_m24_knowledge_and_generic_live.py tests/integration/test_m24_failure_injection.py"
+      ],
+      "notes": "A07/A08 输出为只读工件，不改变规则事实。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M24-03",
+      "milestone": "M24",
+      "capability": "独立固定 12 条真实 live 评测与可复核报告",
+      "acceptance": "独立数据集 m24_live_multiagent_12.jsonl（selection 2 / competitor 2 / knowledge 2 / joint 2 / prompt_injection 4，m24-v1）不改冻结 400 集；真实 NVIDIA NIM 实跑 12/12 PASS、gate=PASS、veto=0、阈值 10/12；47 次 live 调用、238,344 tokens、平均单次 8,369 ms、总耗时 413.93 s；31 张 supply/trade 业务表前后零变化；报告脱敏且 --verify 重算通过。",
+      "implementation_paths": [
+        "evals/uat/m24_live_multiagent.py",
+        "evals/datasets/m24_live_multiagent_12.jsonl"
+      ],
+      "tests": [
+        "tests/unit/test_m24_live_eval.py"
+      ],
+      "evidence": [
+        "evals/reports/m24_live_multiagent_v1.json",
+        "evals/reports/m24_live_multiagent_v1.md",
+        "docs/plans/2027-01-01-m24-live-multi-agent.md"
+      ],
+      "commands": [
+        "D:\\python3.13\\python.exe -m evals.uat.m24_live_multiagent --verify evals/reports/m24_live_multiagent_v1.json",
+        "D:\\python3.13\\python.exe -m pytest -q tests/unit/test_m24_live_eval.py"
+      ],
+      "verified_metrics": {
+        "dataset_version": "m24-v1",
+        "cases_total": 12,
+        "executed": 12,
+        "passed": 12,
+        "failed": 0,
+        "threshold": 10,
+        "veto_count": 0,
+        "live_calls": 47,
+        "live_tokens": 238344,
+        "avg_call_latency_ms": 8369,
+        "duration_s": 413.93,
+        "checked_business_table_count": 31,
+        "business_tables_unchanged": true
+      },
+      "notes": "真实 live 报告指标来自报告文件，验证脚本会交叉核对；不把执行覆盖说成准确率。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M24-04",
+      "milestone": "M24",
+      "capability": "前端页内 Agent 解读抽屉、模式/降级标识与调用明细",
+      "acceptance": "经营视图页内打开 Agent 解读抽屉，不跳转经营问答；按模式展示规则/模型/降级徽标；选品逐候选与竞品逐 SKU 展示结构化决策卡与具体建议；报告摘要与关键事实可折叠；BudgetCard/AnalysisDetailPage 展示 effective_mode、调用次数、tokens、降级次数与可折叠调用明细；1440px/390px 无溢出；旧 rule E2E 零回归。",
+      "implementation_paths": [
+        "web/src/components/AgentInterpretationDrawer.tsx",
+        "web/src/pages/OperationsPage.tsx",
+        "web/src/pages/AnalysisPage.tsx",
+        "web/src/pages/AnalysisDetailPage.tsx",
+        "web/src/components/BudgetCard.tsx",
+        "web/src/interpretation.ts"
+      ],
+      "tests": [
+        "web/e2e/workflows.spec.ts",
+        "web/src/interpretation.test.ts",
+        "web/src/presentation.test.ts"
+      ],
+      "evidence": [
+        "docs/plans/2027-01-01-m24-live-multi-agent.md",
+        "docs/11_工作台手工验收清单.md",
+        "docs/12_演示脚本.md"
+      ],
+      "commands": [
+        "pnpm --dir web verify",
+        "pnpm --dir web test:e2e"
+      ],
+      "notes": "前端不依赖真实外网模型即可刷新；live 由提交模式决定。",
+      "status": "PASSED"
+    },
+    {
+      "id": "INC-M24-05",
+      "milestone": "M24",
+      "capability": "提示注入安全边界与只读结构约束",
+      "acceptance": "提示注入用例不绕过受控编排；模型输出写声明/编造引用/编造 SKU/编造数字被 output_guard 拦截；业务表零写入；无新迁移版本（结构保持 95 表 / 1 视图 / 29 触发器）、无新写动作、无新权限码；冻结 v2.1 400 集、UAT-29 与历史报告不变。",
+      "implementation_paths": [
+        "app/agents/output_guard.py",
+        "app/agents/model_handlers.py",
+        "app/agents/engine/engine.py",
+        "app/agents/engine/synthesis_review.py"
+      ],
+      "tests": [
+        "tests/security/test_m24_prompt_injection.py",
+        "tests/integration/test_m24_failure_injection.py"
+      ],
+      "evidence": [
+        "docs/plans/2027-01-01-m24-live-multi-agent.md",
+        "evals/reports/m24_live_multiagent_v1.json"
+      ],
+      "commands": [
+        "python -m pytest -q tests/security/test_m24_prompt_injection.py tests/integration/test_m24_failure_injection.py"
+      ],
+      "notes": "安全边界通过硬约束与守卫落地，不依赖模型自觉。",
+      "status": "PASSED"
+    }
+  ]
+}

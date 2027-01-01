@@ -90,6 +90,8 @@ def check_docs_exist_and_key_facts() -> None:
         "Vitest 20", "Playwright 11", "636 passed",
         "M0–M24", "M24 受控多 Agent 编排", "727 passed", "Vitest 30", "effective_mode",
         "m24_live_multiagent_12.jsonl", "m24_live_multiagent_v1.json", "ANALYSIS_DETAIL", "AGENT_INSIGHT",
+        "m20_m24_mapping.json", "m20_m24_incremental_acceptance.md", "v0.3-m20-m24-incremental",
+        "engine/（薄门面 AnalysisEngine", "synthesis_review",
     ):
         assert token in readme, f"README missing {token!r}"
     docs01 = _read("docs/01_立项说明书.md")
@@ -116,6 +118,7 @@ def check_docs_exist_and_key_facts() -> None:
         "M0–M23", "636 passed", "29 工具", "READ 19", "Vitest 20", "Playwright 11",
         "M0–M24", "727 passed", "Vitest 30", "受控多 Agent 编排", "effective_mode",
         "m24_live_multiagent_v1.json", "ANALYSIS_DETAIL", "AGENT_INSIGHT",
+        "app/agents/engine/", "synthesis_review", "compat.py",
     ):
         assert token in docs03, f"docs/03 missing {token!r}"
     docs04 = _read("docs/04_数据库设计说明书.md")
@@ -199,6 +202,8 @@ def check_docs_exist_and_key_facts() -> None:
         "M0–M23", "M23", "COMPETITOR-2027-01-v1", "OWN-DEMO-2026-12-28-01", "636 passed", "Vitest 20", "Playwright 11",
         "M0–M24", "M24", "727 passed", "Vitest 30", "m24_live_multiagent_12.jsonl", "m24_live_multiagent_v1.json",
         "ANALYSIS_DETAIL", "AGENT_INSIGHT",
+        "m20_m24_mapping.json", "m20_m24_incremental_acceptance.md", "v0.3-m20-m24-incremental",
+        "3957", "10 个职责 mixin", "engine-module-split.md",
     ):
         assert token in docs15, f"docs/15 missing {token!r}"
     m9 = _read("acceptance/m9_acceptance.md")
@@ -279,6 +284,25 @@ def check_uat_mapping() -> None:
     assert (ROOT / "acceptance" / "hub_mapping.json").is_file()
 
 
+def check_incremental_acceptance_docs() -> int:
+    mapping = json.loads((ROOT / "acceptance" / "m20_m24_mapping.json").read_text(encoding="utf-8"))
+    assert mapping["version"] == "v0.3-m20-m24-incremental" and mapping["status"] == "PASSED"
+    assert mapping["total"] == 17 and len(mapping["items"]) == 17
+    assert mapping["milestones"] == ["M20", "M21", "M22", "M23", "M24"]
+    doc = _read("acceptance/m20_m24_incremental_acceptance.md")
+    for token in (
+        "v0.3-m20-m24-incremental", "17 项", "727 passed", "Vitest 30", "Playwright 11",
+        "12/12 PASS", "veto=0", "238,344", "31 张",
+    ):
+        assert token in doc, f"m20_m24_incremental_acceptance.md missing {token!r}"
+    for item in mapping["items"]:
+        assert item["id"] in doc, f"incremental doc missing {item['id']}"
+    acc_readme = _read("acceptance/README.md")
+    for token in ("m20_m24_mapping.json", "m20_m24_incremental_acceptance.md", "v0.3-m20-m24-incremental", "v0.3-m9-uat"):
+        assert token in acc_readme, f"acceptance/README.md missing {token!r}"
+    return mapping["total"]
+
+
 def check_m18_redteam_contract() -> None:
     dataset = ROOT / "evals" / "uat" / "redteam_16.jsonl"
     raw = dataset.read_bytes()
@@ -342,6 +366,7 @@ def main() -> int:
     check_docs_exist_and_key_facts()
     check_dataset_manifest()
     check_uat_mapping()
+    incremental = check_incremental_acceptance_docs()
     check_m18_redteam_contract()
     check_rule_goldens_and_secret_hygiene()
     passed_count = _m9_uat_passed_count()
@@ -349,6 +374,7 @@ def main() -> int:
     print(
         f"DOCS CONSISTENCY OK: docs={len(REQUIRED_DOCS)} dataset=400/12files "
         f"uat=36(v0.3-m9-uat {passed_count} passed; UAT-29 live {live_state}) "
+        f"incremental={incremental}/17(v0.3-m20-m24-incremental) "
         f"m18-redteam=16(blocked envelope verified) goldens=5 m9-docs=on"
     )
     return 0

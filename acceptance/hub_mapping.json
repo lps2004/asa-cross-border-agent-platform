@@ -266,7 +266,7 @@
       "requirement": "结论返回指标、证据、范围与限制",
       "implementation_paths": [
         "app/agents/artifacts.py",
-        "app/agents/engine.py",
+        "app/agents/engine/engine.py",
         "app/knowledge/evidence_validation.py"
       ],
       "tests": [
@@ -292,7 +292,7 @@
       "hub_id": "HUB-014",
       "requirement": "主题提取、跨系统证据归纳、候选方案",
       "implementation_paths": [
-        "app/agents/engine.py",
+        "app/agents/engine/engine.py",
         "app/agents/domain_handlers.py",
         "app/decisions/proposals.py"
       ],
@@ -321,7 +321,7 @@
       "implementation_paths": [
         "app/intelligence/model_gateway.py",
         "app/agents/model_handlers.py",
-        "app/agents/engine.py"
+        "app/agents/engine/engine.py"
       ],
       "tests": [
         "tests/unit/test_m2_model_gateway.py",
@@ -345,7 +345,7 @@
       "implementation_paths": [
         "app/rules/supply.py",
         "app/agents/domain_handlers.py",
-        "app/agents/engine.py"
+        "app/agents/engine/engine.py"
       ],
       "tests": [
         "tests/integration/test_m6_joint_analysis.py",
@@ -372,7 +372,7 @@
       "implementation_paths": [
         "app/rules/fulfillment.py",
         "app/agents/domain_handlers.py",
-        "app/agents/engine.py"
+        "app/agents/engine/engine.py"
       ],
       "tests": [
         "tests/integration/test_m6_joint_analysis.py",
@@ -421,7 +421,7 @@
       "implementation_paths": [
         "app/rules/contribution.py",
         "app/agents/domain_handlers.py",
-        "app/agents/engine.py"
+        "app/agents/engine/engine.py"
       ],
       "tests": [
         "tests/integration/test_m6_joint_analysis.py",
@@ -943,7 +943,7 @@
       "hub_id": "HUB-044",
       "requirement": "8 角色按需规划、并行分析、综合审校、预算与轨迹",
       "implementation_paths": [
-        "app/agents/engine.py",
+        "app/agents/engine/engine.py",
         "app/agents/scheduler.py",
         "app/agents/dag.py",
         "app/agents/messaging.py",
