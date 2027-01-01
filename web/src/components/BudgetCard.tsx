@@ -1,5 +1,6 @@
 import { Card, Empty, Progress, Tag, Typography } from "antd";
 import { modeLabel } from "../presentation";
+import { effectiveModeText, modelCallRows, modelUsageSummary } from "../interpretation";
 import type { Json } from "../api/types";
 
 interface Props {
@@ -28,6 +29,9 @@ export default function BudgetCard({ budget, title = "共享预算使用" }: Pro
   const tokens = num(budget.tokens);
   const replansUsed = num(budget.replans_used);
   const maxReplans = num(budget.max_replans ?? limits.max_replans);
+  const usage = modelUsageSummary(budget);
+  const calls = modelCallRows(budget);
+  const degradedMode = Boolean(usage.requestedMode === "live" && usage.effectiveMode && usage.effectiveMode !== "live");
 
   return (
     <Card size="small" title={title}>
@@ -57,10 +61,67 @@ export default function BudgetCard({ budget, title = "共享预算使用" }: Pro
           <Tag>重规划 {replansUsed} / {maxReplans || "—"}</Tag>
           <Tag color={tokens > 0 ? "blue" : "default"}>tokens {tokens}</Tag>
           <Tag color={budget.requested_mode ? "geekblue" : "default"}>请求模式 {modeLabel(budget.requested_mode ? String(budget.requested_mode) : null)}</Tag>
+          {Boolean(budget.effective_mode) && (
+            <Tag color={degradedMode ? "orange" : (budget.effective_mode === "live" ? "blue" : "default")}>
+              实际模式 {modeLabel(String(budget.effective_mode))}
+            </Tag>
+          )}
           {Boolean(used.cancelled) && <Tag color="red">已取消</Tag>}
           {Boolean(budget.error_code) && <Tag color="red">错误码 {String(budget.error_code)}</Tag>}
         </div>
+        {degradedMode && (
+          <Typography.Text type="warning">
+            {effectiveModeText(usage.requestedMode, usage.effectiveMode)}：模型解读未通过或不可用，结论来自可核验的规则结果。
+          </Typography.Text>
+        )}
         {Boolean(used.cancelled) && <Typography.Text type="danger">预算已取消，后续调用被拒绝。</Typography.Text>}
+
+        <div className="budget-model-usage" aria-label="模型调用汇总">
+          <div className="gap-8">
+            <Tag color={usage.liveCalls > 0 ? "blue" : "default"}>模型成功 {usage.liveCalls}</Tag>
+            <Tag color={usage.degradedCalls > 0 ? "orange" : "default"}>模型降级 {usage.degradedCalls}</Tag>
+            <Tag>规则基线 {usage.ruleCalls}</Tag>
+            {usage.scriptedCalls > 0 && <Tag>脚本 {usage.scriptedCalls}</Tag>}
+            <Tag>模型 tokens {usage.totalTokens}</Tag>
+            {usage.latencyMs > 0 && <Tag>模型耗时 {usage.latencyMs} ms</Tag>}
+          </div>
+        </div>
+
+        {calls.length > 0 ? (
+          <details className="section-disclosure budget-model-calls">
+            <summary>
+              <span className="section-disclosure-heading">
+                <span className="section-disclosure-title">模型调用明细</span>
+                <span className="section-disclosure-meta">共 {calls.length} 次 · 含降级 {usage.degradedCalls} 次</span>
+              </span>
+              <span className="section-disclosure-chevron" aria-hidden="true" />
+            </summary>
+            <div className="section-disclosure-body">
+              <div className="model-call-list">
+                {calls.map((call, index) => (
+                  <div className="model-call-row" key={`${call.purpose}-${index}`}>
+                    <div className="model-call-head">
+                      <span className="model-call-purpose">{call.purposeLabel}</span>
+                      <Tag color={call.statusColor}>{call.statusLabel}</Tag>
+                    </div>
+                    <div className="model-call-meta">
+                      <span>模式：{call.modeLabel}</span>
+                      <span>模型：{call.model}</span>
+                      <span>耗时：{call.latencyMs} ms</span>
+                      <span>tokens：{call.totalTokens}</span>
+                      <span>尝试：{call.attempts} 次</span>
+                    </div>
+                    {call.degraded && call.reason && (
+                      <div className="model-call-reason">降级原因：{call.reason}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </details>
+        ) : (
+          <Typography.Text type="secondary" className="identity-meta">规则模式未调用模型，模型明细为空。</Typography.Text>
+        )}
       </div>
     </Card>
   );

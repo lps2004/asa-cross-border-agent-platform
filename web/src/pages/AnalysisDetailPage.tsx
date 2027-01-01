@@ -9,7 +9,7 @@ import ReportView from "../components/ReportView";
 import EvidenceDrawer from "../components/EvidenceDrawer";
 import TraceTimeline from "../components/TraceTimeline";
 import BudgetCard from "../components/BudgetCard";
-import { analysisStatusDisplay, modeDescription, modeLabel, nodeStatusDisplay, roleLabel, skipReasonLabel } from "../presentation";
+import { analysisStatusDisplay, degradedReasonLabel, modeDescription, modeLabel, nodeStatusDisplay, roleLabel, skipReasonLabel } from "../presentation";
 
 const TERMINAL = new Set(["COMPLETED", "DEGRADED", "BLOCKED", "FAILED"]);
 
@@ -232,6 +232,11 @@ export default function AnalysisDetailPage() {
             <Tooltip title={modeDescription(data.mode) || undefined}>
               <Tag>{modeLabel(data.mode)}</Tag>
             </Tooltip>
+            {data.effective_mode && data.effective_mode !== data.mode && (
+              <Tooltip title="模型调用或校验未通过时自动降级，实际结论来自规则模式">
+                <Tag color="orange">实际：{modeLabel(data.effective_mode)}</Tag>
+              </Tooltip>
+            )}
           </Space>
           <div className="page-subtitle mt-8">{data.question}</div>
           {modeDescription(data.mode) && <div className="identity-meta mt-8">{modeDescription(data.mode)}</div>}
@@ -244,8 +249,16 @@ export default function AnalysisDetailPage() {
       {isDegraded && (
         <Alert
           type="warning" showIcon className="alert-banner"
-          message={`降级结果（DEGRADED）· 原因码 ${data.degraded_reason ?? "见 budget.error_code"}`}
-          description="模型能力降级后只保留可核验的规则结论，不应当作完整成功结果使用。"
+          message={degradedReasonLabel(data.degraded_reason)}
+          description={(
+            <div>
+              <div>模型能力降级后只保留可核验的规则结论，不应当作完整成功结果使用。</div>
+              <details className="tech-details">
+                <summary>技术明细</summary>
+                <div>原因码：{data.degraded_reason ?? String(data.budget?.error_code ?? "见预算明细")}；请求模式 {modeLabel(data.mode)}，实际模式 {modeLabel(data.effective_mode || "rule")}。</div>
+              </details>
+            </div>
+          )}
         />
       )}
       {isBlocked && (

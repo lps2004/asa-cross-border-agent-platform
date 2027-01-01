@@ -11,8 +11,11 @@ import type {
   CompetitorSuggestion,
 } from "../api/types";
 import {
+  competitorCoreDiff,
   competitorGapLabel,
+  competitorMatchReasonLines,
   competitorMatchStatusDisplay,
+  competitorMatchSummary,
   competitorPositioningDisplay,
   competitorPriorityDisplay,
   competitorPrioritySummary,
@@ -22,16 +25,12 @@ import {
   formatCurrencyCents,
   productCategoryLabel,
   productDisplay,
+  signedBpsText,
   snapshotSourceTypeLabel,
 } from "../presentation";
+import ProductIcon from "./ProductIcon";
 
 const POSITIONING_ORDER = ["PREMIUM", "PARITY", "VALUE", "UNKNOWN"];
-
-function signedBps(value?: number | null): string {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
-  const pct = Number(value) / 100;
-  return `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
-}
 
 function SuggestionTags({ suggestions }: { suggestions: CompetitorSuggestion[] }) {
   if (suggestions.length === 0) return <span className="muted">暂无建议</span>;
@@ -106,10 +105,15 @@ function CompetitorDiffDrawer({
     return <Drawer open={open} onClose={onClose} width={680} title="竞品差异依据" />;
   }
   const product = productDisplay(row.sku_id, row.product_title);
+  const categoryLabel = product.category !== "其他商品"
+    ? product.category
+    : (productCategoryLabel(row.category) || product.category);
   const positioning = competitorPositioningDisplay(row.positioning);
   const price = row.price_comparison;
   const review = row.review_comparison;
   const selling = row.selling_point_comparison;
+  const core = competitorCoreDiff(row, currency);
+  const matchLines = competitorMatchReasonLines(row, threshold);
   const rating = review.average_rating_x100 === null ? "—" : (review.average_rating_x100 / 100).toFixed(2);
 
   return (
@@ -124,11 +128,21 @@ function CompetitorDiffDrawer({
         <Typography.Title level={5} style={{ margin: "0 0 6px" }}>{product.name}</Typography.Title>
         <Space size={6} wrap className="mb-12">
           <Tag color={positioning.color}>{positioning.label}</Tag>
-          <Tag>{productCategoryLabel(row.category) || product.category}</Tag>
+          <Tag>{categoryLabel}</Tag>
           <Tag>已确认竞品 {row.confirmed_offer_count} 条</Tag>
           {row.pending_offer_count > 0 && <Tag color="orange">待确认匹配 {row.pending_offer_count} 条</Tag>}
         </Space>
-        <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
+        <div className="operations-reason-callout">
+          <div className="section-label">一句话竞品差异结论</div>
+          <p className="operations-reason-main">{core.sentence}</p>
+        </div>
+        <div className="competitor-match-basis">
+          <div className="section-label">为什么算竞品</div>
+          <ul className="operations-gap-list">
+            {matchLines.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+        </div>
+        <Descriptions size="small" column={{ xs: 1, sm: 2 }} className="mt-8">
           <Descriptions.Item label="SKU / 规格">{row.sku_id} · {product.spec}</Descriptions.Item>
           <Descriptions.Item label="我方参考价">
             {formatCurrencyCents(row.own_reference_price_cents, currency)}
@@ -164,8 +178,8 @@ function CompetitorDiffDrawer({
             <Descriptions.Item label="竞品中位价">{formatCurrencyCents(price.median_price_cents, currency)}</Descriptions.Item>
             <Descriptions.Item label="竞品最高价">{formatCurrencyCents(price.highest_price_cents, currency)}</Descriptions.Item>
             <Descriptions.Item label="促销 offer">{price.promo_offer_count} 条</Descriptions.Item>
-            <Descriptions.Item label="我方相对最低价">{signedBps(price.own_vs_lowest_bps)}</Descriptions.Item>
-            <Descriptions.Item label="我方相对中位价">{signedBps(price.own_vs_median_bps)}</Descriptions.Item>
+            <Descriptions.Item label="我方相对最低价">{signedBpsText(price.own_vs_lowest_bps)}</Descriptions.Item>
+            <Descriptions.Item label="我方相对中位价">{signedBpsText(price.own_vs_median_bps)}</Descriptions.Item>
           </Descriptions>
         )}
       </div>
@@ -443,30 +457,40 @@ export default function CompetitorDiffPanel({
     {
       title: "商品 / SKU",
       key: "product",
-      width: 200,
+      width: 184,
       render: (_: unknown, row) => {
         const product = productDisplay(row.sku_id, row.product_title);
+        const categoryLabel = product.category !== "其他商品"
+          ? product.category
+          : (productCategoryLabel(row.category) || product.category);
         return (
-          <div>
-            <div className="replenishment-sku-title">{product.name}</div>
-            <div className="identity-meta">{row.sku_id} · {productCategoryLabel(row.category) || product.category} · {product.spec}</div>
+          <div className="replenishment-product-cell operations-product-cell">
+            <span className={`replenishment-product-icon tone-${product.categoryKey}`} aria-hidden="true">
+              <ProductIcon categoryKey={product.categoryKey} />
+            </span>
+            <div className="replenishment-product-copy">
+              <div className="replenishment-product-name">{product.name}</div>
+              <div className="replenishment-product-meta">{row.sku_id} · {categoryLabel} · {product.spec}</div>
+            </div>
           </div>
         );
       },
     },
     {
-      title: "价格定位",
-      key: "positioning",
-      width: 132,
+      title: "竞品判定",
+      key: "match",
+      width: 184,
       render: (_: unknown, row) => {
         const meta = competitorPositioningDisplay(row.positioning);
+        const match = competitorMatchSummary(row, data.match_confidence_threshold);
         return (
           <div>
             <Tag color={meta.color}>{meta.label}</Tag>
-            <div className="identity-meta">
-              已确认 {row.confirmed_offer_count} 条{row.pending_offer_count > 0 ? ` · 待确认 ${row.pending_offer_count} 条` : ""}
-              {row.data_gaps.length > 0 ? ` · 缺口 ${row.data_gaps.length} 项` : ""}
-            </div>
+            <div className="operations-match-headline">{match.headline}</div>
+            <div className="identity-meta">{match.detail}</div>
+            {row.data_gaps.length > 0 && (
+              <div className="identity-meta">数据缺口 {row.data_gaps.length} 项</div>
+            )}
           </div>
         );
       },
@@ -474,7 +498,7 @@ export default function CompetitorDiffPanel({
     {
       title: "我方参考价 / 估算毛利",
       key: "own",
-      width: 132,
+      width: 116,
       render: (_: unknown, row) => (
         <div>
           <div className="operations-money">{formatCurrencyCents(row.own_reference_price_cents, snapshot.currency)}</div>
@@ -485,7 +509,7 @@ export default function CompetitorDiffPanel({
     {
       title: "竞品价格带（已确认）",
       key: "range",
-      width: 174,
+      width: 148,
       render: (_: unknown, row) => {
         const price = row.price_comparison;
         if (price.status === "NO_CONFIRMED_OFFER" || price.lowest_price_cents === null) {
@@ -500,23 +524,30 @@ export default function CompetitorDiffPanel({
       },
     },
     {
-      title: "相对最低价",
-      key: "gap",
-      width: 92,
-      render: (_: unknown, row) => (
-        <span className="operations-money">{signedBps(row.price_comparison.own_vs_lowest_bps)}</span>
-      ),
+      title: "核心差异",
+      key: "core",
+      width: 230,
+      render: (_: unknown, row) => {
+        const core = competitorCoreDiff(row, snapshot.currency);
+        return (
+          <div className="competitor-core-diff">
+            <div className="competitor-core-diff-line"><span className="identity-meta">价格</span>{core.price}</div>
+            <div className="competitor-core-diff-line"><span className="identity-meta">口碑</span>{core.review}</div>
+            <div className="competitor-core-diff-line"><span className="identity-meta">卖点</span>{core.sellingPoint}</div>
+          </div>
+        );
+      },
     },
     {
       title: "调整建议",
       key: "suggestions",
-      width: 196,
+      width: 164,
       render: (_: unknown, row) => <SuggestionTags suggestions={row.suggestions} />,
     },
     {
       title: "操作",
       key: "action",
-      width: 88,
+      width: 80,
       render: (_: unknown, row) => (
         <Button
           type="link"
@@ -671,7 +702,7 @@ export default function CompetitorDiffPanel({
               pagination={false}
               columns={rowColumns}
               dataSource={data.rows}
-              scroll={{ x: 1014 }}
+              scroll={{ x: 1106 }}
               className="operations-table competitor-diff-table"
             />
           </>

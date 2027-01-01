@@ -37,6 +37,7 @@ class ModelConfig:
     retry_backoff_s: float = 0.5
     max_tokens: int = 1024
     temperature: float = 0.0
+    enable_thinking: bool = False
 
     @classmethod
     def from_env(cls) -> "ModelConfig":
@@ -47,6 +48,7 @@ class ModelConfig:
         timeout_raw = os.environ.get("ASA_LLM_TIMEOUT_S", "20")
         retries_raw = os.environ.get("ASA_LLM_MAX_RETRIES", "1")
         backoff_raw = os.environ.get("ASA_LLM_RETRY_BACKOFF_S", "0.5")
+        thinking_raw = (os.environ.get("ASA_LLM_ENABLE_THINKING") or "0").strip().lower()
         return cls(
             mode=mode,
             base_url=os.environ.get("ASA_LLM_BASE_URL") or DEFAULT_BASE_URL,
@@ -56,6 +58,7 @@ class ModelConfig:
             timeout_s=float(timeout_raw),
             max_retries=max(0, int(retries_raw)),
             retry_backoff_s=max(0.0, float(backoff_raw)),
+            enable_thinking=thinking_raw in {"1", "true", "yes", "on"},
         )
 
 
@@ -99,13 +102,32 @@ def _validate_messages(messages: Any) -> None:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "each message needs string role/content")
 
 
+def _strip_code_fence(content: str) -> str:
+    text = content.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].strip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    # Some providers append a closing fence without opening one; strip only
+    # trailing fence/backtick noise, still requiring the JSON value itself to
+    # pass the full JSON Schema below.
+    return text.rstrip("`").rstrip()
+
+
 def _parse_structured(content: str, schema: dict[str, Any] | None) -> Any | None:
     if schema is None:
         return None
+    text = _strip_code_fence(content)
     try:
-        parsed = json.loads(content.strip())
+        parsed = json.loads(text)
     except (ValueError, TypeError) as exc:
-        raise AppError(ErrorCode.MODEL_OUTPUT_INVALID, "model output is not valid JSON") from exc
+        try:
+            parsed, _end = json.JSONDecoder().raw_decode(text)
+        except (ValueError, TypeError):
+            raise AppError(ErrorCode.MODEL_OUTPUT_INVALID, "model output is not valid JSON") from exc
     try:
         jsonschema.Draft202012Validator(schema).validate(parsed)
     except jsonschema.ValidationError as exc:
@@ -195,9 +217,14 @@ class ModelGateway:
         budget: RunBudget | None = None,
         timeout_s: float | None = None,
         max_retries: int | None = None,
+        max_tokens: int | None = None,
     ) -> ModelResponse:
         if not isinstance(purpose, str) or not purpose.strip():
             raise AppError(ErrorCode.INVALID_ARGUMENT, "purpose is required")
+        if max_tokens is not None and (isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens <= 0):
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "max_tokens must be a positive integer")
+        if timeout_s is not None and float(timeout_s) <= 0:
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "timeout_s must be positive")
         _validate_messages(messages)
         started = time.monotonic()
         mode = self.config.mode
@@ -214,8 +241,9 @@ class ModelGateway:
         return self._call_live(
             purpose=purpose, messages=messages, response_schema=response_schema,
             budget=budget, started=started,
-            timeout_s=timeout_s if timeout_s is not None else self.config.timeout_s,
+            timeout_s=float(timeout_s) if timeout_s is not None else self.config.timeout_s,
             max_retries=self.config.max_retries if max_retries is None else max(0, int(max_retries)),
+            max_tokens=self.config.max_tokens if max_tokens is None else int(max_tokens),
         )
 
     def _retry_after_failure(self, attempt: int, max_retries: int, purpose: str) -> None:
@@ -236,6 +264,7 @@ class ModelGateway:
         started: float,
         timeout_s: float,
         max_retries: int,
+        max_tokens: int,
     ) -> ModelResponse:
         if not self.config.api_key:
             raise AppError(ErrorCode.MODEL_UNAVAILABLE, "ASA_LLM_API_KEY is not configured")
@@ -257,9 +286,11 @@ class ModelGateway:
                 payload = {
                     "model": model_name,
                     "messages": messages,
-                    "max_tokens": self.config.max_tokens,
+                    "max_tokens": max_tokens,
                     "temperature": self.config.temperature,
                 }
+                if not self.config.enable_thinking:
+                    payload["chat_template_kwargs"] = {"enable_thinking": False}
                 for attempt in range(max_retries + 1):
                     if budget is not None:
                         budget.reserve_model_call()
@@ -332,11 +363,15 @@ class ModelGateway:
         *,
         response_schema: dict[str, Any] | None = None,
         budget: RunBudget | None = None,
+        timeout_s: float | None = None,
+        max_retries: int | None = None,
+        max_tokens: int | None = None,
     ) -> ModelResponse:
         """On live/scripted failure fall back to deterministic rule handler; mark degraded explicitly."""
         try:
             return self.call(
                 purpose, messages, response_schema=response_schema, budget=budget,
+                timeout_s=timeout_s, max_retries=max_retries, max_tokens=max_tokens,
             )
         except AppError as exc:
             if exc.code not in {

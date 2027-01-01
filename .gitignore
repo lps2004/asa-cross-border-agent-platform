@@ -58,3 +58,5 @@ evals/reports/*
 !evals/reports/redteam_16_live_v1.json
 !evals/reports/full_400_v1.md
 !evals/reports/full_400_v1.json
+!evals/reports/m24_live_multiagent_v1.md
+!evals/reports/m24_live_multiagent_v1.json

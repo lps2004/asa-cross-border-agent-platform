@@ -19,6 +19,7 @@ export interface AnalysisTask {
   analysis_id: string;
   status: string;
   mode: string;
+  effective_mode?: string | null;
   question: string;
   plan_version: number;
   scene?: string | null;

@@ -357,7 +357,7 @@ CREATE TABLE agent_artifacts (
   payload_json JSON NOT NULL,
   digest       CHAR(64) NOT NULL,
   created_at   DATETIME(3) NOT NULL,
-  CONSTRAINT ck_artifact_kind CHECK (kind IN ('EVIDENCE_BUNDLE','ANALYSIS_REPORT','PROPOSAL_BRIEF','EXECUTION_RESULT','REVIEW_VERDICT')),
+  CONSTRAINT ck_artifact_kind CHECK (kind IN ('EVIDENCE_BUNDLE','ANALYSIS_REPORT','PROPOSAL_BRIEF','EXECUTION_RESULT','REVIEW_VERDICT','ANALYSIS_DETAIL','AGENT_INSIGHT')),
   CONSTRAINT fk_artifact_task FOREIGN KEY (analysis_id) REFERENCES analysis_tasks(analysis_id),
   KEY ix_artifact_task (analysis_id, plan_version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

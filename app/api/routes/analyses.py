@@ -56,6 +56,12 @@ def _task_scene(row: dict[str, Any]) -> str | None:
     return None
 
 
+def _effective_mode(task: dict[str, Any], budget: Any) -> str:
+    if isinstance(budget, dict) and isinstance(budget.get("effective_mode"), str):
+        return budget["effective_mode"]
+    return "rule" if task.get("status") == "DEGRADED" else str(task.get("mode") or "rule")
+
+
 def _intel_conn(ctx: AuthContext):
     return business_connect("intel", ctx.runtime.database, autocommit=True, dict_cursor=True)
 
@@ -116,6 +122,7 @@ def list_analyses(
         conn.close()
     items = [{
         "analysis_id": r["analysis_id"], "status": r["status"], "mode": r["mode"],
+        "effective_mode": _effective_mode(r, _parse_json(r.get("budget_json")) or {}),
         "question": r["question"], "plan_version": int(r["plan_version"]),
         "scene": _task_scene(r),
         "session_id": r.get("session_id"), "run_id": r.get("run_id"),
@@ -162,6 +169,7 @@ def get_analysis(analysis_id: str, ctx: AuthContext = Depends(require_auth)) -> 
         conn.close()
     return {
         "analysis_id": task["analysis_id"], "status": task["status"], "mode": task["mode"],
+        "effective_mode": _effective_mode(task, budget),
         "question": task["question"], "plan_version": plan_version,
         "scene": scene or _task_scene(task),
         "snapshot_id": task.get("snapshot_id"), "report_id": task.get("report_id"),

@@ -230,12 +230,25 @@ def build_default_handlers(
             compact_candidates.append({
                 "offer_id": c.get("offer_id"),
                 "matched_sku_id": c.get("matched_sku_id"),
+                "title": str(c.get("title") or ""),
+                "category": str(c.get("category") or ""),
+                "platform_label": str(c.get("platform_label") or ""),
+                "competitor_name": str(c.get("competitor_name") or ""),
+                "price_cents": int(c.get("price_cents") or 0),
+                "currency": str(c.get("currency") or ""),
+                "rating": c.get("rating"),
+                "review_count": c.get("review_count"),
                 "recommendation": c.get("recommendation"),
                 "score_total": c.get("score_total"),
                 "score_breakdown": dict(c.get("score_breakdown") or {}),
                 "missing_dimensions": list(c.get("missing_dimensions") or []),
                 "margin_rate_bps": c.get("margin_rate_bps"),
                 "data_gaps": list(c.get("data_gaps") or []),
+                "reasons": list(c.get("reasons") or []),
+                "citations": list(c.get("citations") or []),
+                "source_ref": str(c.get("source_ref") or ""),
+                "data_origin": str(c.get("data_origin") or ""),
+                "collected_at": str(c.get("collected_at") or ""),
             })
         result = {
             "warehouse_id": data.get("warehouse_id"),
@@ -306,6 +319,7 @@ def build_default_handlers(
                         "code": s.get("code"),
                         "priority": s.get("priority"),
                         "title": s.get("title"),
+                        "detail": str(s.get("detail") or ""),
                         "requires_manual_confirmation": bool(s.get("requires_manual_confirmation")),
                     }
                     for s in row.get("suggestions") or []

@@ -4,18 +4,19 @@ import {
   Alert, Button, Card, Descriptions, Drawer, Empty, Select, Space, Table, Tabs, Tag, Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { MessageOutlined, ReloadOutlined } from "@ant-design/icons";
-import { useNavigate } from "react-router-dom";
+import { CheckCircleOutlined, MessageOutlined, ReloadOutlined } from "@ant-design/icons";
 import { api, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
 import type {
   OperationsDataFreshness, OperationsOverview, OperationsProductRow, ProductSelectionPayload, SelectionCandidate,
 } from "../api/types";
+import AgentInterpretationDrawer, { type AgentInterpretScene } from "../components/AgentInterpretationDrawer";
 import CompetitorDiffPanel from "../components/CompetitorDiffPanel";
+import ProductIcon from "../components/ProductIcon";
 import {
   formatBps, formatCurrencyCents, formatMoneyCents, productCategoryLabel, productDisplay, selectionCostBasisLabel,
-  selectionDimensionLabel, selectionGapDetail, selectionGapLabel, selectionPriceBasisLabel,
-  selectionRecommendationDisplay, selectionRecommendationSummary, snapshotSourceTypeLabel,
-  supplierScorecardStatusLabel,
+  selectionDimensionLabel, selectionDimensionSummary, selectionGapDetail, selectionGapLabel, selectionPriceBasisLabel,
+  selectionReasonSummary, selectionReasonText, selectionRecommendationDisplay, selectionRecommendationReason,
+  selectionRecommendationSummary, snapshotSourceTypeLabel, supplierScorecardStatusLabel,
 } from "../presentation";
 
 type OperationsTab = "overview" | "selection" | "competitor";
@@ -55,7 +56,14 @@ function FreshnessStrip({ freshness, windowDays }: { freshness: OperationsDataFr
 }
 
 function ProductGapTags({ gaps }: { gaps: string[] }) {
-  if (!gaps || gaps.length === 0) return <span className="muted">—</span>;
+  if (!gaps || gaps.length === 0) {
+    return (
+      <span className="operations-gap-none" title="当前销售窗口与库存快照中未识别到口径缺口">
+        <CheckCircleOutlined aria-hidden="true" />
+        无缺口
+      </span>
+    );
+  }
   return (
     <Space size={4} wrap>
       {gaps.map((gap) => (
@@ -72,13 +80,18 @@ function OverviewPanel({ data }: { data: OperationsOverview }) {
     {
       title: "商品 / SKU",
       key: "product",
-      width: 220,
+      width: 280,
       render: (_: unknown, row) => {
         const product = productDisplay(row.sku_id, row.title);
         return (
-          <div>
-            <div className="replenishment-sku-title">{product.name}</div>
-            <div className="identity-meta">{row.sku_id} · {productCategoryLabel(row.category) || product.category} · {product.spec}</div>
+          <div className="replenishment-product-cell operations-product-cell">
+            <span className={`replenishment-product-icon tone-${product.categoryKey}`} aria-hidden="true">
+              <ProductIcon categoryKey={product.categoryKey} />
+            </span>
+            <div className="replenishment-product-copy">
+              <div className="replenishment-product-name">{product.name}</div>
+              <div className="replenishment-product-meta">{row.sku_id} · {product.category} · {product.spec}</div>
+            </div>
           </div>
         );
       },
@@ -224,7 +237,7 @@ function OverviewPanel({ data }: { data: OperationsOverview }) {
               pagination={false}
               columns={columns}
               dataSource={data.products}
-              scroll={{ x: 936 }}
+              scroll={{ x: 996 }}
               className="operations-table"
             />
           </>
@@ -261,6 +274,10 @@ function CandidateDrawer({
   onClose: () => void;
 }) {
   const recommendation = selectionRecommendationDisplay(candidate?.recommendation);
+  const matchedProduct = candidate?.matched_sku_id ? productDisplay(candidate.matched_sku_id, candidate.title) : null;
+  const categoryLabel = matchedProduct && matchedProduct.category !== "其他商品"
+    ? matchedProduct.category
+    : (productCategoryLabel(candidate?.category) || "—");
   return (
     <Drawer
       open={open}
@@ -281,7 +298,7 @@ function CandidateDrawer({
             </Space>
             <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
               <Descriptions.Item label="候选 / 仓库">{candidate.offer_id} · {candidate.warehouse_id}</Descriptions.Item>
-              <Descriptions.Item label="品类">{productCategoryLabel(candidate.category) || "—"}</Descriptions.Item>
+              <Descriptions.Item label="品类">{categoryLabel}</Descriptions.Item>
               <Descriptions.Item label="匹配 SKU">
                 {candidate.matched_sku_id ? <span className="mono">{candidate.matched_sku_id}</span> : "未匹配当前仓库 SKU"}
               </Descriptions.Item>
@@ -293,6 +310,24 @@ function CandidateDrawer({
                 {candidate.score_total === null ? "数据不足（不评分）" : `${candidate.score_total} 分`} · {formatBps(candidate.margin_rate_bps)}
               </Descriptions.Item>
             </Descriptions>
+          </div>
+
+          <div className="drawer-section">
+            <div className="section-label">为什么这样推荐</div>
+            <div className="operations-reason-callout">
+              <p className="operations-reason-main">{selectionRecommendationReason(candidate)}</p>
+              <p className="identity-meta operations-reason-meta">
+                维度得分：{selectionDimensionSummary(candidate)}
+              </p>
+              {candidate.missing_dimensions.length > 0 && (
+                <p className="identity-meta operations-reason-meta">
+                  缺失维度（{candidate.missing_dimensions.map(selectionDimensionLabel).join("、")}）不补造分数，总分按剩余维度权重归一化。
+                </p>
+              )}
+              <p className="identity-meta operations-reason-meta">
+                档位规则：优先考虑 = 综合 ≥ 75 且利润维度 ≥ 60；小范围测试 = 综合 ≥ 60 且利润 ≥ 45；持续观察 = 综合 ≥ 45；毛利率低于 20% 或综合不足时暂不推荐；关键字段缺失记为数据不足。
+              </p>
+            </div>
           </div>
 
           <div className="drawer-section">
@@ -308,7 +343,9 @@ function CandidateDrawer({
                       <span className="operations-dimension-score">{score === null || score === undefined ? "未评分" : `${score} 分`}</span>
                       <Tag>{weight === undefined ? "不参与归一化" : `权重 ${weight}%`}</Tag>
                     </div>
-                    <div className="identity-meta">{candidate.reasons[index] ?? "—"}</div>
+                    <div className="identity-meta">
+                      {selectionReasonText(candidate.reasons[index] ?? "", candidate.currency) || "—"}
+                    </div>
                   </li>
                 );
               })}
@@ -422,27 +459,35 @@ function SelectionPanel({
     {
       title: "排名",
       key: "rank",
-      width: 56,
+      width: 48,
       render: (_: unknown, __candidate, index) => <span className="operations-rank">{index + 1}</span>,
     },
     {
       title: "商品 / 竞品",
       key: "offer",
-      width: 238,
-      render: (_: unknown, candidate) => (
-        <div>
-          <div className="replenishment-sku-title">{candidate.title}</div>
-          <div className="identity-meta">
-            {candidate.platform_label} · {candidate.competitor_name} · {productCategoryLabel(candidate.category)}
+      width: 242,
+      render: (_: unknown, candidate) => {
+        const product = productDisplay(candidate.matched_sku_id ?? "", candidate.title);
+        return (
+          <div className="replenishment-product-cell operations-product-cell">
+            <span className={`replenishment-product-icon tone-${candidate.matched_sku_id ? product.categoryKey : "other"}`} aria-hidden="true">
+              <ProductIcon categoryKey={candidate.matched_sku_id ? product.categoryKey : "other"} />
+            </span>
+            <div className="replenishment-product-copy">
+              <div className="replenishment-product-name">{candidate.title}</div>
+              <div className="replenishment-product-meta">
+                {candidate.platform_label} · {candidate.competitor_name} · {candidate.matched_sku_id ? product.category : productCategoryLabel(candidate.category)}
+              </div>
+              <div className="replenishment-product-meta mono">{candidate.offer_id}{candidate.promo_flag ? " · 促销中" : ""}</div>
+            </div>
           </div>
-          <div className="identity-meta mono">{candidate.offer_id}{candidate.promo_flag ? " · 促销中" : ""}</div>
-        </div>
-      ),
+        );
+      },
     },
     {
       title: "匹配 SKU / 快照价",
       key: "match",
-      width: 144,
+      width: 112,
       render: (_: unknown, candidate) => (
         <div>
           <div>{candidate.matched_sku_id ? <span className="mono">{candidate.matched_sku_id}</span> : "未匹配（新候选）"}</div>
@@ -453,22 +498,40 @@ function SelectionPanel({
     {
       title: "推荐档位",
       key: "recommendation",
-      width: 108,
+      width: 88,
       render: (_: unknown, candidate) => {
         const meta = selectionRecommendationDisplay(candidate.recommendation);
         return <Tag color={meta.color}>{meta.label}</Tag>;
       },
     },
     {
+      title: "推荐理由摘要",
+      key: "reason",
+      width: 288,
+      render: (_: unknown, candidate) => (
+        <div className="operations-selection-reason">
+          <div className="operations-selection-reason-main" title={selectionRecommendationReason(candidate)}>
+            {selectionReasonSummary(candidate)}
+          </div>
+          <div className="identity-meta">{selectionDimensionSummary(candidate)}</div>
+          {candidate.missing_dimensions.length > 0 && (
+            <div className="identity-meta">
+              缺失维度（{candidate.missing_dimensions.map(selectionDimensionLabel).join("、")}）按剩余权重归一化
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
       title: "估算毛利率",
       key: "margin",
-      width: 96,
+      width: 86,
       render: (_: unknown, candidate) => formatBps(candidate.margin_rate_bps),
     },
     {
       title: "总分",
       key: "score",
-      width: 84,
+      width: 58,
       render: (_: unknown, candidate) => (
         candidate.score_total === null ? <span className="muted">不评分</span> : <span className="operations-score">{candidate.score_total}</span>
       ),
@@ -476,7 +539,7 @@ function SelectionPanel({
     {
       title: "缺失维度",
       key: "missing",
-      width: 148,
+      width: 112,
       render: (_: unknown, candidate) => (
         candidate.missing_dimensions.length === 0
           ? <span className="muted">维度完整</span>
@@ -488,7 +551,7 @@ function SelectionPanel({
     {
       title: "操作",
       key: "action",
-      width: 96,
+      width: 82,
       render: (_: unknown, candidate) => (
         <Button
           type="link"
@@ -532,6 +595,9 @@ function SelectionPanel({
           固定权重：{orderedWeights.map((key) => `${selectionDimensionLabel(key)} ${data.weights[key]}%`).join(" · ")}
           <span className="identity-meta"> · 窗口近 {data.window_days} 天 · 不作销量、利润或竞争结果保证</span>
         </p>
+        <p className="operations-weights">
+          档位规则：优先考虑 = 综合 ≥ 75 且利润维度 ≥ 60；小范围测试 = 综合 ≥ 60 且利润 ≥ 45；持续观察 = 综合 ≥ 45；毛利率低于 20% 或综合不足时暂不推荐；关键字段缺失记为「数据不足」。
+        </p>
         <div className="operations-gap-summary" role="status">
           <div className="operations-gap-title">缺口汇总</div>
           <Space size={6} wrap>
@@ -571,14 +637,14 @@ function SelectionPanel({
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前仓库暂无演示市场候选" />
         ) : (
           <>
-            <p className="operations-scroll-hint">左右滑动查看完整列 · 点按「查看依据」查看评分拆解</p>
+            <p className="operations-scroll-hint">左右滑动查看完整列 · 点按「查看依据」查看档位规则与评分拆解</p>
             <Table<SelectionCandidate>
               size="small"
               rowKey="offer_id"
               pagination={false}
               columns={columns}
               dataSource={data.candidates}
-              scroll={{ x: 970 }}
+              scroll={{ x: 1116 }}
               className="operations-table"
             />
           </>
@@ -590,11 +656,11 @@ function SelectionPanel({
 
 export default function OperationsPage() {
   const identity = loadIdentity()!;
-  const navigate = useNavigate();
   const [warehouse, setWarehouse] = useState(identity.warehouse_id ?? "WH-US-01");
   const [windowDays, setWindowDays] = useState(30);
   const [tab, setTab] = useState<OperationsTab>("overview");
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
+  const [agentScene, setAgentScene] = useState<AgentInterpretScene | null>(null);
 
   const overview = useQuery({
     queryKey: ["operations-overview", ...identityScope(identity), warehouse, windowDays],
@@ -632,10 +698,10 @@ export default function OperationsPage() {
     void competitor.refetch();
   };
   const openAgent = () => {
-    navigate(`/analysis?scene=PRODUCT_SELECTION&warehouse_id=${encodeURIComponent(warehouse)}`);
+    setAgentScene("PRODUCT_SELECTION");
   };
   const openCompetitorAgent = () => {
-    navigate(`/analysis?scene=COMPETITOR_DIFF&warehouse_id=${encodeURIComponent(warehouse)}`);
+    setAgentScene("COMPETITOR_DIFF");
   };
 
   const overviewContent = overview.isLoading ? (
@@ -738,6 +804,12 @@ export default function OperationsPage() {
         candidate={tab === "selection" ? selectedCandidate : null}
         open={tab === "selection" && Boolean(selectedCandidate)}
         onClose={() => setSelectedOfferId(null)}
+      />
+      <AgentInterpretationDrawer
+        open={agentScene !== null}
+        scene={agentScene ?? "PRODUCT_SELECTION"}
+        warehouseId={warehouse}
+        onClose={() => setAgentScene(null)}
       />
     </div>
   );

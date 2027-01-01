@@ -24,6 +24,25 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(metrics.overflowingTables, `table inner horizontal overflow: ${JSON.stringify(metrics)}`).toEqual([]);
 }
 
+async function startAgentInterpretErrorWatch(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __agentInterpretErrorSeen?: boolean; __agentInterpretErrorTimer?: number };
+    w.__agentInterpretErrorSeen = false;
+    w.__agentInterpretErrorTimer = window.setInterval(() => {
+      const drawer = document.querySelector(".agent-interpret-drawer");
+      if (drawer?.textContent?.includes("无法获取解读进度")) w.__agentInterpretErrorSeen = true;
+    }, 80);
+  });
+}
+
+async function stopAgentInterpretErrorWatch(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __agentInterpretErrorSeen?: boolean; __agentInterpretErrorTimer?: number };
+    if (w.__agentInterpretErrorTimer) window.clearInterval(w.__agentInterpretErrorTimer);
+    return Boolean(w.__agentInterpretErrorSeen);
+  });
+}
+
 async function loginAs(page: Page, userId: string) {
   await page.goto("/login");
   await expect(page.getByText("ASA 多 Agent 工作台 · 开发登录")).toBeVisible();
@@ -170,7 +189,11 @@ test("经营视图概览、选品评估抽屉与 Agent 解读端到端只读", a
   await expect(page.getByText(/只输出评估建议，不修改商品/)).toBeVisible();
   await expect(page.getByText("固定权重：需求 30% · 竞争 25% · 利润 25% · 供应 10% · 售后 10%", { exact: false })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "推荐档位" })).toBeVisible();
-  await expect(page.getByRole("row", { name: /OFR-US-001/ }).first()).toContainText("优先考虑");
+  await expect(page.getByRole("columnheader", { name: "推荐理由摘要" })).toBeVisible();
+  const ofr001Row = page.getByRole("row", { name: /OFR-US-001/ }).first();
+  await expect(ofr001Row).toContainText("优先考虑");
+  await expect(ofr001Row).toContainText("综合 79 ≥ 75 · 利润 90 ≥ 60");
+  await expect(ofr001Row).toContainText("供应 未评分");
   await expect(page.getByRole("row", { name: /OFR-US-011/ }).first()).toContainText("持续观察");
   await expect(page.getByRole("row", { name: /OFR-US-012/ }).first()).toContainText("暂不推荐");
   await expectNoHorizontalOverflow(page);
@@ -180,6 +203,13 @@ test("经营视图概览、选品评估抽屉与 Agent 解读端到端只读", a
   const drawer = page.locator(".operations-candidate-drawer .ant-drawer-content");
   await expect(drawer).toBeVisible();
   await expect(drawer.getByText("候选依据 · OFR-US-001")).toBeVisible();
+  await expect(drawer.getByText("为什么这样推荐")).toBeVisible();
+  await expect(drawer.getByText(/命中「优先考虑」/)).toBeVisible();
+  await expect(drawer.getByText(/档位规则：优先考虑 = 综合 ≥ 75/)).toBeVisible();
+  await expect(drawer.getByText(/参考价 \$52\.57（近窗口自有净均价）/)).toBeVisible();
+  await expect(drawer.getByText(/成本 \$12\.00（库存快照单位成本）/)).toBeVisible();
+  await expect(drawer.getByText("家居收纳").first()).toBeVisible();
+  await expect(drawer.getByText("OWN_WINDOW_NET_AVG")).toHaveCount(0);
   await expect(drawer.getByText("五维评分与权重使用")).toBeVisible();
   await expect(drawer.getByText("计算依据")).toBeVisible();
   await expect(drawer.getByText("依据缺口（", { exact: false })).toBeVisible();
@@ -190,36 +220,32 @@ test("经营视图概览、选品评估抽屉与 Agent 解读端到端只读", a
   await drawer.locator(".ant-drawer-close").click();
   await expect(page.locator(".ant-drawer-open")).toHaveCount(0);
 
+  await startAgentInterpretErrorWatch(page);
   await page.getByRole("button", { name: "用 Agent 解读" }).click();
-  await expect(page).toHaveURL(/\/analysis\?scene=PRODUCT_SELECTION&warehouse_id=WH-US-01$/);
-  await expect(page.getByRole("heading", { name: "经营问答", level: 1 })).toBeVisible();
-  const sceneSelect = page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select");
-  await expect(sceneSelect.locator(".ant-select-selection-item")).toHaveText("选品评估");
-  const warehouseInput = page.locator(".ant-form-item").filter({ hasText: /^仓库/ }).locator("input");
-  await expect(warehouseInput).toHaveValue("WH-US-01");
-  await expect(page.getByText("选品评估为只读分析")).toBeVisible();
-  await expect(page.locator(".scene-guide")).toContainText("演示市场快照");
-  await expect(page.locator(".scene-guide")).toContainText("只建议不改商品");
-
-  const questionInput = page.locator("textarea").first();
-  await expect(questionInput).toHaveValue("");
-  await page.locator(".scene-example-btn").filter({ hasText: "的选品评估结果是什么" }).click();
-  await expect(questionInput).toHaveValue(/WH-US-01 的选品评估结果是什么/);
-  await page.getByRole("button", { name: "提交分析" }).click();
-
-  await expect(page).toHaveURL(/\/analysis\/ANL-[A-Za-z0-9]+/, { timeout: 20_000 });
-  await expect(page.locator(".page-header .ant-tag").filter({ hasText: /已完成|已降级/ }).first()).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("tab", { name: "报告与引用" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("WH-US-01 选品评估报告（演示市场快照）")).toBeVisible({ timeout: 20_000 });
-  const reportPane = page.locator(".ant-tabs-tabpane-active");
-  await expect(reportPane.getByText(/候选 12 个/).first()).toBeVisible();
-  await expect(reportPane.getByText(/低数据候选 12 个/).first()).toBeVisible();
-  await expect(reportPane.getByText(/不自动改价\/上架\/补货\/审批\/执行/).first()).toBeVisible();
-  await expect(reportPane.getByText(/OFR-US-001/).first()).toBeVisible();
-  await expect(reportPane.getByText(/MKT-DEMO-2026-12-28-01/).first()).toBeVisible();
-  await expect(reportPane.getByText(/非真实抓取/).first()).toBeVisible();
-  await expect(reportPane.getByText("引用与来源")).toBeVisible();
+  await expect(page).toHaveURL(/\/operations$/);
+  const agentDrawer = page.locator(".agent-interpret-drawer .ant-drawer-content");
+  await expect(agentDrawer).toBeVisible();
+  await expect(agentDrawer.getByText("Agent 解读 · 选品评估")).toBeVisible();
+  await expect(agentDrawer.getByText(/WH-US-01 的选品评估结果是什么/)).toBeVisible();
+  await expect(agentDrawer.getByText("WH-US-01 选品评估报告（演示市场快照）")).toBeVisible({ timeout: 60_000 });
+  expect(await stopAgentInterpretErrorWatch(page), "解读进度轮询不应闪现 404 错误").toBe(false);
+  await expect(agentDrawer.getByText("报告摘要")).toBeVisible();
+  await expect(agentDrawer.getByText(/候选 12 个/).first()).toBeVisible();
+  await expect(agentDrawer.getByText(/低数据候选 12 个/).first()).toBeVisible();
+  await expect(agentDrawer.getByText(/OFR-US-001/).first()).toBeVisible();
+  await expect(agentDrawer.getByText(/MKT-DEMO-2026-12-28-01/).first()).toBeVisible();
+  await expect(agentDrawer.getByText(/非真实抓取/).first()).toBeVisible();
+  await expect(agentDrawer.getByText("限制说明（3）")).toBeVisible();
+  await expect(agentDrawer.getByText("引用来源摘要")).toBeVisible();
+  await expect(agentDrawer.getByText(/共 \d+ 条引用/)).toBeVisible();
+  await expect(agentDrawer.getByRole("button", { name: /打开完整分析报告/ })).toBeVisible();
   await expect(page.locator(".ant-alert-error")).toHaveCount(0);
+
+  await agentDrawer.locator(".ant-drawer-close").click();
+  await expect(page.locator(".agent-interpret-drawer .ant-drawer-content")).toBeHidden();
+  await expect(page).toHaveURL(/\/operations$/);
+  await expect(page.getByRole("tab", { name: "选品评估" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "经营问答", level: 1 })).toHaveCount(0);
 });
 
 test("经营视图竞品差异页签、人工确认清单、差异抽屉与 Agent 解读端到端只读", async ({ page }) => {
@@ -242,9 +268,16 @@ test("经营视图竞品差异页签、人工确认清单、差异抽屉与 Agen
   await expect(page.getByText("未匹配新品观察（2）")).toBeVisible();
   await expect(page.getByRole("row", { name: /OFR-US-011/ }).first()).toBeVisible();
   await expect(page.getByRole("row", { name: /OFR-US-012/ }).first()).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "竞品判定" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "核心差异" })).toBeVisible();
   const compareCard = page.locator(".ant-card").filter({ hasText: "SKU 竞品差异对比（8）" });
   const skuRow = compareCard.locator("tbody tr.ant-table-row").filter({ hasText: "SKU-1001" }).first();
+  await expect(skuRow).toContainText("家居收纳");
   await expect(skuRow).toContainText("高于竞品中位价");
+  await expect(skuRow).toContainText("已确认 1 条 · 最高置信度 0.94 · 待确认 1 条");
+  await expect(skuRow).toContainText("较最低价 +14.31% · 较中位价 +14.31%");
+  await expect(skuRow).toContainText("均分 4.60 · 评论 1280 条");
+  await expect(skuRow).toContainText("共有 2 · 我方独有 1");
   await expect(skuRow).toContainText("评估价格响应");
   await expect(page.getByText(/本页不自动改价、上架、下架、补货、审批或执行/).first()).toBeVisible();
   await expectNoHorizontalOverflow(page);
@@ -254,6 +287,13 @@ test("经营视图竞品差异页签、人工确认清单、差异抽屉与 Agen
   const drawer = page.locator(".operations-competitor-drawer .ant-drawer-content");
   await expect(drawer).toBeVisible();
   await expect(drawer.getByText("竞品差异 · SKU-1001")).toBeVisible();
+  await expect(drawer.getByText("家居收纳").first()).toBeVisible();
+  await expect(drawer.getByText("一句话竞品差异结论")).toBeVisible();
+  await expect(drawer.getByText(/较竞品最低价 \+14\.31%/)).toBeVisible();
+  await expect(drawer.getByText("为什么算竞品")).toBeVisible();
+  await expect(drawer.getByText(/不抓取真实竞品内部信息/)).toBeVisible();
+  await expect(drawer.getByText(/OFR-US-001（合成竞品甲 · 演示平台A，置信度 0\.94）/)).toBeVisible();
+  await expect(drawer.getByText(/OFR-US-002（置信度 0\.58）/)).toBeVisible();
   await expect(drawer.getByText("价格差异（仅已确认匹配）")).toBeVisible();
   await expect(drawer.getByText("评论差异（仅已确认匹配）")).toBeVisible();
   await expect(drawer.getByText("卖点差异（字符串精确匹配）")).toBeVisible();
@@ -265,22 +305,22 @@ test("经营视图竞品差异页签、人工确认清单、差异抽屉与 Agen
   await drawer.locator(".ant-drawer-close").click();
   await expect(page.locator(".ant-drawer-open")).toHaveCount(0);
 
+  await startAgentInterpretErrorWatch(page);
   await page.getByRole("button", { name: "用 Agent 解读" }).click();
-  await expect(page).toHaveURL(/\/analysis\?scene=COMPETITOR_DIFF&warehouse_id=WH-US-01$/);
-  await expect(page.getByRole("heading", { name: "经营问答", level: 1 })).toBeVisible();
-  const sceneSelect = page.locator(".ant-form-item").filter({ hasText: /^场景/ }).locator(".ant-select");
-  await expect(sceneSelect.locator(".ant-select-selection-item")).toHaveText("竞品差异");
-  const warehouseInput = page.locator(".ant-form-item").filter({ hasText: /^仓库/ }).locator("input");
-  await expect(warehouseInput).toHaveValue("WH-US-01");
-  await expect(page.getByText("竞品差异为只读分析")).toBeVisible();
-  await expect(page.locator(".scene-guide")).toContainText("演示市场快照");
-  await expect(page.locator(".scene-guide")).toContainText("人工确认");
-
-  const questionInput = page.locator("textarea").first();
-  await expect(questionInput).toHaveValue("");
-  await page.locator(".scene-example-btn").filter({ hasText: "的竞品差异和调整建议是什么" }).click();
-  await expect(questionInput).toHaveValue(/WH-US-01 的竞品差异和调整建议是什么/);
-  await page.getByRole("button", { name: "提交分析" }).click();
+  await expect(page).toHaveURL(/\/operations$/);
+  const agentDrawer = page.locator(".agent-interpret-drawer .ant-drawer-content");
+  await expect(agentDrawer).toBeVisible();
+  await expect(agentDrawer.getByText("Agent 解读 · 竞品差异")).toBeVisible();
+  await expect(agentDrawer.getByText(/WH-US-01 的竞品差异和调整建议是什么/)).toBeVisible();
+  await expect(agentDrawer.getByText("WH-US-01 竞品差异与调整建议报告（演示市场快照）")).toBeVisible({ timeout: 60_000 });
+  expect(await stopAgentInterpretErrorWatch(page), "解读进度轮询不应闪现 404 错误").toBe(false);
+  await expect(agentDrawer.getByText("报告摘要")).toBeVisible();
+  await expect(agentDrawer.getByText(/对比 SKU 8 个/).first()).toBeVisible();
+  await expect(agentDrawer.getByText(/SKU-1013/).first()).toBeVisible();
+  await expect(agentDrawer.getByText(/非真实抓取/).first()).toBeVisible();
+  await expect(agentDrawer.getByText("引用来源摘要")).toBeVisible();
+  await expect(agentDrawer.getByRole("button", { name: /打开完整分析报告/ })).toBeVisible();
+  await agentDrawer.getByRole("button", { name: /打开完整分析报告/ }).click();
 
   await expect(page).toHaveURL(/\/analysis\/ANL-[A-Za-z0-9]+/, { timeout: 20_000 });
   await expect(page.locator(".page-header .ant-tag").filter({ hasText: /已完成|已降级/ }).first()).toBeVisible({ timeout: 60_000 });

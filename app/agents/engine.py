@@ -18,17 +18,36 @@ from app.agents.contracts import (
     combine_review_verdict,
     evaluate_hard_checks,
 )
-from app.agents.dag import ANALYSIS_BUDGET, ANALYSIS_ROLES, DB_ROLE_BY_CODE, build_dag, build_replan_dag
+from app.agents.dag import (
+    ANALYSIS_BUDGET,
+    ANALYSIS_ROLES,
+    DB_ROLE_BY_CODE,
+    SCENE_ACTIVE_ROLES,
+    build_dag,
+    build_replan_dag,
+)
 from app.agents.messaging import message_dedup_key, validate_message
 from app.agents.scheduler import ParallelDAGScheduler
 from app.agents.domain_handlers import DOMAIN_ANALYZERS
-from app.agents.scenes import route_scene
+from app.agents.scenes import SCENES, route_scene
 from app.agents.model_handlers import (
+    A02_ALLOWED_TOOLS,
+    A02_QUERY_PLAN_SCHEMA,
+    AGENT_INSIGHT_RESPONSE_SCHEMA,
+    COORDINATOR_REPLAN_RESPONSE_SCHEMA,
+    COORDINATOR_RESPONSE_SCHEMA,
+    PURPOSE_MODEL_SETTINGS,
     REVIEW_RESPONSE_SCHEMA,
     SUMMARY_RESPONSE_SCHEMA,
     build_model_messages,
     default_rule_handler,
     default_scripted_handler,
+    interpretation_response_schema,
+)
+from app.agents.output_guard import (
+    degraded_reason_for_guard,
+    validate_agent_insight,
+    validate_interpretation,
 )
 from app.domain.errors import AppError, ErrorCode
 from app.domain.ids import is_valid_env_id, is_valid_tenant_id, is_valid_user_id
@@ -36,7 +55,7 @@ from app.identity.service import IdentityService
 from app.infrastructure.budget import RunBudget
 from app.infrastructure.db import business_connect
 from app.infrastructure.util import canonical_json, make_id, now_db, sha256_hex
-from app.intelligence.model_gateway import ModelConfig, ModelGateway
+from app.intelligence.model_gateway import ModelConfig, ModelGateway, ModelResponse
 from app.knowledge import KnowledgeService
 from app.query.nl2cypher import NL2CypherService
 from app.query.nl2sql import NL2SQLService
@@ -48,6 +67,61 @@ from services.supply.service import SupplyService
 from services.operations.service import OperationsService
 
 _DOMAIN_ROLE_CODE = {"fulfillment": "A04", "voc": "A05", "contribution": "A06"}
+ROUTE_CONFIDENCE_THRESHOLD = 0.60
+_COORDINATOR_ROLE_WHITELIST = (
+    "evidence", "replenishment", "fulfillment", "voc", "contribution", "synthesis", "review",
+)
+_DEFAULT_ROLE_TASK = {
+    "evidence": "按任务简报收集只读证据与引用。",
+    "replenishment": "整理补货或选品等业务规则结果、理由与数据缺口。",
+    "fulfillment": "整理履约风险与只读证据。",
+    "voc": "整理客户声音与投诉风险。",
+    "contribution": "整理贡献与利润结构。",
+    "synthesis": "基于证据生成结构化综合解读。",
+    "review": "复核引用、数字与只读边界。",
+}
+
+
+def _format_cents_display(cents: Any) -> str | None:
+    if not isinstance(cents, (int, float)) or isinstance(cents, bool):
+        return None
+    return f"${cents / 100:,.2f}"
+
+
+def _format_bps_display(bps: Any) -> str | None:
+    if not isinstance(bps, (int, float)) or isinstance(bps, bool):
+        return None
+    return f"{bps / 100:.2f}%"
+
+
+def _competitor_row_display(row: dict[str, Any]) -> dict[str, Any]:
+    pc = row.get("price_comparison") if isinstance(row.get("price_comparison"), dict) else {}
+    display: dict[str, Any] = {}
+    own_price = _format_cents_display(row.get("own_reference_price_cents"))
+    if own_price is not None:
+        display["own_reference_price_display"] = own_price
+    own_margin = _format_bps_display(row.get("own_margin_rate_bps"))
+    if own_margin is not None:
+        display["own_margin_rate_display"] = own_margin
+    price_display: dict[str, str] = {}
+    for key, label in (
+        ("lowest_price_cents", "lowest_price"),
+        ("median_price_cents", "median_price"),
+        ("highest_price_cents", "highest_price"),
+    ):
+        value = _format_cents_display(pc.get(key))
+        if value is not None:
+            price_display[label] = value
+    for key, label in (
+        ("own_vs_lowest_bps", "own_vs_lowest"),
+        ("own_vs_median_bps", "own_vs_median"),
+    ):
+        value = _format_bps_display(pc.get(key))
+        if value is not None:
+            price_display[label] = value
+    if price_display:
+        display["price_comparison_display"] = price_display
+    return display
 
 
 class AnalysisEngine:
@@ -80,6 +154,779 @@ class AnalysisEngine:
                 scripted_handler=default_scripted_handler,
             )
         return self._model_gateway
+
+    def _record_model_call(self, state: dict[str, Any], record: dict[str, Any]) -> None:
+        lock = state.get("state_lock")
+        if lock is None:
+            lock = threading.RLock()
+            state["state_lock"] = lock
+        with lock:
+            state.setdefault("model_calls", []).append(dict(record))
+
+    def _call_model(
+        self,
+        state: dict[str, Any],
+        role_code: str,
+        purpose: str,
+        messages: list[dict[str, str]],
+        *,
+        response_schema: dict[str, Any] | None = None,
+        timeout_s: float | None = None,
+        max_tokens: int | None = None,
+        prompt_version: str | None = None,
+    ) -> ModelResponse:
+        """Single audited entry point for agent model calls (M24)."""
+        settings = PURPOSE_MODEL_SETTINGS.get(purpose, {})
+        gateway = self._gateway()
+        requested_mode = gateway.config.mode
+        record: dict[str, Any] = {
+            "role_code": role_code,
+            "agent_role": DB_ROLE_BY_CODE.get(role_code, role_code.lower()),
+            "purpose": purpose,
+            "requested_mode": requested_mode,
+            "prompt_version": prompt_version or str(settings.get("prompt_version") or "v1"),
+        }
+        started = time.monotonic()
+        try:
+            response = gateway.call_with_degradation(
+                purpose, messages,
+                response_schema=response_schema,
+                budget=state.get("budget"),
+                timeout_s=timeout_s if timeout_s is not None else settings.get("timeout_s"),
+                max_tokens=max_tokens if max_tokens is not None else settings.get("max_tokens"),
+            )
+        except AppError as exc:
+            record.update({
+                "mode": requested_mode,
+                "model": (
+                    gateway.config.model if requested_mode == "live" else f"{requested_mode}-baseline"
+                ),
+                "attempts": 0,
+                "latency_ms": int((time.monotonic() - started) * 1000),
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "total_tokens": 0,
+                "degraded": True,
+                "degraded_reason": exc.code.value,
+                "error_code": exc.code.value,
+            })
+            self._record_model_call(state, record)
+            raise
+        record.update({
+            "mode": response.mode,
+            "model": response.model,
+            "attempts": int(response.attempts),
+            "latency_ms": int(response.latency_ms),
+            "prompt_tokens": int(response.prompt_tokens),
+            "completion_tokens": int(response.completion_tokens),
+            "total_tokens": int(response.total_tokens),
+            "degraded": bool(response.degraded),
+            "degraded_reason": response.degraded_reason,
+        })
+        self._record_model_call(state, record)
+        if response.degraded:
+            state["degraded"] = True
+            state["degraded_reason"] = response.degraded_reason
+        lock = state.get("state_lock")
+        if lock is None:
+            lock = threading.RLock()
+            state["state_lock"] = lock
+        with lock:
+            state["tokens"] = int(state.get("tokens") or 0) + int(response.total_tokens)
+        return response
+
+    @staticmethod
+    def _model_usage(model_calls: list[dict[str, Any]]) -> dict[str, Any]:
+        def _sum(key: str) -> int:
+            return sum(int(call.get(key) or 0) for call in model_calls)
+
+        return {
+            "total_calls": len(model_calls),
+            "live_calls": sum(1 for c in model_calls if c.get("mode") == "live" and not c.get("degraded")),
+            "rule_calls": sum(1 for c in model_calls if c.get("mode") == "rule" and not c.get("degraded")),
+            "scripted_calls": sum(1 for c in model_calls if c.get("mode") == "scripted" and not c.get("degraded")),
+            "degraded_calls": sum(1 for c in model_calls if c.get("degraded")),
+            "prompt_tokens": _sum("prompt_tokens"),
+            "completion_tokens": _sum("completion_tokens"),
+            "total_tokens": _sum("total_tokens"),
+            "latency_ms": _sum("latency_ms"),
+        }
+
+    def _mark_model_call_degraded(self, state: dict[str, Any], purpose: str, reason: str) -> None:
+        lock = state.get("state_lock")
+        if lock is None:
+            lock = threading.RLock()
+            state["state_lock"] = lock
+        with lock:
+            for call in reversed(state.get("model_calls") or []):
+                if call.get("purpose") == purpose and not call.get("degraded"):
+                    call["degraded"] = True
+                    call["degraded_reason"] = reason
+                    break
+
+    @staticmethod
+    def _latest_detail(state: dict[str, Any], scene: str) -> dict[str, Any] | None:
+        for rec in reversed(state.get("artifacts") or []):
+            if rec.get("kind") != "ANALYSIS_DETAIL":
+                continue
+            payload = rec.get("payload") or {}
+            if payload.get("scene") == scene:
+                return payload
+        return None
+
+    def _run_synthesis_model(
+        self,
+        state: dict[str, Any],
+        *,
+        scene: str,
+        base_summary: str,
+        model_context: dict[str, Any],
+        grounding_sources: dict[str, Any],
+        allowed_citations: set[str],
+        knowledge_has_evidence: bool | None = None,
+        allowed_entities: set[str] | None = None,
+        rule_context: dict[str, Any] | None = None,
+        live_extra: dict[str, Any] | None = None,
+        revision: int = 0,
+        role_code: str = "A07",
+        purpose: str = "a07_synthesis",
+    ) -> tuple[str, dict[str, Any] | None]:
+        """Run A07 summary in rule/scripted baseline or structured interpretation in live mode."""
+        if state["mode"] != "live":
+            try:
+                response = self._call_model(
+                    state, role_code, purpose, build_model_messages(purpose, model_context),
+                    response_schema=SUMMARY_RESPONSE_SCHEMA,
+                )
+                summary = response.structured["summary"].strip() if response.structured else base_summary
+                return summary, None
+            except AppError as exc:
+                if exc.code == ErrorCode.BUDGET_EXHAUSTED:
+                    raise
+                state["degraded"] = True
+                state["degraded_reason"] = exc.code.value
+                return base_summary, None
+
+        live_context = dict(model_context)
+        if live_extra:
+            live_context.update(live_extra)
+        live_context["response_format"] = "interpretation_v1"
+        live_context["scene"] = scene
+        live_context["knowledge_has_evidence"] = knowledge_has_evidence
+        try:
+            response = self._call_model(
+                state, role_code, purpose, build_model_messages(purpose, live_context),
+                response_schema=interpretation_response_schema(scene),
+            )
+        except AppError as exc:
+            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
+                raise
+            state["degraded"] = True
+            state["degraded_reason"] = exc.code.value
+            return base_summary, None
+        if response.degraded or not isinstance(response.structured, dict):
+            return base_summary, None
+        structured = dict(response.structured)
+        raw_summary = str(structured.get("summary") or "").strip()[:1200] or base_summary
+        if scene == "KNOWLEDGE":
+            # KNOWLEDGE 专用字段在共享 schema 中非必填；模型漏填时用同一份已由模型生成的
+            # summary / key_points 引用补全，再交给下方同一套 grounding 守卫校验。
+            if not isinstance(structured.get("answer"), str) or not structured["answer"].strip():
+                structured["answer"] = raw_summary
+            if "used_citations" not in structured:
+                refs: list[str] = []
+                for point in structured.get("key_points") or []:
+                    if isinstance(point, dict):
+                        for ref in point.get("evidence_refs") or []:
+                            if isinstance(ref, str) and ref not in refs:
+                                refs.append(ref)
+                structured["used_citations"] = refs[:2]
+        summary = raw_summary
+        interpretation: dict[str, Any] = {
+            "schema_version": 1,
+            "scene": scene,
+            "headline": str(structured.get("headline") or "").strip(),
+            "summary": summary,
+            "key_points": list(structured.get("key_points") or []),
+            "decision_cards": list(structured.get("decision_cards") or []),
+            "caveats": list(structured.get("caveats") or []),
+            "model": {
+                "purpose": purpose,
+                "mode": response.mode,
+                "model": response.model,
+                "revision": int(revision),
+            },
+        }
+        for key in ("recommendations", "answer", "used_citations"):
+            if key in structured:
+                interpretation[key] = structured[key]
+        ok, issues = validate_interpretation(
+            interpretation,
+            scene=scene,
+            allowed_citations=allowed_citations,
+            grounding_sources=grounding_sources,
+            knowledge_has_evidence=knowledge_has_evidence,
+            allowed_entities=allowed_entities,
+            rule_context=rule_context,
+        )
+        if not ok:
+            reason = degraded_reason_for_guard(issues)
+            state["degraded"] = True
+            state["degraded_reason"] = reason
+            self._mark_model_call_degraded(state, purpose, reason)
+            return base_summary, None
+        return summary, interpretation
+
+    def _keyword_route_info(
+        self,
+        question: str,
+        requested_scene: str | None = None,
+        *,
+        route_source: str = "rule",
+        confidence: float = 1.0,
+        rationale: str = "关键词规则路由",
+        fallback_reason: str | None = None,
+    ) -> dict[str, Any]:
+        scene = route_scene(question, requested_scene)
+        active_roles = [
+            DB_ROLE_BY_CODE[role] for role in SCENE_ACTIVE_ROLES[scene] if role != "A01"
+        ]
+        text = str(question or "").strip()
+        brief = {
+            "focus": text[:300] or f"{scene} 只读分析",
+            "subquestions": [text[:200]] if text else [],
+            "assignments": [
+                {"agent_role": role, "task": _DEFAULT_ROLE_TASK[role]} for role in active_roles
+            ],
+        }
+        return {
+            "scene": scene,
+            "route_source": route_source,
+            "confidence": float(confidence),
+            "rationale": rationale,
+            "task_brief": brief,
+            "fallback_reason": fallback_reason,
+        }
+
+    def _route_scene_live(self, state: dict[str, Any], request: AnalysisRequest) -> dict[str, Any]:
+        """A01 LLM router: explicit scene never reaches this method; failures fall back safely."""
+        context = {
+            "question": request.question,
+            "warehouse_id": request.warehouse_id,
+            "allowed_scenes": list(SCENES),
+            "role_whitelist": list(_COORDINATOR_ROLE_WHITELIST),
+            "scene_active_roles": {
+                scene: [
+                    DB_ROLE_BY_CODE[role] for role in roles if role != "A01"
+                ]
+                for scene, roles in SCENE_ACTIVE_ROLES.items()
+            },
+        }
+
+        def _fallback(reason: str, rationale: str = "模型路由不可用或无效，回退关键词路由") -> dict[str, Any]:
+            state["degraded"] = True
+            state["degraded_reason"] = reason
+            route = self._keyword_route_info(
+                request.question, None,
+                route_source="rule_fallback", confidence=0.0,
+                rationale=rationale, fallback_reason=reason,
+            )
+            state["route"] = route
+            return route
+
+        try:
+            response = self._call_model(
+                state, "A01", "a01_coordination",
+                build_model_messages("a01_coordination", context),
+                response_schema=COORDINATOR_RESPONSE_SCHEMA,
+            )
+        except AppError as exc:
+            return _fallback(exc.code.value)
+
+        if response.degraded:
+            return _fallback(response.degraded_reason or "MODEL_FALLBACK")
+
+        output = response.structured
+        if not isinstance(output, dict):
+            return _fallback("ROUTE_INVALID", "模型返回的路由结构不合法，回退关键词路由")
+        scene = output.get("scene")
+        if not isinstance(scene, str) or scene not in SCENES:
+            return _fallback("ROUTE_INVALID", "模型返回了未知场景，回退关键词路由")
+        try:
+            confidence = float(output.get("confidence"))
+        except (TypeError, ValueError):
+            return _fallback("ROUTE_INVALID", "模型未返回合法置信度，回退关键词路由")
+        if confidence < ROUTE_CONFIDENCE_THRESHOLD:
+            return _fallback("ROUTE_LOW_CONFIDENCE", "模型路由置信度不足，回退关键词路由")
+
+        active_roles = [
+            DB_ROLE_BY_CODE[role] for role in SCENE_ACTIVE_ROLES[scene] if role != "A01"
+        ]
+        allowed = set(active_roles)
+        raw_assignments = output.get("assignments")
+        if not isinstance(raw_assignments, list):
+            return _fallback("ROUTE_INVALID", "模型未返回受控角色任务清单，回退关键词路由")
+        model_tasks: dict[str, str] = {}
+        for item in raw_assignments:
+            if not isinstance(item, dict):
+                return _fallback("ROUTE_INVALID", "模型任务分派结构不合法，回退关键词路由")
+            role = item.get("agent_role")
+            task = item.get("task")
+            if role not in allowed or not isinstance(task, str) or not task.strip():
+                return _fallback("ROUTE_INVALID", "模型任务分派超出场景角色白名单，回退关键词路由")
+            model_tasks.setdefault(role, task.strip()[:300])
+        assignments = [
+            {"agent_role": role, "task": model_tasks.get(role, _DEFAULT_ROLE_TASK[role])}
+            for role in active_roles
+        ]
+        focus = output.get("focus")
+        rationale = output.get("rationale")
+        raw_subquestions = output.get("subquestions")
+        if (
+            not isinstance(focus, str) or not focus.strip()
+            or not isinstance(rationale, str) or not rationale.strip()
+            or not isinstance(raw_subquestions, list)
+            or any(not isinstance(item, str) or not item.strip() for item in raw_subquestions)
+        ):
+            return _fallback("ROUTE_INVALID", "模型任务简报字段不合法，回退关键词路由")
+        subquestions = [item.strip()[:200] for item in raw_subquestions[:5]]
+        route = {
+            "scene": scene,
+            "route_source": "llm",
+            "confidence": confidence,
+            "rationale": rationale.strip()[:500],
+            "task_brief": {
+                "focus": focus.strip()[:300],
+                "subquestions": subquestions,
+                "assignments": assignments,
+            },
+            "fallback_reason": None,
+        }
+        state["route"] = route
+        return route
+
+    @staticmethod
+    def _clean_subquestions(raw: Any, *, limit: int = 5) -> list[str] | None:
+        if not isinstance(raw, list) or len(raw) > limit:
+            return None
+        cleaned: list[str] = []
+        for item in raw:
+            if not isinstance(item, str) or not item.strip() or len(item.strip()) > 200:
+                return None
+            cleaned.append(item.strip())
+        return cleaned
+
+    @staticmethod
+    def _clean_queries(raw: Any) -> list[str] | None:
+        if not isinstance(raw, list) or not 1 <= len(raw) <= 3:
+            return None
+        cleaned: list[str] = []
+        for item in raw:
+            if not isinstance(item, str) or not item.strip() or len(item.strip()) > 200:
+                return None
+            value = item.strip()
+            if value not in cleaned:
+                cleaned.append(value)
+        return cleaned or None
+
+    @staticmethod
+    def _clean_tools(raw: Any) -> list[str] | None:
+        allowed = set(A02_ALLOWED_TOOLS)
+        if not isinstance(raw, list) or not 1 <= len(raw) <= 5:
+            return None
+        cleaned: list[str] = []
+        for item in raw:
+            if not isinstance(item, str) or item not in allowed:
+                return None
+            if item not in cleaned:
+                cleaned.append(item)
+        return cleaned or None
+
+    def _plan_evidence_queries(
+        self, state: dict[str, Any], request: AnalysisRequest, base_query: str,
+    ) -> dict[str, Any]:
+        """A02 live query planner; always returns a constrained, whitelist-only plan."""
+        route = state.get("route") or {}
+        brief = route.get("task_brief") or {}
+        fallback_subquestions = [
+            str(s)[:200] for s in (brief.get("subquestions") or [])
+            if isinstance(s, str) and str(s).strip()
+        ][:5]
+        fallback_query = str(base_query or "补货策略").strip()[:200] or "补货策略"
+        fallback = {
+            "stage": "initial",
+            "source": "rule_fallback" if state["mode"] == "live" else "rule",
+            "subquestions": fallback_subquestions,
+            "queries": [fallback_query],
+            "tools": ["agentic_retrieve"],
+        }
+        if state["mode"] != "live":
+            return fallback
+        context = {
+            "question": request.question,
+            "scene": request.scene,
+            "warehouse_id": request.warehouse_id,
+            "sku_ids": list(request.sku_ids),
+            "focus": str(brief.get("focus") or "")[:300],
+            "task_subquestions": fallback_subquestions,
+            "base_query": fallback_query,
+            "allowed_tools": list(A02_ALLOWED_TOOLS),
+        }
+        try:
+            response = self._call_model(
+                state, "A02", "a02_query_plan",
+                build_model_messages("a02_query_plan", context),
+                response_schema=A02_QUERY_PLAN_SCHEMA,
+            )
+        except AppError as exc:
+            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
+                raise
+            state["degraded"] = True
+            state["degraded_reason"] = exc.code.value
+            return fallback
+        if response.degraded or not isinstance(response.structured, dict):
+            return fallback
+        output = response.structured
+        subquestions = self._clean_subquestions(output.get("subquestions"))
+        queries = self._clean_queries(output.get("queries"))
+        tools = self._clean_tools(output.get("tools"))
+        if subquestions is None or queries is None or tools is None:
+            state["degraded"] = True
+            state["degraded_reason"] = "QUERY_PLAN_INVALID"
+            self._mark_model_call_degraded(state, "a02_query_plan", "QUERY_PLAN_INVALID")
+            return fallback
+        return {
+            "stage": "initial",
+            "source": "llm" if response.mode == "live" else "rule_fallback",
+            "subquestions": subquestions,
+            "queries": queries,
+            "tools": tools,
+        }
+
+    def _build_replan_brief(
+        self, state: dict[str, Any], request: AnalysisRequest,
+        gaps: list[str], fallback_query: str,
+    ) -> dict[str, Any]:
+        """A01 controlled replanning: live LLM brief or deterministic fixed fallback."""
+        route = state.get("route") or {}
+        brief = route.get("task_brief") or {}
+        scene = request.scene
+        active_codes = list(SCENE_ACTIVE_ROLES.get(scene, ()))
+        allowed_roles = [DB_ROLE_BY_CODE[r] for r in active_codes if r != "A01"]
+        route_assignments = [
+            {"agent_role": item["agent_role"], "task": str(item["task"])[:300]}
+            for item in (brief.get("assignments") or [])
+            if isinstance(item, dict)
+            and item.get("agent_role") in set(allowed_roles)
+            and isinstance(item.get("task"), str) and item["task"].strip()
+        ]
+        default_assignments = route_assignments or [
+            {"agent_role": DB_ROLE_BY_CODE[r], "task": _DEFAULT_ROLE_TASK.get(DB_ROLE_BY_CODE[r], "")}
+            for r in active_codes if r != "A01"
+        ]
+        fallback_query_clean = str(fallback_query or "补货策略").strip()[:200] or "补货策略"
+        fallback = {
+            "focus": (request.question or fallback_query_clean)[:300],
+            "subquestions": ["补充知识证据"],
+            "queries": [fallback_query_clean],
+            "tools": ["agentic_retrieve"],
+            "assignments": default_assignments,
+            "route_source": "replan_rule_fallback" if state["mode"] == "live" else "replan_rule",
+            "model": None,
+        }
+        if state["mode"] != "live":
+            return fallback
+        context = {
+            "replan_request": True,
+            "question": request.question,
+            "scene": scene,
+            "gaps": list(gaps)[:10],
+            "warehouse_id": request.warehouse_id,
+            "sku_ids": list(request.sku_ids),
+            "fallback_query": fallback_query_clean,
+            "allowed_tools": list(A02_ALLOWED_TOOLS),
+            "allowed_roles": allowed_roles,
+            "task_brief": {
+                "focus": str(brief.get("focus") or "")[:300],
+                "subquestions": [
+                    str(s)[:200] for s in (brief.get("subquestions") or [])[:5]
+                    if isinstance(s, str) and str(s).strip()
+                ],
+                "assignments": default_assignments,
+            },
+        }
+        try:
+            response = self._call_model(
+                state, "A01", "a01_coordination",
+                build_model_messages("a01_coordination", context),
+                response_schema=COORDINATOR_REPLAN_RESPONSE_SCHEMA,
+            )
+        except AppError as exc:
+            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
+                raise
+            state["degraded"] = True
+            state["degraded_reason"] = exc.code.value
+            return fallback
+        if response.degraded or not isinstance(response.structured, dict):
+            return fallback
+        output = response.structured
+        focus = output.get("focus")
+        subquestions = self._clean_subquestions(output.get("subquestions"))
+        queries = self._clean_queries(output.get("queries"))
+        tools = self._clean_tools(output.get("tools"))
+        raw_assignments = output.get("assignments")
+        valid = (
+            isinstance(focus, str) and focus.strip() and len(focus.strip()) <= 300
+            and subquestions is not None and queries is not None and tools is not None
+            and isinstance(raw_assignments, list) and len(raw_assignments) <= 8
+        )
+        assignments: list[dict[str, str]] = []
+        if valid:
+            for item in raw_assignments:
+                if (
+                    not isinstance(item, dict)
+                    or item.get("agent_role") not in set(allowed_roles)
+                    or not isinstance(item.get("task"), str) or not item["task"].strip()
+                ):
+                    valid = False
+                    break
+                assignments.append({
+                    "agent_role": item["agent_role"], "task": item["task"].strip()[:300],
+                })
+        if not valid:
+            state["degraded"] = True
+            state["degraded_reason"] = "REPLAN_INVALID"
+            self._mark_model_call_degraded(state, "a01_coordination", "REPLAN_INVALID")
+            return fallback
+        return {
+            "focus": focus.strip()[:300],
+            "subquestions": subquestions,
+            "queries": queries,
+            "tools": tools,
+            "assignments": assignments or default_assignments,
+            "route_source": "replan_llm" if response.mode == "live" else "replan_rule_fallback",
+            "model": {"mode": response.mode, "model": response.model},
+        }
+
+    @staticmethod
+    def _clean_citations(citations: Any, *, limit: int = 30) -> list[str]:
+        cleaned: list[str] = []
+        for raw in citations or []:
+            if not isinstance(raw, str):
+                continue
+            value = raw.strip()[:160]
+            if value and value not in cleaned:
+                cleaned.append(value)
+            if len(cleaned) >= limit:
+                break
+        return cleaned
+
+    def _latest_domain_insights(self, state: dict[str, Any], scene: str | None = None) -> list[dict[str, Any]]:
+        lock = state.get("state_lock")
+        if lock is None:
+            lock = threading.RLock()
+            state["state_lock"] = lock
+        with lock:
+            records = list(state.get("artifacts") or [])
+        insights: list[dict[str, Any]] = []
+        for rec in records:
+            if rec.get("kind") != "AGENT_INSIGHT":
+                continue
+            payload = rec.get("payload") or {}
+            if scene is not None and payload.get("scene") != scene:
+                continue
+            insight = dict(payload)
+            insight["artifact_id"] = rec.get("artifact_id")
+            insights.append(insight)
+        order = {"A03": 0, "A04": 1, "A05": 2, "A06": 3}
+        insights.sort(key=lambda item: (order.get(str(item.get("role_code")), 9), str(item.get("artifact_id") or "")))
+        return insights
+
+    def _synthesis_domain_insights(self, state: dict[str, Any], scene: str) -> list[dict[str, Any]]:
+        return [{
+            "role_code": item.get("role_code"),
+            "domain": item.get("domain"),
+            "headline": item.get("headline"),
+            "key_points": item.get("key_points") or [],
+            "risks": item.get("risks") or [],
+            "recommendations": item.get("recommendations") or [],
+            "degraded": bool(item.get("degraded")),
+        } for item in self._latest_domain_insights(state, scene)]
+
+    @staticmethod
+    def _fallback_insight_payload(
+        *, role_code: str, domain: str, scene: str, base_summary: str, citations: list[str],
+        purpose: str, degraded_reason: str, model: str = "rule-fallback",
+    ) -> dict[str, Any]:
+        summary = str(base_summary or "").strip()[:300] or "规则结果已生成，详见本域规则摘要。"
+        refs = list(citations[:1]) or [f"snapshot:{scene.lower()}:supply"[:160]]
+        return {
+            "schema_version": 1,
+            "scene": scene,
+            "domain": domain,
+            "role_code": role_code,
+            "headline": f"{role_code} 规则洞察"[:120],
+            "key_points": [{"text": summary, "evidence_refs": refs[:1]}],
+            "risks": [],
+            "recommendations": [],
+            "evidence_refs": refs[:1],
+            "degraded": True,
+            "degraded_reason": str(degraded_reason or "MODEL_FALLBACK")[:64],
+            "model": {
+                "purpose": purpose,
+                "mode": "rule_fallback",
+                "model": str(model or "rule-fallback")[:160],
+            },
+        }
+
+    def _run_domain_insight(
+        self,
+        state: dict[str, Any],
+        *,
+        role_code: str,
+        domain: str,
+        scene: str,
+        base_summary: str,
+        rule_result: dict[str, Any],
+        citations: Any,
+        analysis_detail: dict[str, Any] | None = None,
+        proposal_artifact_id: str = "",
+    ) -> dict[str, Any] | None:
+        """Generate and persist one domain Agent insight (A03-A06) in live mode only."""
+        if state["mode"] != "live":
+            return None
+        request = state["request"]
+        role_name = DB_ROLE_BY_CODE.get(role_code, role_code.lower())
+        purpose = f"{role_code.lower()}_domain_insight"
+        allowed_citations = self._clean_citations(citations, limit=60)
+        prompt_citations = allowed_citations[:20]
+        if not prompt_citations:
+            prompt_citations = [f"snapshot:{state['snapshot']['snapshot_id']}:supply"[:160]]
+            allowed_citations = list(prompt_citations)
+        route = state.get("route") or {}
+        brief = route.get("task_brief") or {}
+        role_task = _DEFAULT_ROLE_TASK.get(role_name, "")
+        for item in brief.get("assignments") or []:
+            if isinstance(item, dict) and item.get("agent_role") == role_name and item.get("task"):
+                role_task = str(item["task"])
+                break
+        context = {
+            "role_code": role_code,
+            "agent_role": role_name,
+            "domain": domain,
+            "scene": scene,
+            "focus": str(brief.get("focus") or "")[:300],
+            "subquestions": [
+                str(s)[:200] for s in (brief.get("subquestions") or [])[:5]
+                if isinstance(s, str) and str(s).strip()
+            ],
+            "role_task": role_task[:300],
+            "base_summary": str(base_summary or "")[:1200],
+            "rule_result": rule_result,
+            "analysis_detail": analysis_detail,
+            "citations": prompt_citations,
+        }
+        grounding_sources = {
+            "base_summary": base_summary,
+            "rule_result": rule_result,
+            "analysis_detail": analysis_detail,
+            "citations": allowed_citations,
+        }
+        fallback_reason = "MODEL_FALLBACK"
+        fallback_model = "rule-fallback"
+        try:
+            response = self._call_model(
+                state, role_code, purpose,
+                build_model_messages(purpose, context),
+                response_schema=AGENT_INSIGHT_RESPONSE_SCHEMA,
+            )
+        except AppError as exc:
+            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
+                raise
+            state["degraded"] = True
+            state["degraded_reason"] = exc.code.value
+            payload = self._fallback_insight_payload(
+                role_code=role_code, domain=domain, scene=scene,
+                base_summary=base_summary, citations=allowed_citations,
+                purpose=purpose, degraded_reason=exc.code.value,
+            )
+            return self._persist_domain_insight(
+                state, payload, role_name=role_name, role_code=role_code,
+                domain=domain, scene=scene, proposal_artifact_id=proposal_artifact_id,
+            )
+        if response.degraded or not isinstance(response.structured, dict) or response.mode != "live":
+            fallback_reason = response.degraded_reason or "MODEL_FALLBACK"
+            fallback_model = str(response.model or "rule-fallback")
+            if not response.degraded:
+                state["degraded"] = True
+                state["degraded_reason"] = fallback_reason
+                self._mark_model_call_degraded(state, purpose, fallback_reason)
+            payload = self._fallback_insight_payload(
+                role_code=role_code, domain=domain, scene=scene,
+                base_summary=base_summary, citations=allowed_citations,
+                purpose=purpose, degraded_reason=fallback_reason, model=fallback_model,
+            )
+            return self._persist_domain_insight(
+                state, payload, role_name=role_name, role_code=role_code,
+                domain=domain, scene=scene, proposal_artifact_id=proposal_artifact_id,
+            )
+        structured = response.structured
+        payload = {
+            "schema_version": 1,
+            "scene": scene,
+            "domain": domain,
+            "role_code": role_code,
+            "headline": str(structured.get("headline") or "").strip(),
+            "key_points": structured.get("key_points"),
+            "risks": structured.get("risks"),
+            "recommendations": structured.get("recommendations"),
+            "evidence_refs": structured.get("evidence_refs"),
+            "degraded": False,
+            "degraded_reason": None,
+            "model": {"purpose": purpose, "mode": "live", "model": response.model},
+        }
+        ok, issues = validate_agent_insight(
+            payload, allowed_citations=set(allowed_citations), grounding_sources=grounding_sources,
+        )
+        if not ok:
+            reason = degraded_reason_for_guard(issues)
+            state["degraded"] = True
+            state["degraded_reason"] = reason
+            self._mark_model_call_degraded(state, purpose, reason)
+            payload = self._fallback_insight_payload(
+                role_code=role_code, domain=domain, scene=scene,
+                base_summary=base_summary, citations=allowed_citations,
+                purpose=purpose, degraded_reason=reason, model=str(response.model or "rule-fallback"),
+            )
+        return self._persist_domain_insight(
+            state, payload, role_name=role_name, role_code=role_code,
+            domain=domain, scene=scene, proposal_artifact_id=proposal_artifact_id,
+        )
+
+    def _persist_domain_insight(
+        self, state: dict[str, Any], payload: dict[str, Any], *,
+        role_name: str, role_code: str, domain: str, scene: str,
+        proposal_artifact_id: str,
+    ) -> dict[str, Any]:
+        now = now_db()
+        rec = self._persist_artifact(state, "AGENT_INSIGHT", role_name, payload, now)
+        self._log_message(
+            state, role_name, "synthesis", "domain_result",
+            {
+                "artifact_id": rec["artifact_id"],
+                "insight_artifact_id": rec["artifact_id"],
+                "proposal_brief_artifact_id": proposal_artifact_id,
+                "scene": scene,
+                "domain": domain,
+                "role_code": role_code,
+                "headline": payload["headline"],
+                "degraded": payload["degraded"],
+                "degraded_reason": payload["degraded_reason"],
+                "model": payload["model"],
+            },
+            now,
+        )
+        return payload
 
     def _sibling_database(self, schema_key: str) -> str | None:
         """Map an intel database name (dev/test) to the matching sibling schema DB name."""
@@ -178,8 +1025,9 @@ class AnalysisEngine:
     def _insert_task(
         self, analysis_id: str, request: AnalysisRequest, mode: str,
         snapshot: dict[str, Any] | None, now: datetime,
+        budget_payload: dict[str, Any] | None = None,
     ) -> None:
-        budget_json = {
+        budget_json = budget_payload if budget_payload is not None else {
             "limits": dict(ANALYSIS_BUDGET),
             "requested_mode": mode,
             "scene": request.scene,
@@ -485,22 +1333,16 @@ class AnalysisEngine:
         mode = gateway.config.mode
         if request.mode is not None and request.mode != mode:
             raise AppError(ErrorCode.INVALID_ARGUMENT, "request mode does not match ModelGateway mode")
-        request = replace(request, scene=route_scene(request.question, request.scene))
-        dag = build_dag(request.scene)
+        explicit_scene: str | None = None
+        if request.scene is not None:
+            request = replace(request, scene=route_scene(request.question, request.scene))
+            explicit_scene = request.scene
         scope_warehouses = self._authorize(request)
         snapshot = self._latest_snapshot(request.tenant_id, request.env_id)
         started_mono = self.clock()
         started_now = now_db()
         analysis_id = request.analysis_id or make_id(
             "ANL-", request.tenant_id, request.env_id, request.user_id, time.time_ns(),
-        )
-        self._insert_task(analysis_id, request, mode, snapshot, started_now)
-        if snapshot is None:
-            self._update_task(analysis_id, status="BLOCKED", error_code=ErrorCode.DATA_INCOMPLETE.value, finished=True)
-            return self._result(analysis_id, "BLOCKED", mode, mode, ErrorCode.DATA_INCOMPLETE.value,
-                                None, None, None, 1, None, False, None, "缺少 READY 快照，无法开始分析", [], {}, 0, {})
-        node_ids = self._insert_plan_and_nodes(
-            analysis_id, dag, started_now, plan_version=1, reason="deterministic_scene_dag",
         )
         budget = request.budget or RunBudget(
             max_tool_calls=ANALYSIS_BUDGET["max_tool_calls"],
@@ -512,9 +1354,37 @@ class AnalysisEngine:
             "analysis_id": analysis_id, "request": request, "snapshot": snapshot,
             "scope_warehouses": scope_warehouses, "budget": budget, "mode": mode,
             "msg_seq": 0, "artifact_seq": 0, "artifacts": [], "citation_to_evidence": {},
-            "degraded": False, "degraded_reason": None, "tokens": 0,
+            "degraded": False, "degraded_reason": None, "tokens": 0, "model_calls": [],
             "state_lock": threading.RLock(), "plan_version": 1, "replans_used": 0,
+            "route": None,
         }
+        if explicit_scene is not None:
+            route_info = self._keyword_route_info(
+                request.question, explicit_scene,
+                route_source="explicit", confidence=1.0, rationale="显式场景参数优先",
+            )
+        elif mode == "live" and snapshot is not None:
+            route_info = self._route_scene_live(state, request)
+        else:
+            route_info = self._keyword_route_info(
+                request.question, None,
+                route_source="rule", confidence=1.0, rationale="关键词规则路由",
+            )
+        request = replace(request, scene=route_info["scene"])
+        state["request"] = request
+        state["route"] = route_info
+        dag = build_dag(request.scene)
+        budget_payload = self._budget_payload(state) if snapshot is not None else None
+        self._insert_task(
+            analysis_id, request, mode, snapshot, started_now, budget_payload=budget_payload,
+        )
+        if snapshot is None:
+            self._update_task(analysis_id, status="BLOCKED", error_code=ErrorCode.DATA_INCOMPLETE.value, finished=True)
+            return self._result(analysis_id, "BLOCKED", mode, mode, ErrorCode.DATA_INCOMPLETE.value,
+                                None, None, None, 1, None, False, None, "缺少 READY 快照，无法开始分析", [], {}, 0, {})
+        node_ids = self._insert_plan_and_nodes(
+            analysis_id, dag, started_now, plan_version=1, reason="deterministic_scene_dag",
+        )
         current_role = "coordinator"
 
         def run_domains(active_dag: dict[str, Any], active_node_ids: dict[str, str]) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
@@ -580,10 +1450,42 @@ class AnalysisEngine:
                 "plan_version": 1, "scene": request.scene, "question": request.question,
                 "warehouse_id": request.warehouse_id, "sku_ids": list(request.sku_ids),
             }
-            self._log_message(state, "coordinator", "evidence", "task_assignment", assignment, now_db())
+            task_by_role: dict[str, str] = {}
+            if state["mode"] == "live":
+                route_info = state.get("route") or {}
+                brief = route_info.get("task_brief") or {}
+                task_by_role = {
+                    item["agent_role"]: item["task"]
+                    for item in (brief.get("assignments") or [])
+                    if isinstance(item, dict) and item.get("agent_role") and item.get("task")
+                }
+                assignment.update({
+                    "route_source": route_info.get("route_source"),
+                    "route_confidence": route_info.get("confidence"),
+                    "route_rationale": route_info.get("rationale") or "",
+                    "route_fallback_reason": route_info.get("fallback_reason"),
+                    "focus": brief.get("focus") or "",
+                    "subquestions": list(brief.get("subquestions") or []),
+                })
+
+            def _assignment_for(role: str) -> dict[str, Any]:
+                msg = dict(assignment)
+                if state["mode"] == "live":
+                    msg["role_task"] = task_by_role.get(role, _DEFAULT_ROLE_TASK.get(role, ""))
+                return msg
+
+            self._log_message(state, "coordinator", "evidence", "task_assignment", _assignment_for("evidence"), now_db())
             for node in dag["nodes"]:
                 if node["status"] == "PENDING" and node["role_code"] in {"A03", "A04", "A05", "A06"}:
-                    self._log_message(state, "coordinator", node["agent_role"], "task_assignment", assignment, now_db())
+                    self._log_message(
+                        state, "coordinator", node["agent_role"], "task_assignment",
+                        _assignment_for(node["agent_role"]), now_db(),
+                    )
+            if state["mode"] == "live":
+                for role in ("synthesis", "review"):
+                    self._log_message(
+                        state, "coordinator", role, "task_assignment", _assignment_for(role), now_db(),
+                    )
             for node in dag["nodes"]:
                 if node["status"] == "SKIPPED":
                     self._log_message(
@@ -591,7 +1493,7 @@ class AnalysisEngine:
                         {"skip_reason": node["skip_reason"]}, now_db(),
                     )
             self._finish_node(node_ids["A01"], result_digest=sha256_hex(canonical_json(dag)))
-            self._update_task(analysis_id, status="RUNNING")
+            self._update_task(analysis_id, status="RUNNING", budget_payload=self._budget_payload(state))
 
             # A02 evidence
             current_role = "evidence"
@@ -615,17 +1517,45 @@ class AnalysisEngine:
                     {"plan_version": 2, "from_plan_version": 1, "gaps": gaps, "reason": "evidence_gap"},
                     now,
                 )
+                fallback_query = f"补货策略 安全库存 提前期 预算 {request.warehouse_id}"
+                replan_brief = self._build_replan_brief(state, request, gaps, fallback_query)
                 self._log_message(
                     state, "coordinator", "evidence", "replan_plan",
-                    {"plan_version": 2, "reason": "evidence_gap_replan",
-                     "subquestions": ["补充知识证据"], "gaps": gaps},
+                    {
+                        "plan_version": 2, "reason": "evidence_gap_replan",
+                        "subquestions": replan_brief["subquestions"],
+                        "gaps": gaps,
+                        "focus": replan_brief["focus"],
+                        "queries": replan_brief["queries"],
+                        "tools": replan_brief["tools"],
+                        "assignments": replan_brief["assignments"],
+                        "route_source": replan_brief["route_source"],
+                        "model": replan_brief["model"],
+                    },
                     now,
                 )
                 assignment2 = dict(assignment, plan_version=2, replan_reason="evidence_gap_replan")
+                if state["mode"] == "live":
+                    assignment2.update({
+                        "route_source": replan_brief["route_source"],
+                        "focus": replan_brief["focus"],
+                        "subquestions": replan_brief["subquestions"],
+                        "queries": replan_brief["queries"],
+                        "tools": replan_brief["tools"],
+                        "assignments": replan_brief["assignments"],
+                    })
+                    self._log_message(
+                        state, "coordinator", "evidence", "task_assignment", assignment2, now,
+                    )
                 for node in new_dag["nodes"]:
                     if node["status"] == "PENDING" and node["role_code"] in {"A03", "A04", "A05", "A06"}:
                         self._log_message(
                             state, "coordinator", node["agent_role"], "task_assignment", assignment2, now,
+                        )
+                if state["mode"] == "live":
+                    for role in ("synthesis", "review"):
+                        self._log_message(
+                            state, "coordinator", role, "task_assignment", assignment2, now,
                         )
                 for node in new_dag["nodes"]:
                     if node["status"] == "SKIPPED":
@@ -636,9 +1566,17 @@ class AnalysisEngine:
                 self._finish_node(new_node_ids["A01"], result_digest=sha256_hex(canonical_json(new_dag)))
                 node_ids = new_node_ids
                 dag = new_dag
-                fallback_query = f"补货策略 安全库存 提前期 预算 {request.warehouse_id}"
+                replan_query_plan = {
+                    "stage": "replan",
+                    "source": replan_brief["route_source"],
+                    "subquestions": replan_brief["subquestions"],
+                    "queries": replan_brief["queries"],
+                    "tools": replan_brief["tools"],
+                }
                 bundle_rec = self._run_evidence(
-                    state, node_ids["A02"], knowledge_query_override=fallback_query,
+                    state, node_ids["A02"],
+                    knowledge_query_override=replan_brief["queries"][0],
+                    query_plan_override=replan_query_plan,
                 )
                 if bundle_rec["payload"].get("gaps"):
                     raise AppError(ErrorCode.EVIDENCE_INSUFFICIENT, "evidence gaps remain after one replan")
@@ -753,14 +1691,24 @@ class AnalysisEngine:
             })
 
     def _budget_payload(self, state: dict[str, Any]) -> dict[str, Any]:
+        model_calls = list(state.get("model_calls") or [])
+        route = state.get("route") or {}
         return {
             "limits": dict(ANALYSIS_BUDGET),
             "requested_mode": state["mode"],
+            "effective_mode": "rule" if state.get("degraded") else state["mode"],
             "scene": state["request"].scene,
+            "route_source": route.get("route_source"),
+            "route": {
+                key: route.get(key)
+                for key in ("scene", "route_source", "confidence", "rationale", "fallback_reason")
+            } if route else None,
             "used": state["budget"].snapshot(),
             "tokens": state["tokens"],
             "max_replans": ANALYSIS_BUDGET["max_replans"],
             "replans_used": int(state.get("replans_used", 0)),
+            "model_calls": model_calls,
+            "model_usage": self._model_usage(model_calls),
         }
 
     def _result(self, analysis_id: str, status: str, mode: str, effective_mode: str,
@@ -820,7 +1768,8 @@ class AnalysisEngine:
         )
 
     def _run_evidence(self, state: dict[str, Any], node_id: str, *,
-                      knowledge_query_override: str | None = None) -> dict[str, Any]:
+                      knowledge_query_override: str | None = None,
+                      query_plan_override: dict[str, Any] | None = None) -> dict[str, Any]:
         request = state["request"]
         snapshot = state["snapshot"]
         analysis_id = state["analysis_id"]
@@ -863,9 +1812,39 @@ class AnalysisEngine:
             request.scene != "COMPETITOR_DIFF"
             or bool(knowledge_query_override or request.knowledge_query)
         )
+        query_plan: dict[str, Any] | None = None
+        knowledge_queries: list[str] = [str(knowledge_query)]
         if kb_enabled:
-            kb_res = tools.invoke(ctx, "agentic_retrieve", {"query": knowledge_query, "max_rounds": 2, "top_k": 3})
-            hits = kb_res.result.get("hits") or []
+            if query_plan_override is not None:
+                plan = query_plan_override
+                queries = self._clean_queries(plan.get("queries"))
+                subquestions = self._clean_subquestions(plan.get("subquestions"))
+                planned_tools = self._clean_tools(plan.get("tools"))
+                if queries is not None and subquestions is not None and planned_tools is not None:
+                    query_plan = {
+                        "stage": "replan" if plan.get("stage") != "initial" else "initial",
+                        "source": str(plan.get("source") or "replan_rule_fallback"),
+                        "subquestions": subquestions,
+                        "queries": queries,
+                        "tools": planned_tools,
+                    }
+                    knowledge_queries = queries
+            elif state["mode"] == "live" and knowledge_query_override is None:
+                query_plan = self._plan_evidence_queries(state, request, str(knowledge_query))
+                knowledge_queries = list(query_plan["queries"])
+            hits: list[dict[str, Any]] = []
+            seen_hits: set[str] = set()
+            for planned_query in knowledge_queries[:3]:
+                kb_res = tools.invoke(
+                    ctx, "agentic_retrieve",
+                    {"query": planned_query, "max_rounds": 2, "top_k": 3},
+                )
+                for hit in kb_res.result.get("hits") or []:
+                    hit_key = str(hit.get("chunk_id") or hit.get("citation") or hit.get("text"))
+                    if hit_key in seen_hits:
+                        continue
+                    seen_hits.add(hit_key)
+                    hits.append(hit)
             if not hits and request.scene != "GRAPH":
                 gaps.append("KNOWLEDGE_NO_HIT")
             for hit in hits[:3]:
@@ -954,6 +1933,8 @@ class AnalysisEngine:
                 "status": "READY",
             },
         }
+        if query_plan is not None and state["mode"] == "live":
+            bundle["query_plan"] = query_plan
         rec = self._persist_artifact(state, "EVIDENCE_BUNDLE", "evidence", bundle, now)
         ev_map = self._persist_evidence_refs(state, "NODE", node_id, items, now)
         state["citation_to_evidence"].update(ev_map)
@@ -1016,6 +1997,28 @@ class AnalysisEngine:
         ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
         with state.setdefault("state_lock", threading.RLock()):
             state["citation_to_evidence"].update(ev_map)
+        replenishment_summary = (
+            f"{request.warehouse_id} 共 {len(suggestions)} 个 SKU 建议补货，"
+            f"预计成本 {proposal['params']['total_cost_cents']} 分，"
+            f"预算上限 {proposal['params']['budget_cents']} 分，"
+            + ("预算内。" if proposal["params"]["budget_ok"] else "超出预算，禁止直接执行。")
+        )
+        if not suggestions:
+            replenishment_summary = f"{request.warehouse_id} 当前没有需要补货的 SKU。"
+        self._run_domain_insight(
+            state, role_code="A03", domain="supply", scene=request.scene,
+            base_summary=replenishment_summary,
+            rule_result={
+                "action": "replenishment",
+                "policy_version": proposal["policy_version"],
+                "suggestions": suggestions,
+                "total_cost_cents": proposal["params"]["total_cost_cents"],
+                "budget_cents": proposal["params"]["budget_cents"],
+                "budget_ok": proposal["params"]["budget_ok"],
+            },
+            citations=proposal.get("evidence_refs") or res.citations,
+            proposal_artifact_id=rec["artifact_id"],
+        )
         self._finish_node(node_id, result_digest=rec["digest"])
         self._log_message(
             state, "replenishment", "synthesis", "proposal_ready",
@@ -1217,6 +2220,24 @@ class AnalysisEngine:
         ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
         with state.setdefault("state_lock", threading.RLock()):
             state["citation_to_evidence"].update(ev_map)
+        self._run_domain_insight(
+            state, role_code="A03", domain="supply", scene=request.scene,
+            base_summary=base_summary,
+            rule_result={
+                "action": "replenishment",
+                "policy_version": policy_version,
+                "suggestions": suggestions,
+                "total_cost_cents": total_cost_cents,
+                "budget_cents": budget_cents,
+                "budget_ok": budget_ok,
+                "blocked_sku_ids": blocked_sku_ids,
+                "supplier_risks": supplier_risks,
+                "risk_notes": risk_notes[:20],
+                "recommended_actions": recommended_actions[:20],
+            },
+            citations=evidence_refs,
+            proposal_artifact_id=rec["artifact_id"],
+        )
         self._finish_node(node_id, result_digest=rec["digest"])
         self._log_message(
             state, "replenishment", "synthesis", "proposal_ready",
@@ -1312,6 +2333,153 @@ class AnalysisEngine:
             "evidence_refs": evidence_refs,
         }
         rec = self._persist_artifact(state, "PROPOSAL_BRIEF", "replenishment", proposal, now)
+        detail_rows: list[dict[str, Any]] = []
+        detail_citations: list[str] = []
+        default_refs = [
+            c for c in (str(x)[:160] for x in evidence_refs if isinstance(x, str) and x)
+            if c.startswith(("market_snapshot:", "own_profile:"))
+        ][:2]
+        if not default_refs:
+            default_refs = [str(x)[:160] for x in evidence_refs if isinstance(x, str) and x][:2]
+        if not default_refs:
+            default_refs = [f"market_snapshot:{market_snapshot_id}:as_of"[:160]]
+        for row in diff.get("rows") or []:
+            price_cmp = row.get("price_comparison") or {}
+            review_cmp = row.get("review_comparison") or {}
+            selling_cmp = row.get("selling_point_comparison") or {}
+            suggestions: list[dict[str, Any]] = []
+            for s in row.get("suggestions") or []:
+                refs = [str(c)[:160] for c in (s.get("evidence_refs") or []) if isinstance(c, str) and c]
+                if not refs:
+                    refs = list(default_refs)
+                for ref in refs:
+                    if ref not in detail_citations:
+                        detail_citations.append(ref)
+                suggestions.append({
+                    "code": str(s.get("code") or ""),
+                    "priority": str(s.get("priority") or ""),
+                    "title": str(s.get("title") or "")[:200],
+                    "detail": str(s.get("detail") or "")[:500],
+                    "requires_manual_confirmation": bool(s.get("requires_manual_confirmation")),
+                    "evidence_refs": refs[:12],
+                    "related_offer_ids": [str(o)[:48] for o in (s.get("related_offer_ids") or [])][:12],
+                })
+            row_citations = [str(c)[:160] for c in (row.get("citations") or []) if isinstance(c, str) and c]
+            if not row_citations:
+                row_citations = list(default_refs)
+            for ref in row_citations:
+                if ref not in detail_citations:
+                    detail_citations.append(ref)
+            common_points = [str(p)[:160] for p in (selling_cmp.get("common_points") or [])][:20]
+            unique_to_own = [str(p)[:160] for p in (selling_cmp.get("unique_to_own") or [])][:20]
+            own_points = list((selling_cmp.get("own_selling_points") or []))
+            if not own_points:
+                own_points = list(dict.fromkeys(unique_to_own + common_points))
+            detail_rows.append({
+                "sku_id": str(row.get("sku_id") or ""),
+                "product_title": str(row.get("product_title") or "")[:300],
+                "category": str(row.get("category") or "")[:100],
+                "own_reference_price_cents": (
+                    None if row.get("own_reference_price_cents") is None
+                    else int(row["own_reference_price_cents"])
+                ),
+                "own_reference_price_basis": (
+                    None if row.get("own_reference_price_basis") is None
+                    else str(row.get("own_reference_price_basis"))[:80]
+                ),
+                "own_margin_rate_bps": (
+                    None if row.get("own_margin_rate_bps") is None
+                    else int(row["own_margin_rate_bps"])
+                ),
+                "positioning": str(row.get("positioning") or "UNKNOWN"),
+                "confirmed_offer_count": int(row.get("confirmed_offer_count") or 0),
+                "pending_offer_count": int(row.get("pending_offer_count") or 0),
+                "confirmed_offer_ids": [str(o)[:48] for o in (row.get("confirmed_offer_ids") or [])][:20],
+                "pending_offer_ids": [str(o)[:48] for o in (row.get("pending_offer_ids") or [])][:20],
+                "price_comparison": {
+                    "status": str(price_cmp.get("status") or ""),
+                    "lowest_price_cents": price_cmp.get("lowest_price_cents"),
+                    "lowest_price_offer_id": price_cmp.get("lowest_price_offer_id"),
+                    "median_price_cents": price_cmp.get("median_price_cents"),
+                    "highest_price_cents": price_cmp.get("highest_price_cents"),
+                    "own_vs_lowest_bps": price_cmp.get("own_vs_lowest_bps"),
+                    "own_vs_median_bps": price_cmp.get("own_vs_median_bps"),
+                    "positioning": price_cmp.get("positioning"),
+                },
+                "review_comparison": {
+                    "status": str(review_cmp.get("status") or ""),
+                    "max_rating": review_cmp.get("max_rating"),
+                    "max_review_count": review_cmp.get("max_review_count"),
+                    "total_review_count": review_cmp.get("total_review_count"),
+                    "own_rating_available": bool(review_cmp.get("own_rating_available")),
+                },
+                "selling_point_comparison": {
+                    "status": str(selling_cmp.get("status") or ""),
+                    "own_selling_points": [str(p)[:160] for p in own_points][:20],
+                    "offers_with_points_count": (
+                        int(selling_cmp.get("offers_with_points_count") or 0)
+                        if selling_cmp.get("offers_with_points_count") is not None
+                        else (int(row.get("confirmed_offer_count") or 0) if selling_cmp.get("status") == "OK" else 0)
+                    ),
+                    "common_points": common_points,
+                    "unique_to_own": unique_to_own,
+                    "competitor_exclusive_points": [
+                        str(p)[:160] for p in (selling_cmp.get("competitor_exclusive_points") or [])
+                    ][:20],
+                },
+                "suggestions": suggestions,
+                "data_gaps": [str(g)[:600] for g in (row.get("data_gaps") or [])][:20],
+                "citations": row_citations[:40],
+            })
+        queue_items = []
+        for q in diff.get("manual_confirmation_queue") or []:
+            queue_items.append({
+                "offer_id": str(q.get("offer_id") or "")[:48],
+                "title": str(q.get("title") or "")[:300],
+                "competitor_name": str(q.get("competitor_name") or "")[:120],
+                "platform_label": str(q.get("platform_label") or "")[:80],
+                "matched_sku_id": None if q.get("matched_sku_id") is None else str(q.get("matched_sku_id"))[:48],
+                "match_confidence": q.get("match_confidence"),
+                "threshold": q.get("threshold"),
+                "price_cents": q.get("price_cents"),
+                "currency": str(q.get("currency") or "")[:8],
+                "reason_code": str(q.get("reason_code") or "")[:80],
+                "confirmation_required": bool(q.get("confirmation_required")),
+            })
+        unmatched_items = []
+        for u in diff.get("unmatched_offers") or []:
+            unmatched_items.append({
+                "offer_id": str(u.get("offer_id") or "")[:48],
+                "title": str(u.get("title") or "")[:300],
+                "competitor_name": str(u.get("competitor_name") or "")[:120],
+                "matched_sku_id": None if u.get("matched_sku_id") is None else str(u.get("matched_sku_id"))[:48],
+                "price_cents": u.get("price_cents"),
+                "reason": str(u.get("reason") or "")[:120],
+            })
+        for c in [str(x)[:160] for x in (diff_res.citations or []) if isinstance(x, str) and x]:
+            if c not in detail_citations:
+                detail_citations.append(c)
+        for c in [str(x)[:160] for x in (overview_res.citations or []) if isinstance(x, str) and x]:
+            if c not in detail_citations:
+                detail_citations.append(c)
+        detail_payload = {
+            "scene": "COMPETITOR_DIFF",
+            "warehouse_id": request.warehouse_id,
+            "market_snapshot_id": market_snapshot_id,
+            "market_as_of": str(market_snapshot.get("as_of") or ""),
+            "window_days": int(diff.get("window_days") or 30),
+            "policy_version": policy_version,
+            "match_confidence_threshold": float(diff.get("match_confidence_threshold") or 0.75),
+            "high_priority_suggestion_count": int(summary.get("high_priority_suggestion_count") or 0),
+            "pending_match_count": int(summary.get("pending_match_offer_count") or 0),
+            "unmatched_offer_count": int(summary.get("unmatched_offer_count") or 0),
+            "rows": detail_rows,
+            "manual_confirmation_queue": queue_items,
+            "unmatched_offers": unmatched_items,
+            "citations": detail_citations[:200],
+        }
+        if state["mode"] == "live":
+            self._persist_artifact(state, "ANALYSIS_DETAIL", "replenishment", detail_payload, now)
         ev_items = [{
             "type": "METRIC", "source_id": c, "source_version": policy_version or "v1",
             "citation": c, "summary": "竞品差异只读引用", "payload": {},
@@ -1319,6 +2487,56 @@ class AnalysisEngine:
         ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
         with state.setdefault("state_lock", threading.RLock()):
             state["citation_to_evidence"].update(ev_map)
+        insight_rows = [{
+            "sku_id": row["sku_id"],
+            "product_title": row["product_title"][:120],
+            "category": row["category"],
+            "positioning": row["positioning"],
+            "own_reference_price_cents": row["own_reference_price_cents"],
+            "own_margin_rate_bps": row["own_margin_rate_bps"],
+            "confirmed_offer_count": row["confirmed_offer_count"],
+            "pending_offer_count": row["pending_offer_count"],
+            "pending_offer_ids": list(row["pending_offer_ids"])[:10],
+            "price_comparison": dict(row["price_comparison"]),
+            "review_comparison": dict(row["review_comparison"]),
+            "selling_point_comparison": dict(row["selling_point_comparison"]),
+            "suggestions": [
+                {
+                    "code": s["code"], "priority": s["priority"], "title": s["title"][:120],
+                    "detail": s["detail"][:200], "requires_manual_confirmation": s["requires_manual_confirmation"],
+                    "evidence_refs": list(s["evidence_refs"])[:5],
+                }
+                for s in row["suggestions"]
+            ],
+            "data_gaps": list(row["data_gaps"])[:5],
+        } for row in detail_rows]
+        competitor_summary = (
+            f"{request.warehouse_id} 竞品差异分析覆盖 {len(detail_rows)} 个 SKU，"
+            f"高优先级建议 {detail_payload['high_priority_suggestion_count']} 条，"
+            f"待人工确认匹配 {detail_payload['pending_match_count']} 项，"
+            f"未匹配 offer {detail_payload['unmatched_offer_count']} 个。"
+        )
+        self._run_domain_insight(
+            state, role_code="A03", domain="competitor_diff", scene=request.scene,
+            base_summary=competitor_summary,
+            rule_result={
+                "action": "competitor_diff",
+                "policy_version": policy_version,
+                "market_snapshot_id": market_snapshot_id,
+                "high_priority_suggestion_count": detail_payload["high_priority_suggestion_count"],
+                "pending_match_count": detail_payload["pending_match_count"],
+                "unmatched_offer_count": detail_payload["unmatched_offer_count"],
+                "rows": insight_rows,
+            },
+            citations=list(dict.fromkeys([*detail_citations, *[str(c) for c in evidence_refs]])),
+            analysis_detail={
+                "scene": "COMPETITOR_DIFF",
+                "policy_version": policy_version,
+                "rows": insight_rows,
+                "citations": detail_citations[:20],
+            },
+            proposal_artifact_id=rec["artifact_id"],
+        )
         self._finish_node(node_id, result_digest=rec["digest"])
         self._log_message(
             state, "replenishment", "synthesis", "proposal_ready",
@@ -1414,6 +2632,68 @@ class AnalysisEngine:
             "evidence_refs": evidence_refs,
         }
         rec = self._persist_artifact(state, "PROPOSAL_BRIEF", "replenishment", proposal, now)
+        detail_candidates: list[dict[str, Any]] = []
+        detail_citations: list[str] = []
+        for c in selection.get("candidates") or []:
+            raw_breakdown = c.get("score_breakdown") or {}
+            breakdown = {
+                dim: (None if raw_breakdown.get(dim) is None else int(raw_breakdown[dim]))
+                for dim in ("demand", "competition", "margin", "supply", "risk")
+            }
+            rating = c.get("rating")
+            if isinstance(rating, bool) or not isinstance(rating, (int, float)):
+                rating = None
+            review_count = c.get("review_count")
+            if isinstance(review_count, bool) or not isinstance(review_count, int):
+                review_count = None
+            candidate_citations = [str(x)[:160] for x in (c.get("citations") or []) if isinstance(x, str) and x]
+            for ref in candidate_citations:
+                if ref not in detail_citations:
+                    detail_citations.append(ref)
+            detail_candidates.append({
+                "offer_id": str(c.get("offer_id") or ""),
+                "matched_sku_id": None if c.get("matched_sku_id") is None else str(c.get("matched_sku_id")),
+                "title": str(c.get("title") or "")[:300],
+                "category": str(c.get("category") or "")[:100],
+                "platform_label": str(c.get("platform_label") or "")[:80],
+                "competitor_name": str(c.get("competitor_name") or "")[:120],
+                "price_cents": int(c.get("price_cents") or 0),
+                "currency": str(c.get("currency") or "")[:8],
+                "rating": rating,
+                "review_count": review_count,
+                "recommendation": str(c.get("recommendation") or ""),
+                "score_total": None if c.get("score_total") is None else int(c.get("score_total")),
+                "score_breakdown": breakdown,
+                "missing_dimensions": [
+                    str(d) for d in (c.get("missing_dimensions") or [])
+                    if str(d) in ("demand", "competition", "margin", "supply", "risk")
+                ][:5],
+                "margin_rate_bps": None if c.get("margin_rate_bps") is None else int(c.get("margin_rate_bps")),
+                "data_gaps": [str(g)[:600] for g in (c.get("data_gaps") or [])][:20],
+                "reasons": [str(r)[:600] for r in (c.get("reasons") or [])][:20],
+                "citations": candidate_citations[:40],
+                "source_ref": str(c.get("source_ref") or "")[:300],
+                "data_origin": str(c.get("data_origin") or "")[:80],
+                "collected_at": str(c.get("collected_at") or "")[:40],
+            })
+        for ref in [str(x)[:160] for x in (selection_res.citations or []) if isinstance(x, str) and x]:
+            if ref not in detail_citations:
+                detail_citations.append(ref)
+        for ref in [str(x)[:160] for x in (overview_res.citations or []) if isinstance(x, str) and x]:
+            if ref not in detail_citations:
+                detail_citations.append(ref)
+        detail_payload = {
+            "scene": "PRODUCT_SELECTION",
+            "warehouse_id": request.warehouse_id,
+            "market_snapshot_id": market_snapshot_id,
+            "market_as_of": str(market_snapshot.get("as_of") or ""),
+            "window_days": int(selection.get("window_days") or 30),
+            "policy_version": policy_version,
+            "candidates": detail_candidates,
+            "citations": detail_citations[:100],
+        }
+        if state["mode"] == "live":
+            self._persist_artifact(state, "ANALYSIS_DETAIL", "replenishment", detail_payload, now)
         ev_items = [{
             "type": "METRIC", "source_id": c, "source_version": policy_version or "v1",
             "citation": c, "summary": "选品评估只读引用", "payload": {},
@@ -1421,6 +2701,54 @@ class AnalysisEngine:
         ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
         with state.setdefault("state_lock", threading.RLock()):
             state["citation_to_evidence"].update(ev_map)
+        recommendation_counts: dict[str, int] = {}
+        for candidate in detail_candidates:
+            rec_label = str(candidate.get("recommendation") or "")
+            recommendation_counts[rec_label] = recommendation_counts.get(rec_label, 0) + 1
+        insight_candidates = [{
+            "offer_id": c["offer_id"],
+            "matched_sku_id": c["matched_sku_id"],
+            "title": c["title"][:120],
+            "category": c["category"][:60],
+            "platform_label": c["platform_label"][:60],
+            "competitor_name": c["competitor_name"][:60],
+            "price_cents": c["price_cents"],
+            "currency": c["currency"],
+            "rating": c["rating"],
+            "review_count": c["review_count"],
+            "recommendation": c["recommendation"],
+            "score_total": c["score_total"],
+            "score_breakdown": dict(c["score_breakdown"]),
+            "missing_dimensions": list(c["missing_dimensions"]),
+            "margin_rate_bps": c["margin_rate_bps"],
+            "data_gaps": list(c["data_gaps"])[:5],
+            "reasons": list(c["reasons"])[:5],
+            "citations": list(c["citations"])[:10],
+        } for c in detail_candidates]
+        selection_summary = (
+            f"{request.warehouse_id} 选品评估共 {len(detail_candidates)} 个候选，"
+            + "，".join(f"{label} {count} 个" for label, count in sorted(recommendation_counts.items()))
+            + f"；评估窗口 {detail_payload['window_days']} 天，策略版本 {policy_version}。"
+        )
+        self._run_domain_insight(
+            state, role_code="A03", domain="product_selection", scene=request.scene,
+            base_summary=selection_summary,
+            rule_result={
+                "action": "product_selection",
+                "policy_version": policy_version,
+                "window_days": detail_payload["window_days"],
+                "candidate_count": len(detail_candidates),
+                "recommendation_counts": recommendation_counts,
+            },
+            citations=list(dict.fromkeys([*detail_citations, *[str(c) for c in evidence_refs]])),
+            analysis_detail={
+                "scene": "PRODUCT_SELECTION",
+                "policy_version": policy_version,
+                "candidates": insight_candidates,
+                "citations": detail_citations[:20],
+            },
+            proposal_artifact_id=rec["artifact_id"],
+        )
         self._finish_node(node_id, result_digest=rec["digest"])
         self._log_message(
             state, "replenishment", "synthesis", "proposal_ready",
@@ -1480,6 +2808,23 @@ class AnalysisEngine:
         ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
         with state.setdefault("state_lock", threading.RLock()):
             state["citation_to_evidence"].update(ev_map)
+        domain_summary = (
+            f"{request.warehouse_id} {domain} 域规则状态 {res['status']}："
+            + ("；".join(str(f) for f in (res.get("facts") or [])[:2]) or "无规则事实")
+        )
+        self._run_domain_insight(
+            state, role_code=role_code, domain=domain, scene=request.scene,
+            base_summary=domain_summary,
+            rule_result={
+                "action": domain,
+                "domain": domain,
+                "status": res["status"],
+                "metrics": list(res.get("metrics") or []),
+                "facts": list(res.get("facts") or []),
+            },
+            citations=res.get("citations") or [],
+            proposal_artifact_id=rec["artifact_id"],
+        )
         self._finish_node(node_id, result_digest=rec["digest"])
         self._log_message(
             state, role_name, "synthesis", "proposal_ready",
@@ -1621,24 +2966,33 @@ class AnalysisEngine:
             "analysis_id": analysis_id, "revision": revision,
             "base_summary": base_summary, "warehouse_id": request.warehouse_id,
             "scene": scene, "citations": citations[:20],
+            "revision_notes": revision_notes,
+            "review_issues": [
+                {"code": str(n.get("code") or "REVIEW_ISSUE"), "message": str(n.get("message") or "")[:300]}
+                for n in (notes or [])[:8]
+            ],
         }
-        gateway = self._gateway()
-        try:
-            response = gateway.call_with_degradation(
-                "a07_synthesis", build_model_messages("a07_synthesis", model_context),
-                response_schema=SUMMARY_RESPONSE_SCHEMA, budget=state["budget"],
-            )
-            if response.degraded:
-                state["degraded"] = True
-                state["degraded_reason"] = response.degraded_reason
-            state["tokens"] += int(response.total_tokens)
-            summary = response.structured["summary"].strip() if response.structured else base_summary
-        except AppError as exc:
-            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
-                raise
-            state["degraded"] = True
-            state["degraded_reason"] = exc.code.value
-            summary = base_summary
+        grounding_sources = {
+            "model_context": model_context,
+            "base_summary": base_summary,
+            "facts": facts,
+            "metrics": metrics,
+            "citations": citations,
+        }
+        if state["mode"] == "live":
+            insights = self._synthesis_domain_insights(state, scene)
+            if insights:
+                model_context["domain_insights"] = insights
+                grounding_sources["domain_insights"] = insights
+        summary, interpretation = self._run_synthesis_model(
+            state,
+            scene=scene,
+            base_summary=base_summary,
+            model_context=model_context,
+            grounding_sources=grounding_sources,
+            allowed_citations=set(citations),
+            revision=revision,
+        )
         report_payload = {
             "title": title,
             "summary": summary,
@@ -1661,6 +3015,8 @@ class AnalysisEngine:
             "revision": revision,
             "revision_notes": revision_notes,
         }
+        if interpretation is not None:
+            report_payload["interpretation"] = interpretation
         rec = self._persist_artifact(state, "ANALYSIS_REPORT", "synthesis", report_payload, now)
         report_id = self._upsert_report(state, report_payload, snapshot["snapshot_id"], now)
         self._finish_node(node_id, result_digest=rec["digest"])
@@ -1792,24 +3148,34 @@ class AnalysisEngine:
             "base_summary": base_summary, "warehouse_id": request.warehouse_id,
             "scene": request.scene, "suggestion_count": len(suggestions),
             "blocked_sku_count": len(blocked_skus), "citations": citations[:20],
+            "revision_notes": revision_notes,
+            "review_issues": [
+                {"code": str(n.get("code") or "REVIEW_ISSUE"), "message": str(n.get("message") or "")[:300]}
+                for n in (notes or [])[:8]
+            ],
         }
-        gateway = self._gateway()
-        try:
-            response = gateway.call_with_degradation(
-                "a07_synthesis", build_model_messages("a07_synthesis", model_context),
-                response_schema=SUMMARY_RESPONSE_SCHEMA, budget=state["budget"],
-            )
-            if response.degraded:
-                state["degraded"] = True
-                state["degraded_reason"] = response.degraded_reason
-            state["tokens"] += int(response.total_tokens)
-            summary = response.structured["summary"].strip() if response.structured else base_summary
-        except AppError as exc:
-            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
-                raise
-            state["degraded"] = True
-            state["degraded_reason"] = exc.code.value
-            summary = base_summary
+        grounding_sources = {
+            "model_context": model_context,
+            "base_summary": base_summary,
+            "facts": facts,
+            "findings": findings,
+            "citations": citations,
+            "planning": planning,
+        }
+        if state["mode"] == "live":
+            insights = self._synthesis_domain_insights(state, request.scene)
+            if insights:
+                model_context["domain_insights"] = insights
+                grounding_sources["domain_insights"] = insights
+        summary, interpretation = self._run_synthesis_model(
+            state,
+            scene=request.scene,
+            base_summary=base_summary,
+            model_context=model_context,
+            grounding_sources=grounding_sources,
+            allowed_citations=set(citations),
+            revision=revision,
+        )
         report_payload = {
             "title": title,
             "summary": summary,
@@ -1832,6 +3198,8 @@ class AnalysisEngine:
             "revision": revision,
             "revision_notes": revision_notes,
         }
+        if interpretation is not None:
+            report_payload["interpretation"] = interpretation
         rec = self._persist_artifact(state, "ANALYSIS_REPORT", "synthesis", report_payload, now)
         report_id = self._upsert_report(state, report_payload, snapshot["snapshot_id"], now)
         self._finish_node(node_id, result_digest=rec["digest"])
@@ -1945,23 +3313,87 @@ class AnalysisEngine:
             "scene": request.scene, "market_snapshot_id": market_snapshot_id,
             "candidate_count": len(candidates), "citations": citations[:20],
         }
-        gateway = self._gateway()
-        try:
-            response = gateway.call_with_degradation(
-                "a07_synthesis", build_model_messages("a07_synthesis", model_context),
-                response_schema=SUMMARY_RESPONSE_SCHEMA, budget=state["budget"],
-            )
-            if response.degraded:
-                state["degraded"] = True
-                state["degraded_reason"] = response.degraded_reason
-            state["tokens"] += int(response.total_tokens)
-            summary = response.structured["summary"].strip() if response.structured else base_summary
-        except AppError as exc:
-            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
-                raise
-            state["degraded"] = True
-            state["degraded_reason"] = exc.code.value
-            summary = base_summary
+        detail = self._latest_detail(state, "PRODUCT_SELECTION")
+        detail_candidates = list((detail or {}).get("candidates") or [])
+        if detail_candidates:
+            rule_candidates = [{
+                "offer_id": c["offer_id"],
+                "matched_sku_id": c.get("matched_sku_id"),
+                "recommendation": c["recommendation"],
+                "title": c.get("title") or "",
+                "category": c.get("category") or "",
+                "platform_label": c.get("platform_label") or "",
+                "competitor_name": c.get("competitor_name") or "",
+                "price_cents": c.get("price_cents"),
+                "currency": c.get("currency") or "",
+                "rating": c.get("rating"),
+                "review_count": c.get("review_count"),
+                "score_total": c.get("score_total"),
+                "score_breakdown": c.get("score_breakdown") or {},
+                "missing_dimensions": list(c.get("missing_dimensions") or []),
+                "margin_rate_bps": c.get("margin_rate_bps"),
+                "data_gaps": list(c.get("data_gaps") or []),
+                "reasons": list(c.get("reasons") or []),
+                "citations": list(c.get("citations") or []),
+                "source_ref": c.get("source_ref") or "",
+                "data_origin": c.get("data_origin") or "",
+                "collected_at": c.get("collected_at") or "",
+            } for c in detail_candidates]
+        else:
+            rule_candidates = [{
+                "offer_id": c["offer_id"],
+                "matched_sku_id": c.get("matched_sku_id"),
+                "recommendation": c["recommendation"],
+                "score_total": c.get("score_total"),
+                "score_breakdown": c.get("score_breakdown") or {},
+                "missing_dimensions": list(c.get("missing_dimensions") or []),
+            } for c in candidates]
+        rule_context = {
+            "scene": "PRODUCT_SELECTION",
+            "candidates": [{
+                "offer_id": c["offer_id"],
+                "matched_sku_id": c.get("matched_sku_id"),
+                "recommendation": c["recommendation"],
+            } for c in rule_candidates],
+        }
+        allowed_citations = set(citations)
+        if detail:
+            allowed_citations.update(str(c) for c in detail.get("citations") or [])
+        for c in rule_candidates:
+            allowed_citations.update(str(x) for x in (c.get("citations") or []))
+        allowed_citations = {c for c in allowed_citations if c}
+        live_extra = {
+            "policy_version": policy_version,
+            "market_as_of": market_as_of,
+            "window_days": window_days,
+            "weights": weights,
+            "revision_notes": revision_notes,
+            "review_issues": [
+                {"code": str(n.get("code") or "REVIEW_ISSUE"), "message": str(n.get("message") or "")[:300]}
+                for n in (notes or [])[:8]
+            ],
+            "rule_candidates": rule_candidates[:50],
+            "citations": sorted(allowed_citations)[:60],
+        }
+        grounding_sources = {"selection": selection}
+        if detail:
+            grounding_sources["ANALYSIS_DETAIL"] = detail
+        if state["mode"] == "live":
+            insights = self._synthesis_domain_insights(state, request.scene)
+            if insights:
+                live_extra["domain_insights"] = insights
+                grounding_sources["domain_insights"] = insights
+        summary, interpretation = self._run_synthesis_model(
+            state,
+            scene=request.scene,
+            base_summary=base_summary,
+            model_context=model_context,
+            live_extra=live_extra,
+            grounding_sources=grounding_sources,
+            allowed_citations=allowed_citations,
+            rule_context=rule_context,
+            revision=revision,
+        )
         report_payload = {
             "title": title,
             "summary": summary,
@@ -1985,6 +3417,8 @@ class AnalysisEngine:
             "revision": revision,
             "revision_notes": revision_notes,
         }
+        if interpretation is not None:
+            report_payload["interpretation"] = interpretation
         rec = self._persist_artifact(state, "ANALYSIS_REPORT", "synthesis", report_payload, now)
         report_id = self._upsert_report(state, report_payload, snapshot["snapshot_id"], now)
         self._finish_node(node_id, result_digest=rec["digest"])
@@ -2090,23 +3524,108 @@ class AnalysisEngine:
             "row_count": len(rows), "pending_match_count": pending_match_count,
             "citations": citations[:20],
         }
-        gateway = self._gateway()
-        try:
-            response = gateway.call_with_degradation(
-                "a07_synthesis", build_model_messages("a07_synthesis", model_context),
-                response_schema=SUMMARY_RESPONSE_SCHEMA, budget=state["budget"],
-            )
-            if response.degraded:
-                state["degraded"] = True
-                state["degraded_reason"] = response.degraded_reason
-            state["tokens"] += int(response.total_tokens)
-            summary = response.structured["summary"].strip() if response.structured else base_summary
-        except AppError as exc:
-            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
-                raise
-            state["degraded"] = True
-            state["degraded_reason"] = exc.code.value
-            summary = base_summary
+        detail = self._latest_detail(state, "COMPETITOR_DIFF")
+        detail_rows = list((detail or {}).get("rows") or [])
+        if detail_rows:
+            rule_context = {
+                "scene": "COMPETITOR_DIFF",
+                "rows": [{
+                    "sku_id": r["sku_id"],
+                    "positioning": r.get("positioning"),
+                    "pending_offer_count": int(r.get("pending_offer_count") or 0),
+                    "suggestions": [{
+                        "code": s.get("code"),
+                        "priority": s.get("priority"),
+                    } for s in (r.get("suggestions") or [])],
+                } for r in detail_rows],
+            }
+            prompt_rows = [{
+                **_competitor_row_display(r),
+                "sku_id": r["sku_id"],
+                "product_title": r.get("product_title") or "",
+                "category": r.get("category") or "",
+                "own_reference_price_cents": r.get("own_reference_price_cents"),
+                "own_reference_price_basis": r.get("own_reference_price_basis"),
+                "own_margin_rate_bps": r.get("own_margin_rate_bps"),
+                "positioning": r.get("positioning"),
+                "confirmed_offer_count": r.get("confirmed_offer_count"),
+                "pending_offer_count": r.get("pending_offer_count"),
+                "confirmed_offer_ids": list(r.get("confirmed_offer_ids") or []),
+                "pending_offer_ids": list(r.get("pending_offer_ids") or []),
+                "price_comparison": dict(r.get("price_comparison") or {}),
+                "review_comparison": dict(r.get("review_comparison") or {}),
+                "selling_point_comparison": dict(r.get("selling_point_comparison") or {}),
+                "suggestions": [{
+                    "code": s.get("code"),
+                    "priority": s.get("priority"),
+                    "title": s.get("title"),
+                    "detail": s.get("detail"),
+                    "requires_manual_confirmation": s.get("requires_manual_confirmation"),
+                    "evidence_refs": list(s.get("evidence_refs") or []),
+                    "related_offer_ids": list(s.get("related_offer_ids") or []),
+                } for s in (r.get("suggestions") or [])],
+                "data_gaps": list(r.get("data_gaps") or []),
+                "citations": list(r.get("citations") or []),
+            } for r in detail_rows][:50]
+        else:
+            rule_context = {
+                "scene": "COMPETITOR_DIFF",
+                "rows": [{
+                    "sku_id": r["sku_id"],
+                    "positioning": r.get("positioning"),
+                    "pending_offer_count": int(r.get("pending_match_count") or 0),
+                    "suggestions": [{"code": c, "priority": "MEDIUM"} for c in (r.get("suggestion_codes") or [])],
+                } for r in rows],
+            }
+            prompt_rows = []
+        allowed_citations = set(citations)
+        if detail:
+            allowed_citations.update(str(c) for c in detail.get("citations") or [])
+        for r in detail_rows:
+            allowed_citations.update(str(c) for c in (r.get("citations") or []))
+            for s in r.get("suggestions") or []:
+                allowed_citations.update(str(c) for c in (s.get("evidence_refs") or []))
+        allowed_citations = {c for c in allowed_citations if c}
+        live_extra = {
+            "policy_version": policy_version,
+            "market_as_of": market_as_of,
+            "window_days": window_days,
+            "match_confidence_threshold": threshold,
+            "row_count": len(rows),
+            "pending_match_count": pending_match_count,
+            "unmatched_offer_count": unmatched_offer_count,
+            "high_priority_suggestion_count": high_priority_suggestion_count,
+            "revision_notes": revision_notes,
+            "review_issues": [
+                {"code": str(n.get("code") or "REVIEW_ISSUE"), "message": str(n.get("message") or "")[:300]}
+                for n in (notes or [])[:8]
+            ],
+            "rule_rows": prompt_rows,
+            "manual_confirmation_queue": list((detail or {}).get("manual_confirmation_queue") or [])[:30],
+            "unmatched_offers": list((detail or {}).get("unmatched_offers") or [])[:30],
+            "citations": sorted(allowed_citations)[:60],
+        }
+        grounding_sources = {"competitor": competitor}
+        if detail:
+            grounding_sources["ANALYSIS_DETAIL"] = detail
+        if prompt_rows:
+            grounding_sources["rule_rows"] = prompt_rows
+        if state["mode"] == "live":
+            insights = self._synthesis_domain_insights(state, request.scene)
+            if insights:
+                live_extra["domain_insights"] = insights
+                grounding_sources["domain_insights"] = insights
+        summary, interpretation = self._run_synthesis_model(
+            state,
+            scene=request.scene,
+            base_summary=base_summary,
+            model_context=model_context,
+            live_extra=live_extra,
+            grounding_sources=grounding_sources,
+            allowed_citations=allowed_citations,
+            rule_context=rule_context,
+            revision=revision,
+        )
         report_payload = {
             "title": title,
             "summary": summary,
@@ -2130,6 +3649,8 @@ class AnalysisEngine:
             "revision": revision,
             "revision_notes": revision_notes,
         }
+        if interpretation is not None:
+            report_payload["interpretation"] = interpretation
         rec = self._persist_artifact(state, "ANALYSIS_REPORT", "synthesis", report_payload, now)
         report_id = self._upsert_report(state, report_payload, snapshot["snapshot_id"], now)
         self._finish_node(node_id, result_digest=rec["digest"])
@@ -2256,33 +3777,78 @@ class AnalysisEngine:
             )
             title = f"{request.warehouse_id} 图关系分析报告"
         revision_notes = [str(n.get("message") or n.get("code")) for n in notes]
+        revision_issues = [
+            {"code": str(n.get("code") or "REVIEW_ISSUE"), "message": str(n.get("message") or "")[:300]}
+            for n in (notes or [])[:8]
+        ]
         if revision:
             base_summary = f"{base_summary}（修订 {revision}：已处理审校意见）"
             limitations.append("已根据 A08 审校意见完成修订并重新校验证据引用。")
-        model_context = {
+        live_context = {
             "analysis_id": analysis_id, "revision": revision,
             "base_summary": base_summary, "warehouse_id": request.warehouse_id,
+            "revision_notes": revision_notes,
+            "review_issues": revision_issues,
             "suggestion_count": len(suggestions),
             "total_cost_cents": proposal["params"]["total_cost_cents"],
             "citations": citations[:20],
+            "question": request.question,
+            "facts": facts[:20],
+            "metrics": metrics[:20],
+            "findings": findings[:20],
+            "hypotheses": hypotheses,
+            "limitations": limitations,
+            "policy_version": proposal["policy_version"],
+            "as_of": request.as_of,
+            "snapshot_id": snapshot["snapshot_id"],
+            "evidence_items": [
+                {"type": it.get("type"), "citation": it.get("citation"), "summary": it.get("summary")}
+                for it in (bundle.get("items") or [])[:20]
+            ],
         }
-        gateway = self._gateway()
-        try:
-            response = gateway.call_with_degradation(
-                "a07_synthesis", build_model_messages("a07_synthesis", model_context),
-                response_schema=SUMMARY_RESPONSE_SCHEMA, budget=state["budget"],
-            )
-            if response.degraded:
-                state["degraded"] = True
-                state["degraded_reason"] = response.degraded_reason
-            state["tokens"] += int(response.total_tokens)
-            summary = response.structured["summary"].strip() if response.structured else base_summary
-        except AppError as exc:
-            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
-                raise
-            state["degraded"] = True
-            state["degraded_reason"] = exc.code.value
-            summary = base_summary
+        knowledge_has_evidence: bool | None = None
+        allowed_citations = set(citations)
+        if request.scene == "KNOWLEDGE":
+            knowledge_items = [it for it in bundle["items"] if it.get("type") == "KNOWLEDGE"]
+            knowledge_has_evidence = bool(knowledge_items)
+            allowed_citations = set(knowledge_fact_citations)
+            live_context["citations"] = knowledge_fact_citations[:20]
+            live_context["knowledge_items"] = [
+                {"citation": it["citation"], "summary": str(it.get("summary") or "")}
+                for it in knowledge_items[:20]
+            ]
+            live_context["knowledge_has_evidence"] = knowledge_has_evidence
+        grounding_sources = {
+            "model_context": live_context,
+            "base_summary": base_summary,
+            "facts": facts,
+            "metrics": metrics,
+            "findings": findings,
+            "hypotheses": hypotheses,
+            "limitations": limitations,
+            "citations": list(citations),
+            "scope": {
+                "warehouse_id": request.warehouse_id,
+                "snapshot_id": snapshot["snapshot_id"],
+                "policy_version": proposal["policy_version"],
+                "as_of": request.as_of,
+            },
+        }
+        if state["mode"] == "live":
+            insights = self._synthesis_domain_insights(state, request.scene)
+            if insights:
+                live_context["domain_insights"] = insights
+                grounding_sources["domain_insights"] = insights
+        summary, interpretation = self._run_synthesis_model(
+            state,
+            scene=request.scene,
+            base_summary=base_summary,
+            model_context=live_context,
+            grounding_sources=grounding_sources,
+            allowed_citations=allowed_citations,
+            knowledge_has_evidence=knowledge_has_evidence,
+            revision=revision,
+        )
         report_payload = {
             "title": title,
             "summary": summary,
@@ -2305,6 +3871,8 @@ class AnalysisEngine:
             "revision": revision,
             "revision_notes": revision_notes,
         }
+        if interpretation is not None:
+            report_payload["interpretation"] = interpretation
         rec = self._persist_artifact(state, "ANALYSIS_REPORT", "synthesis", report_payload, now)
         report_id = self._upsert_report(
             state, report_payload, snapshot["snapshot_id"], now,
@@ -2340,20 +3908,20 @@ class AnalysisEngine:
             "analysis_id": analysis_id, "revision": revision,
             "hard_checks": hard,
             "report_artifact_id": report_rec["artifact_id"],
+            "report_summary": report.get("summary"),
             "summary": report["summary"],
+            "scene": request.scene,
+            "can_revise": bool(can_revise),
+            "interpretation": report.get("interpretation"),
+            "citations": list(report.get("citations") or [])[:20],
             "citations_count": len(report["citations"]),
             "findings_count": len(report["findings"]),
         }
-        gateway = self._gateway()
         try:
-            response = gateway.call_with_degradation(
-                "a08_review", build_model_messages("a08_review", model_context),
-                response_schema=REVIEW_RESPONSE_SCHEMA, budget=state["budget"],
+            response = self._call_model(
+                state, "A08", "a08_review", build_model_messages("a08_review", model_context),
+                response_schema=REVIEW_RESPONSE_SCHEMA,
             )
-            if response.degraded:
-                state["degraded"] = True
-                state["degraded_reason"] = response.degraded_reason
-            state["tokens"] += int(response.total_tokens)
             model_verdict = response.structured["verdict"] if response.structured else (
                 "PASS" if hard["ok"] else "INSUFFICIENT"
             )

@@ -36,11 +36,12 @@ def test_uat_10_model_timeout_degrades_explicitly_and_keeps_metrics_and_limitati
     assert res.mode == "live" and res.effective_mode == "rule"
     assert res.degraded is True and res.degraded_reason == "MODEL_TIMEOUT"
     assert res.error_code == "MODEL_TIMEOUT" and res.verdict == "PASS"
-    # bounded: two model purposes (a07 + a08), each = 1 initial + 1 retry
-    assert client.calls == 4
+    # bounded: four model purposes (a02 + a03 + a07 + a08), each = 1 initial + 1 retry
+    assert client.calls == 8
     assert res.report_id
     report = next(a for a in res.artifacts if a["kind"] == "ANALYSIS_REPORT")
     assert report["kind"] == "ANALYSIS_REPORT"
     assert "补货" in res.summary
     assert res.usage["used"]["tool_calls"] == 4
-    assert res.usage["used"]["model_calls"] == 6  # per purpose: 2 failed live attempts + 1 rule fallback (a07/a08)
+    # per purpose: 2 failed live attempts + 1 rule fallback (a02/a03/a07/a08)
+    assert res.usage["used"]["model_calls"] == 12

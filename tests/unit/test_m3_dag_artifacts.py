@@ -128,10 +128,36 @@ def _valid_payloads() -> dict[str, dict]:
             "verdict": "PASS", "issues": [], "hard_checks": {"ok": True, "issues": []},
             "reviewed_artifact_id": "ART-RPT",
         },
+        "ANALYSIS_DETAIL": {
+            "scene": "PRODUCT_SELECTION", "warehouse_id": "WH-US-01",
+            "market_snapshot_id": "MKT-DEMO-2026-12-28-01",
+            "market_as_of": "2026-12-28T12:00:00+08:00", "window_days": 30,
+            "policy_version": "SELECTION-2027-01-v1", "candidates": [],
+            "citations": ["market_snapshot:MKT-DEMO-2026-12-28-01:as_of"],
+        },
+        "AGENT_INSIGHT": {
+            "schema_version": 1,
+            "scene": "PRODUCT_SELECTION",
+            "domain": "product_selection",
+            "role_code": "A03",
+            "headline": "选品候选专域洞察（只读）",
+            "key_points": [{
+                "text": "规则档位给出候选建议，需由业务人员人工复核。",
+                "evidence_refs": ["market_snapshot:MKT-DEMO-2026-12-28-01:as_of"],
+            }],
+            "risks": [],
+            "recommendations": [],
+            "evidence_refs": ["market_snapshot:MKT-DEMO-2026-12-28-01:as_of"],
+            "degraded": False,
+            "degraded_reason": None,
+            "model": {
+                "purpose": "a03_domain_insight", "mode": "live", "model": "nvidia/test-model",
+            },
+        },
     }
 
 
-def test_all_five_artifact_kinds_validate():
+def test_all_artifact_kinds_validate():
     payloads = _valid_payloads()
     assert set(payloads) == set(ARTIFACT_KINDS)
     for kind, payload in payloads.items():

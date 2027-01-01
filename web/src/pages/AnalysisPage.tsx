@@ -81,7 +81,7 @@ export default function AnalysisPage() {
   });
   const runtimeMode = ready.data?.model_mode;
   useEffect(() => {
-    if (runtimeMode && ["rule", "scripted"].includes(runtimeMode)) {
+    if (runtimeMode && ["rule", "scripted", "live"].includes(runtimeMode)) {
       form.setFieldValue("mode", runtimeMode);
     }
   }, [runtimeMode, form]);
@@ -107,7 +107,7 @@ export default function AnalysisPage() {
   });
 
   const onFinish = (values: {
-    question: string; scene: string; warehouse_id: string; sku_ids?: string[]; mode: "rule" | "scripted"; knowledge_query?: string;
+    question: string; scene: string; warehouse_id: string; sku_ids?: string[]; mode: "rule" | "scripted" | "live"; knowledge_query?: string;
   }) => {
     const body: Record<string, unknown> = {
       question: values.question.trim(),
@@ -138,11 +138,12 @@ export default function AnalysisPage() {
   const columns = [
     {
       title: "分析 ID", dataIndex: "analysis_id", width: 196, responsive: ["sm"],
-      render: (id: string, row: { plan_version?: number; mode?: string }) => (
+      render: (id: string, row: { plan_version?: number; mode?: string; effective_mode?: string | null }) => (
         <div>
           <Link className="mono" to={`/analysis/${encodeURIComponent(id)}`}>{id}</Link>
           <div className="identity-meta">
-            {row.plan_version !== undefined ? `计划 v${row.plan_version}` : "计划"} · {modeLabel(row.mode)}
+            {row.plan_version !== undefined ? `计划 v${row.plan_version}` : "计划"} · {modeLabel(row.effective_mode || row.mode)}
+            {row.mode === "live" && row.effective_mode && row.effective_mode !== "live" ? "（已降级）" : ""}
           </div>
         </div>
       ),
@@ -358,7 +359,7 @@ export default function AnalysisPage() {
                 />
               )}
               <Button type="primary" htmlType="submit" block loading={submit.isPending} icon={<PlusOutlined />}>
-                提交分析
+                提交分析{runtimeMode === "live" ? "（模型模式）" : ""}
               </Button>
               <details className="section-disclosure analysis-advanced">
                 <summary>
@@ -377,10 +378,11 @@ export default function AnalysisPage() {
                     label="执行模式"
                     extra={(
                       <div>
-                        <div>当前运行环境仅支持「{runtimeMode ? modeLabel(runtimeMode) : "探测中"}」，执行模式由管理员配置。</div>
+                        <div>当前运行环境为「{runtimeMode ? modeLabel(runtimeMode) : "探测中"}」，执行模式由管理员配置。</div>
+                        <div>模型模式（NVIDIA）：由受控多 Agent 调用 NVIDIA NIM 生成结构化解读并审校；失败时自动降级为规则结果。</div>
                         <details className="tech-details">
                           <summary>技术说明</summary>
-                          <div>执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致；切换需以 ASA_MODEL_MODE=rule 或 scripted 重启 Runtime。</div>
+                          <div>执行模式必须与 Runtime 的 ASA_MODEL_MODE 一致；切换需以 ASA_MODEL_MODE=rule、scripted 或 live 重启 Runtime。</div>
                         </details>
                       </div>
                     )}
@@ -388,6 +390,7 @@ export default function AnalysisPage() {
                     <Radio.Group>
                       <Radio.Button value="rule" disabled={Boolean(runtimeMode) && runtimeMode !== "rule"}>规则模式</Radio.Button>
                       <Radio.Button value="scripted" disabled={Boolean(runtimeMode) && runtimeMode !== "scripted"}>脚本模式</Radio.Button>
+                      <Radio.Button value="live" disabled={Boolean(runtimeMode) && runtimeMode !== "live"}>模型模式（NVIDIA）</Radio.Button>
                     </Radio.Group>
                   </Form.Item>
                 </div>

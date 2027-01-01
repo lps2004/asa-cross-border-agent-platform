@@ -1,5 +1,7 @@
 import type {
-  ExecutionPreview, ProcurementSummary, ReplenishmentLine, RunEvent, WorkbenchApproval, WorkbenchReceipt, WorkbenchVerification,
+  CompetitorPriceComparison, CompetitorReviewComparison, CompetitorSellingPointComparison, ExecutionPreview,
+  ProcurementSummary, ReplenishmentLine, RunEvent, SelectionCandidate, WorkbenchApproval, WorkbenchReceipt,
+  WorkbenchVerification,
 } from "./api/types";
 import { parseBackendTime } from "./api/client";
 
@@ -315,8 +317,61 @@ export function modeLabel(mode?: string | null): string {
   switch (mode) {
     case "rule": return "规则模式";
     case "scripted": return "脚本模式";
-    case "live": return "实时模式";
+    case "live": return "模型模式（NVIDIA）";
     default: return mode || "—";
+  }
+}
+
+export interface InterpretationModeMeta {
+  mode: "rule" | "live" | "degraded";
+  label: string;
+  color: string;
+  note: string;
+}
+
+export function interpretationModeDisplay(taskStatus?: string | null, interpretation?: unknown): InterpretationModeMeta {
+  const hasLive = Boolean(
+    interpretation
+    && typeof interpretation === "object"
+    && !Array.isArray(interpretation)
+    && (interpretation as { model?: { mode?: unknown } }).model?.mode === "live",
+  );
+  if (taskStatus === "DEGRADED") {
+    return {
+      mode: "degraded",
+      label: "模型解读已降级",
+      color: "orange",
+      note: "模型调用或结构化校验未通过，以下仅保留可核验的规则结果。",
+    };
+  }
+  if (hasLive) {
+    return {
+      mode: "live",
+      label: "模型模式解读",
+      color: "blue",
+      note: "由 NVIDIA NIM 模型基于规则结果与证据生成，并经过 A08 审校与结构校验。",
+    };
+  }
+  return {
+    mode: "rule",
+    label: "规则模式解读",
+    color: "default",
+    note: "未调用大模型，按固定业务规则生成摘要，结果可复现。",
+  };
+}
+
+export function degradedReasonLabel(reason?: string | null): string {
+  switch (reason) {
+    case "MODEL_TIMEOUT": return "模型响应超时，已自动使用规则结果";
+    case "MODEL_UNAVAILABLE": return "模型服务暂时不可用，已自动使用规则结果";
+    case "MODEL_OUTPUT_INVALID": return "模型输出格式或内容不符合要求，已自动使用规则结果";
+    case "INTERPRETATION_UNGROUNDED": return "模型解读未通过证据与边界校验，已自动使用规则结果";
+    case "MODEL_DECISION_MISMATCH": return "模型解读与规则结论不一致，已自动使用规则结果";
+    case "MODEL_AUTH_FAILED": return "模型凭据未通过校验，已自动使用规则结果";
+    case "MODEL_RATE_LIMITED": return "模型调用触发限流，已自动使用规则结果";
+    case "ROUTE_LOW_CONFIDENCE": return "问题场景识别置信度不足，已回退到关键词路由";
+    case "ROUTE_INVALID": return "模型路由结果不合法，已回退到关键词路由";
+    default: return reason ? "模型能力降级，已保留可核验的规则结论" : "已保留可核验的规则结论";
   }
 }
 
@@ -1048,6 +1103,11 @@ export function citationSourceTypeLabel(type?: string | null): string {
   const normalized = raw.toLowerCase();
   if (normalized === "sku") return "商品档案";
   if (normalized === "snapshot") return "库存与市场快照";
+  if (normalized === "market" || normalized === "market_snapshot") return "市场快照";
+  if (normalized === "inventory") return "库存快照";
+  if (normalized === "operations") return "经营数据";
+  if (normalized === "supplier") return "供应商评分卡";
+  if (normalized === "own_profile") return "自有卖点档案";
   if (normalized === "doc" || raw.toUpperCase().startsWith("DOC-")) return "政策与文档";
   if (normalized === "sql") return "查询血缘";
   if (normalized === "metric") return "指标口径";
@@ -1126,6 +1186,288 @@ export function selectionRecommendationSummary(counts?: Record<string, number> |
   const extra = Object.keys(counts).filter((key) => !order.includes(key) && Number(counts[key] ?? 0) > 0);
   for (const key of extra) parts.push(`${key} ${Number(counts[key])}`);
   return parts.length > 0 ? parts.join(" · ") : "暂无候选";
+}
+
+type SelectionReasonInput = Pick<
+  SelectionCandidate,
+  "recommendation" | "score_total" | "margin_rate_bps" | "score_breakdown"
+>;
+
+export function selectionRecommendationReason(candidate: SelectionReasonInput): string {
+  const total = candidate.score_total;
+  const marginScore = candidate.score_breakdown?.margin ?? null;
+  const rate = candidate.margin_rate_bps;
+  if (
+    candidate.recommendation === "INCOMPLETE"
+    || total === null
+    || total === undefined
+    || rate === null
+    || rate === undefined
+    || marginScore === null
+    || marginScore === undefined
+  ) {
+    return "关键字段缺失（参考价、成本或利润维度），暂不评分，标记为「数据不足」。";
+  }
+  const rateText = formatBps(rate);
+  if (rate < 2000) {
+    return `估算毛利率 ${rateText} 低于 20% 门槛，按规则暂不推荐。`;
+  }
+  if (candidate.recommendation === "PRIORITIZE") {
+    return `综合 ${total} 分达到 75 分，利润维度 ${marginScore} 分达到 60 分，且估算毛利率 ${rateText} 不低于 20%，命中「优先考虑」。`;
+  }
+  if (candidate.recommendation === "TEST") {
+    return `综合 ${total} 分达到 60 分，利润维度 ${marginScore} 分达到 45 分，且估算毛利率 ${rateText} 不低于 20%；未同时达到优先档（综合 ≥ 75 且利润 ≥ 60），命中「小范围测试」。`;
+  }
+  if (candidate.recommendation === "WATCH") {
+    return `综合 ${total} 分达到 45 分，但未达到小范围测试门槛（综合 ≥ 60 且利润维度 ≥ 45），命中「持续观察」。`;
+  }
+  if (candidate.recommendation === "AVOID") {
+    return `综合 ${total} 分低于 45 分，且估算毛利率 ${rateText} 不低于 20%，按规则暂不推荐。`;
+  }
+  return `综合 ${total} 分；请以完整报告中的档位说明为准。`;
+}
+
+export function selectionReasonSummary(candidate: SelectionReasonInput): string {
+  const total = candidate.score_total;
+  const marginScore = candidate.score_breakdown?.margin ?? null;
+  const rate = candidate.margin_rate_bps;
+  if (
+    candidate.recommendation === "INCOMPLETE"
+    || total === null
+    || total === undefined
+    || rate === null
+    || rate === undefined
+    || marginScore === null
+    || marginScore === undefined
+  ) {
+    return "关键字段缺失，暂不评分";
+  }
+  const rateText = formatBps(rate);
+  if (rate < 2000) return `毛利率 ${rateText} 低于 20% 门槛`;
+  if (candidate.recommendation === "PRIORITIZE") {
+    return `综合 ${total} ≥ 75 · 利润 ${marginScore} ≥ 60 · 毛利率 ${rateText}`;
+  }
+  if (candidate.recommendation === "TEST") {
+    return `综合 ${total} ≥ 60 · 利润 ${marginScore} ≥ 45 · 毛利率 ${rateText}`;
+  }
+  if (candidate.recommendation === "WATCH") {
+    return `综合 ${total} ≥ 45 · 未达测试档（需 ≥ 60 且利润 ≥ 45）`;
+  }
+  if (candidate.recommendation === "AVOID") {
+    return `综合 ${total} 低于 45 分`;
+  }
+  return `综合 ${total} 分`;
+}
+
+export function selectionDimensionSummary(
+  candidate: Pick<SelectionCandidate, "score_breakdown">,
+): string {
+  return ["demand", "competition", "margin", "supply", "risk"]
+    .map((dimension) => {
+      const score = candidate.score_breakdown?.[dimension];
+      return `${selectionDimensionLabel(dimension)} ${score === null || score === undefined ? "未评分" : score}`;
+    })
+    .join(" · ");
+}
+
+const SELECTION_REASON_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\bOWN_WINDOW_NET_AVG\b/g, "近窗口自有净均价"],
+  [/\bSUPPLY_SKU_UNIT_COST\b/g, "库存快照单位成本"],
+  [/\bMARKET_ESTIMATED_LANDED_COST\b/g, "演示快照估算到岸成本"],
+  [/\bINSUFFICIENT_SAMPLE\b/g, "样本不足"],
+  [/\bINSUFFICIENT_TIMING\b/g, "履约时间样本不足"],
+  [/\bNO_SCORECARD\b/g, "无评分记录"],
+  [/\bNO_SUPPLIER\b/g, "缺少供应商信息"],
+  [/\bNO_MATCHED_SKU\b/g, "未匹配 SKU"],
+  [/\bfinal_sale\b/g, "清仓款"],
+  [/\bstandard\b/g, "标准款"],
+  [/\bpromo\b/g, "促销款"],
+];
+
+export function selectionReasonText(text?: string | null, currency = "USD"): string {
+  if (!text) return "";
+  let out = String(text);
+  out = out.replace(
+    /(参考价|成本)\s+(\d+)\s*分/g,
+    (_match, label: string, cents: string) => `${label} ${formatCurrencyCents(Number(cents), currency)}`,
+  );
+  out = out.replace(
+    /准时率\s+(\d+)\s*bps/gi,
+    (_match, bps: string) => `准时率 ${formatBps(Number(bps))}`,
+  );
+  out = out.replace(/（([a-z_]+)）/g, (match, code: string) => {
+    const mapped = productCategoryLabel(code);
+    return mapped && mapped !== code ? `（${mapped}）` : match;
+  });
+  for (const [pattern, replacement] of SELECTION_REASON_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
+export function signedBpsText(value?: number | null): string {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+  const pct = Number(value) / 100;
+  return `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
+}
+
+export interface CompetitorMatchOfferLike {
+  offer_id: string;
+  competitor_name: string;
+  platform_label: string;
+  match_confidence: number;
+}
+
+export interface CompetitorMatchInput {
+  confirmed_offers: CompetitorMatchOfferLike[];
+  pending_match_offers: Array<Pick<CompetitorMatchOfferLike, "offer_id" | "match_confidence">>;
+}
+
+export interface CompetitorMatchSummary {
+  headline: string;
+  detail: string;
+}
+
+export function competitorMatchSummary(row: CompetitorMatchInput, threshold: number): CompetitorMatchSummary {
+  const confirmed = row.confirmed_offers ?? [];
+  const pending = row.pending_match_offers ?? [];
+  const thresholdText = threshold.toFixed(2);
+  if (confirmed.length > 0) {
+    const sorted = [...confirmed].sort((a, b) => Number(b.match_confidence) - Number(a.match_confidence));
+    const top = sorted[0];
+    const topConfidence = Number(top.match_confidence).toFixed(2);
+    return {
+      headline: `已确认 ${confirmed.length} 条 · 最高置信度 ${topConfidence}${pending.length > 0 ? ` · 待确认 ${pending.length} 条` : ""}`,
+      detail: `${top.competitor_name} · ${top.platform_label} · ${top.offer_id} · ${topConfidence} ≥ ${thresholdText}`,
+    };
+  }
+  if (pending.length > 0) {
+    const sorted = [...pending].sort((a, b) => Number(b.match_confidence) - Number(a.match_confidence));
+    const topConfidence = Number(sorted[0].match_confidence).toFixed(2);
+    return {
+      headline: `暂无已确认竞品 · 待人工确认 ${pending.length} 条`,
+      detail: `最高置信度 ${topConfidence} 低于阈值 ${thresholdText}，暂不计入对比`,
+    };
+  }
+  return { headline: "暂无已确认或待确认竞品", detail: "不参与价格、评论与卖点对比" };
+}
+
+export function competitorMatchReasonLines(row: CompetitorMatchInput, threshold: number): string[] {
+  const thresholdText = threshold.toFixed(2);
+  const confirmed = row.confirmed_offers ?? [];
+  const pending = row.pending_match_offers ?? [];
+  const lines = [
+    `判定口径：市场快照中的匹配 SKU 属于当前仓库活跃 SKU，且匹配置信度 ≥ ${thresholdText} 才计为已确认竞品。置信度来自演示快照输入，系统不重算，也不抓取真实竞品内部信息。`,
+  ];
+  if (confirmed.length > 0) {
+    const list = [...confirmed]
+      .sort((a, b) => Number(b.match_confidence) - Number(a.match_confidence))
+      .map((offer) => `${offer.offer_id}（${offer.competitor_name} · ${offer.platform_label}，置信度 ${Number(offer.match_confidence).toFixed(2)}）`)
+      .join("、");
+    lines.push(`已确认 ${confirmed.length} 条：${list}，不低于阈值 ${thresholdText}，参与价格、评论与卖点对比。`);
+  } else {
+    lines.push(`已确认 0 条：没有达到置信度阈值 ${thresholdText} 的竞品，暂不比较价格、评论与卖点。`);
+  }
+  if (pending.length > 0) {
+    const list = [...pending]
+      .sort((a, b) => Number(b.match_confidence) - Number(a.match_confidence))
+      .map((offer) => `${offer.offer_id}（置信度 ${Number(offer.match_confidence).toFixed(2)}）`)
+      .join("、");
+    lines.push(`待人工确认 ${pending.length} 条：${list}，低于阈值 ${thresholdText}，暂不计入结论。`);
+  }
+  return lines;
+}
+
+export interface CompetitorCoreDiffInput {
+  own_reference_price_cents: number | null;
+  own_reference_price_basis: string;
+  positioning: string;
+  price_comparison: Pick<
+    CompetitorPriceComparison,
+    "status" | "lowest_price_cents" | "highest_price_cents" | "median_price_cents" | "own_vs_lowest_bps" | "own_vs_median_bps"
+  >;
+  review_comparison: Pick<
+    CompetitorReviewComparison,
+    "status" | "average_rating_x100" | "total_review_count" | "own_rating_available"
+  >;
+  selling_point_comparison: Pick<
+    CompetitorSellingPointComparison,
+    "status" | "own_selling_points" | "competitor_points" | "common_points" | "unique_to_own" | "competitor_exclusive_points"
+  >;
+}
+
+export interface CompetitorCoreDiff {
+  price: string;
+  review: string;
+  sellingPoint: string;
+  sentence: string;
+}
+
+export function competitorCoreDiff(row: CompetitorCoreDiffInput, currency = "USD"): CompetitorCoreDiff {
+  const price = row.price_comparison;
+  const review = row.review_comparison;
+  const selling = row.selling_point_comparison;
+  if (price.status === "NO_CONFIRMED_OFFER") {
+    return {
+      price: "无已确认竞品",
+      review: "无已确认竞品",
+      sellingPoint: "无已确认竞品",
+      sentence: "当前没有已确认竞品，暂无法比较价格、评论与卖点；请先人工确认低置信度匹配，或仅作为新品观察。",
+    };
+  }
+  const positioning = competitorPositioningDisplay(row.positioning).label;
+  let priceText: string;
+  let priceSentence: string;
+  if (price.status === "MISSING_OWN_PRICE" || row.own_reference_price_cents === null) {
+    priceText = price.lowest_price_cents !== null && price.highest_price_cents !== null
+      ? `竞品价格带 ${formatCurrencyCents(price.lowest_price_cents, currency)} ~ ${formatCurrencyCents(price.highest_price_cents, currency)} · 我方参考价缺失`
+      : "我方参考价缺失，暂无法计算价差";
+    priceSentence = priceText;
+  } else {
+    const vsLowest = signedBpsText(price.own_vs_lowest_bps);
+    const vsMedian = signedBpsText(price.own_vs_median_bps);
+    priceText = `较最低价 ${vsLowest} · 较中位价 ${vsMedian}`;
+    priceSentence = `我方参考价 ${formatCurrencyCents(row.own_reference_price_cents, currency)}，较竞品最低价 ${vsLowest}、较中位价 ${vsMedian}，定位「${positioning}」`;
+  }
+  const rating = review.average_rating_x100 === null ? "—" : (review.average_rating_x100 / 100).toFixed(2);
+  const reviewCount = review.total_review_count === null ? "—" : String(review.total_review_count);
+  const reviewText = review.status === "NO_CONFIRMED_OFFER"
+    ? "无已确认竞品口碑"
+    : `均分 ${rating} · 评论 ${reviewCount} 条${review.own_rating_available ? "" : "（我方暂无同口径评分）"}`;
+  let sellingText: string;
+  let sellingSentence: string;
+  if (selling.status === "NO_CONFIRMED_OFFER") {
+    sellingText = "无已确认竞品卖点";
+    sellingSentence = "没有已确认竞品卖点可比较";
+  } else if (selling.status === "NO_CONFIRMED_POINTS") {
+    sellingText = "已确认竞品缺少卖点字段";
+    sellingSentence = "已确认竞品缺少卖点字段，无法对比";
+  } else if (selling.status === "MISSING_OWN_PROFILE" || selling.own_selling_points.length === 0) {
+    sellingText = `已确认竞品卖点 ${selling.competitor_points.length} 个 · 缺少自有卖点档案`;
+    sellingSentence = "缺少自有卖点档案，无法判断共有与独有卖点";
+  } else {
+    const commonCount = selling.common_points.length;
+    const uniqueCount = selling.unique_to_own.length;
+    const exclusiveCount = selling.competitor_exclusive_points.length;
+    sellingText = `共有 ${commonCount} · 我方独有 ${uniqueCount} · 竞品侧重未覆盖 ${exclusiveCount}`;
+    const commonNames = commonCount > 0 ? `（${selling.common_points.join("、")}）` : "";
+    const uniqueNames = uniqueCount > 0 ? `（${selling.unique_to_own.join("、")}）` : "";
+    const exclusiveNames = exclusiveCount > 0
+      ? `；竞品侧重但我方未覆盖：${selling.competitor_exclusive_points.map((item) => item.point).join("、")}`
+      : "";
+    sellingSentence = `卖点共有 ${commonCount} 项${commonNames}，我方独有 ${uniqueCount} 项${uniqueNames}${exclusiveNames}`;
+  }
+  const sentenceParts = [priceSentence];
+  if (review.status !== "NO_CONFIRMED_OFFER") {
+    sentenceParts.push(`竞品均分 ${rating}、${reviewCount} 条评论${review.own_rating_available ? "" : "（我方暂无同口径评分）"}`);
+  }
+  sentenceParts.push(sellingSentence);
+  return {
+    price: priceText,
+    review: reviewText,
+    sellingPoint: sellingText,
+    sentence: `${sentenceParts.join("；")}。`,
+  };
 }
 
 export const COMPETITOR_POSITIONING_LABELS: Record<string, string> = {
@@ -1297,7 +1639,7 @@ export function modeDescription(mode?: string | null): string {
     case "scripted":
       return "脚本模式：按预设脚本返回结果，用于稳定性验证。";
     case "live":
-      return "实时模式：调用真实模型生成结论，并经过质量复核。";
+      return "模型模式：调用 NVIDIA NIM 真实模型生成受控解读，并经过 A08 审校与规则校验；模型失败时自动降级回规则结果。";
     default:
       return "";
   }

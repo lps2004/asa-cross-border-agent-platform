@@ -8,8 +8,11 @@ import {
   buildBusinessTimeline,
   citationSourceTypeLabel,
   compareNullableDateAsc,
+  competitorCoreDiff,
   competitorGapLabel,
+  competitorMatchReasonLines,
   competitorMatchStatusDisplay,
+  competitorMatchSummary,
   competitorPositioningDisplay,
   competitorPriorityDisplay,
   competitorPrioritySummary,
@@ -46,12 +49,17 @@ import {
   sceneLabel,
   selectionCostBasisLabel,
   selectionDimensionLabel,
+  selectionDimensionSummary,
   selectionGapDetail,
   selectionGapLabel,
   selectionPriceBasisLabel,
+  selectionReasonSummary,
+  selectionReasonText,
   selectionRecommendationDisplay,
+  selectionRecommendationReason,
   selectionRecommendationSummary,
   shortPolicyVersion,
+  signedBpsText,
   skipReasonLabel,
   snapshotSourceTypeLabel,
   sortReplenishmentLines,
@@ -530,5 +538,135 @@ describe("presentation helpers", () => {
     expect(timelineStreamStatusDisplay({ ...base, taskStatus: "RUNNING", ended: false })).toMatchObject({
       label: "正在连接实时进度…",
     });
+  });
+
+  it("explains selection tiers and translates raw selection reason codes", () => {
+    const prioritize = {
+      recommendation: "PRIORITIZE",
+      score_total: 83,
+      margin_rate_bps: 7736,
+      score_breakdown: { demand: 80, competition: 75, margin: 90, supply: null, risk: 90 },
+    };
+    expect(selectionRecommendationReason(prioritize)).toContain("命中「优先考虑」");
+    expect(selectionRecommendationReason(prioritize)).toContain("75");
+    expect(selectionRecommendationReason(prioritize)).toContain("60");
+    expect(selectionReasonSummary(prioritize)).toBe("综合 83 ≥ 75 · 利润 90 ≥ 60 · 毛利率 77.36%");
+    expect(selectionDimensionSummary(prioritize)).toBe("需求 80 · 竞争 75 · 利润 90 · 供应 未评分 · 售后 90");
+
+    expect(selectionRecommendationReason({
+      recommendation: "TEST", score_total: 74, margin_rate_bps: 6000, score_breakdown: { margin: 70 },
+    })).toContain("命中「小范围测试」");
+    expect(selectionReasonSummary({
+      recommendation: "TEST", score_total: 74, margin_rate_bps: 6000, score_breakdown: { margin: 70 },
+    })).toBe("综合 74 ≥ 60 · 利润 70 ≥ 45 · 毛利率 60.00%");
+    expect(selectionRecommendationReason({
+      recommendation: "WATCH", score_total: 58, margin_rate_bps: 4000, score_breakdown: { margin: 60 },
+    })).toContain("命中「持续观察」");
+    expect(selectionRecommendationReason({
+      recommendation: "AVOID", score_total: 80, margin_rate_bps: 1500, score_breakdown: { margin: 90 },
+    })).toContain("低于 20% 门槛");
+    expect(selectionReasonSummary({
+      recommendation: "AVOID", score_total: 80, margin_rate_bps: 1500, score_breakdown: { margin: 90 },
+    })).toBe("毛利率 15.00% 低于 20% 门槛");
+    expect(selectionRecommendationReason({
+      recommendation: "INCOMPLETE", score_total: null, margin_rate_bps: null, score_breakdown: { margin: null },
+    })).toContain("数据不足");
+    expect(selectionReasonSummary({
+      recommendation: "INCOMPLETE", score_total: null, margin_rate_bps: null, score_breakdown: { margin: null },
+    })).toBe("关键字段缺失，暂不评分");
+
+    const reason = selectionReasonText(
+      "利润：参考价 5257 分（OWN_WINDOW_NET_AVG）/ 成本 1200 分（SUPPLY_SKU_UNIT_COST），估算毛利率 77.17%，得 90 分",
+    );
+    expect(reason).toContain("参考价 $52.57（近窗口自有净均价）");
+    expect(reason).toContain("成本 $12.00（库存快照单位成本）");
+    expect(reason).not.toMatch(/OWN_WINDOW_NET_AVG|SUPPLY_SKU_UNIT_COST/);
+    expect(selectionReasonText("竞争：同仓库同品类（electronics）演示 offer 数 5 条，得 55 分")).toContain("（3C 配件）");
+    expect(selectionReasonText("供应：供应商 SUP-01 评分卡 INSUFFICIENT_SAMPLE，不评分")).toContain("样本不足");
+    expect(selectionReasonText("供应：准时率 9200 bps，得 90 分")).toContain("准时率 92.00%");
+    expect(selectionReasonText(null)).toBe("");
+  });
+
+  it("summarizes why competitor offers match and what the core differences are", () => {
+    expect(signedBpsText(1431)).toBe("+14.31%");
+    expect(signedBpsText(-500)).toBe("-5.00%");
+    expect(signedBpsText(null)).toBe("—");
+
+    const confirmedOffer = {
+      offer_id: "OFR-US-001", competitor_name: "合成竞品甲", platform_label: "演示平台A", match_confidence: 0.94,
+    };
+    const pendingOffer = { offer_id: "OFR-US-002", match_confidence: 0.58 };
+    const matchInput = { confirmed_offers: [confirmedOffer], pending_match_offers: [pendingOffer] };
+    const summary = competitorMatchSummary(matchInput, 0.75);
+    expect(summary.headline).toBe("已确认 1 条 · 最高置信度 0.94 · 待确认 1 条");
+    expect(summary.detail).toBe("合成竞品甲 · 演示平台A · OFR-US-001 · 0.94 ≥ 0.75");
+    const lines = competitorMatchReasonLines(matchInput, 0.75);
+    expect(lines[0]).toContain("≥ 0.75");
+    expect(lines[0]).toContain("不重算");
+    expect(lines[0]).toContain("不抓取真实竞品内部信息");
+    expect(lines[1]).toContain("OFR-US-001");
+    expect(lines[2]).toContain("OFR-US-002");
+    expect(lines[2]).toContain("低于阈值 0.75");
+
+    const pendingOnly = competitorMatchSummary({
+      confirmed_offers: [], pending_match_offers: [pendingOffer],
+    }, 0.75);
+    expect(pendingOnly.headline).toContain("暂无已确认竞品");
+    expect(pendingOnly.detail).toContain("低于阈值 0.75");
+
+    const core = competitorCoreDiff({
+      own_reference_price_cents: 5257,
+      own_reference_price_basis: "OWN_WINDOW_NET_AVG",
+      positioning: "PREMIUM",
+      price_comparison: {
+        status: "OK", lowest_price_cents: 4599, highest_price_cents: 4599, median_price_cents: 4599,
+        own_vs_lowest_bps: 1431, own_vs_median_bps: 1431,
+      },
+      review_comparison: {
+        status: "OK", average_rating_x100: 460, total_review_count: 1280, own_rating_available: false,
+      },
+      selling_point_comparison: {
+        status: "OK",
+        own_selling_points: ["30L 容量", "可折叠省空间", "防尘盖"],
+        competitor_points: [{ point: "加厚防尘", offer_count: 1, share_bps: 10000 }],
+        common_points: ["30L 容量", "可折叠省空间"],
+        unique_to_own: ["防尘盖"],
+        competitor_exclusive_points: [{ point: "加厚防尘", offer_count: 1, share_bps: 10000 }],
+      },
+    });
+    expect(core.price).toBe("较最低价 +14.31% · 较中位价 +14.31%");
+    expect(core.review).toBe("均分 4.60 · 评论 1280 条（我方暂无同口径评分）");
+    expect(core.sellingPoint).toBe("共有 2 · 我方独有 1 · 竞品侧重未覆盖 1");
+    expect(core.sentence).toContain("高于竞品中位价");
+    expect(core.sentence).toContain("加厚防尘");
+
+    const noConfirmed = competitorCoreDiff({
+      own_reference_price_cents: 5257,
+      own_reference_price_basis: "OWN_WINDOW_NET_AVG",
+      positioning: "UNKNOWN",
+      price_comparison: {
+        status: "NO_CONFIRMED_OFFER", lowest_price_cents: null, highest_price_cents: null,
+        median_price_cents: null, own_vs_lowest_bps: null, own_vs_median_bps: null,
+      },
+      review_comparison: {
+        status: "NO_CONFIRMED_OFFER", average_rating_x100: null, total_review_count: null, own_rating_available: false,
+      },
+      selling_point_comparison: {
+        status: "NO_CONFIRMED_OFFER", own_selling_points: [], competitor_points: [],
+        common_points: [], unique_to_own: [], competitor_exclusive_points: [],
+      },
+    });
+    expect(noConfirmed.price).toBe("无已确认竞品");
+    expect(noConfirmed.sentence).toContain("暂无法比较价格、评论与卖点");
+  });
+
+  it("maps report citation source types to business labels", () => {
+    expect(citationSourceTypeLabel("market")).toBe("市场快照");
+    expect(citationSourceTypeLabel("market_snapshot")).toBe("市场快照");
+    expect(citationSourceTypeLabel("inventory")).toBe("库存快照");
+    expect(citationSourceTypeLabel("operations")).toBe("经营数据");
+    expect(citationSourceTypeLabel("supplier")).toBe("供应商评分卡");
+    expect(citationSourceTypeLabel("own_profile")).toBe("自有卖点档案");
+    expect(citationSourceTypeLabel("sql")).toBe("查询血缘");
   });
 });

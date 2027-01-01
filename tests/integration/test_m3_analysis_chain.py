@@ -294,7 +294,9 @@ def test_live_mode_without_api_key_degrades_to_rule_and_never_claims_completed(m
     budget = _json(task["budget_json"])
     assert budget["requested_mode"] == "live"
     assert budget["error_code"] == "MODEL_UNAVAILABLE"
-    assert budget["used"]["model_calls"] == 2
+    # M24: live mode attempts A01 route, A02 evidence, A03 domain insight, A07 synthesis and A08 review.
+    assert budget["used"]["model_calls"] == 5
+    assert budget["route_source"] == "rule_fallback"
     report_rows = _rows(m3_db, "SELECT status FROM analysis_reports WHERE analysis_id=%s", (res.analysis_id,))
     assert report_rows[0]["status"] == "FINAL"
 

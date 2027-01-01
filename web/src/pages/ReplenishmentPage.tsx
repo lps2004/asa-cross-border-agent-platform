@@ -6,23 +6,15 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
-  AppstoreOutlined,
-  CoffeeOutlined,
-  CompassOutlined,
   FileTextOutlined,
-  GlobalOutlined,
-  HeartOutlined,
-  HomeOutlined,
-  MobileOutlined,
   ReloadOutlined,
   RobotOutlined,
-  SkinOutlined,
 } from "@ant-design/icons";
 import { api, fmtTime, formatError, identityScope, loadIdentity } from "../api/client";
 import type {
   InboundBatch, InventoryProjectionPoint, ReceiptFact, ReplanDiffLine, ReplenishmentLine, ReplenishmentPlan,
 } from "../api/types";
-import type { ProductCategoryKey } from "../presentation";
+import ProductIcon from "../components/ProductIcon";
 import {
   compareNullableDateAsc,
   filterReplenishmentLines,
@@ -63,19 +55,6 @@ function leadModeText(line: ReplenishmentLine): string {
   if (line.lead_time_days === 30) return "海运";
   if (line.lead_time_days === 7) return "空运";
   return "—";
-}
-
-function ProductIcon({ categoryKey }: { categoryKey: ProductCategoryKey }) {
-  switch (categoryKey) {
-    case "home_storage": return <HomeOutlined />;
-    case "kitchen": return <CoffeeOutlined />;
-    case "outdoor": return <CompassOutlined />;
-    case "pet": return <HeartOutlined />;
-    case "electronics": return <MobileOutlined />;
-    case "beauty": return <SkinOutlined />;
-    case "travel": return <GlobalOutlined />;
-    default: return <AppstoreOutlined />;
-  }
 }
 
 function ProductCell({ line }: { line: ReplenishmentLine }) {
