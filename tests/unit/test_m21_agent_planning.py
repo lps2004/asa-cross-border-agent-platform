@@ -48,7 +48,7 @@ def test_plan_dag_uses_same_active_roles_as_replenishment_but_isolated_scene():
 
 def test_plan_tools_are_read_only_supply_tools_and_never_write_tools():
     names = {s.tool_name for s in CORE_TOOL_SPECS}
-    assert len(names) == len(CORE_TOOL_SPECS) == 28
+    assert len(names) == len(CORE_TOOL_SPECS) == 29
     for name in ("replenishment_workbench", "procurement_overview"):
         spec = get_spec(name)
         assert spec is not None

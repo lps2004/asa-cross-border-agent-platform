@@ -30,6 +30,7 @@ SCENE_ACTIVE_ROLES: dict[str, tuple[str, ...]] = {
     "KNOWLEDGE": ("A01", "A02", "A07", "A08"),
     "GRAPH": ("A01", "A02", "A07", "A08"),
     "PRODUCT_SELECTION": ("A01", "A02", "A03", "A07", "A08"),
+    "COMPETITOR_DIFF": ("A01", "A02", "A03", "A07", "A08"),
 }
 
 

@@ -1,5 +1,5 @@
 import type {
-  AlertItem, AnalysisDetail, AnalysisReport, AnalysisTask, Collaboration, ErrorEnvelope, EvaluationDashboard,
+  AlertItem, AnalysisDetail, AnalysisReport, AnalysisTask, Collaboration, CompetitorDiffPayload, ErrorEnvelope, EvaluationDashboard,
   EvidenceData, ExecutionPreview, Identity, Observation, OperationsOverview, ProcurementOrderDetailResponse, ProcurementOverview,
   ProductSelectionPayload, ProposalData, QualityHealth,
   ReplenishmentPlan, RunEvent, WorkbenchApproval, WorkbenchReceipt, WorkbenchSnapshot, WorkbenchVerification,
@@ -309,6 +309,10 @@ export const api = {
   selectionCandidates: (warehouseId: string, windowDays = 30) => {
     const params = new URLSearchParams({ warehouse_id: warehouseId, window_days: String(windowDays) });
     return apiFetch<ProductSelectionPayload>(`/api/v1/operations/selection?${params.toString()}`);
+  },
+  competitorDiff: (warehouseId: string, windowDays = 30) => {
+    const params = new URLSearchParams({ warehouse_id: warehouseId, window_days: String(windowDays) });
+    return apiFetch<CompetitorDiffPayload>(`/api/v1/operations/competitor-diff?${params.toString()}`);
   },
 };
 

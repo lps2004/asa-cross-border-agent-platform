@@ -88,6 +88,51 @@ _SELECTION_BLOCK = _obj({
     "weights", "candidates", "disclaimer",
 ])
 
+_COMPETITOR_POSITIONINGS = ["PREMIUM", "PARITY", "VALUE", "UNKNOWN"]
+_COMPETITOR_SUGGESTION_CODES = [
+    "CONFIRM_MATCH", "PRICE_REVIEW", "PRICE_ADVANTAGE", "MARGIN_GUARD", "PROMO_CHECK",
+    "REVIEW_BENCHMARK", "SELLING_POINT_TEST", "SELLING_POINT_AMPLIFY",
+]
+
+_COMPETITOR_ROW = _obj({
+    "sku_id": {"type": "string", "pattern": "^SKU-[A-Za-z0-9-]+$", "maxLength": 48},
+    "positioning": {"type": "string", "enum": _COMPETITOR_POSITIONINGS},
+    "price_gap_vs_lowest_bps": {"type": ["integer", "null"]},
+    "suggestion_codes": {
+        "type": "array", "uniqueItems": True,
+        "items": {"type": "string", "enum": _COMPETITOR_SUGGESTION_CODES},
+    },
+    "pending_match_count": {"type": "integer", "minimum": 0},
+}, ["sku_id", "positioning", "price_gap_vs_lowest_bps", "suggestion_codes", "pending_match_count"])
+
+_COMPETITOR_BLOCK = _obj({
+    "snapshot_id": {"type": "string", "minLength": 1, "maxLength": 48},
+    "market_snapshot_id": {"type": "string", "minLength": 1, "maxLength": 48},
+    "market_as_of": {"type": "string", "minLength": 1, "maxLength": 40},
+    "window_days": {"type": "integer", "minimum": 7, "maximum": 90},
+    "policy_version": {"type": "string", "minLength": 1, "maxLength": 24},
+    "match_confidence_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+    "high_priority_suggestion_count": {"type": "integer", "minimum": 0},
+    "rows": {"type": "array", "items": _COMPETITOR_ROW},
+    "pending_match_count": {"type": "integer", "minimum": 0},
+    "unmatched_offer_count": {"type": "integer", "minimum": 0},
+    "disclaimer": {"type": "string", "minLength": 1, "maxLength": 400},
+}, [
+    "snapshot_id", "market_snapshot_id", "market_as_of", "window_days", "policy_version",
+    "match_confidence_threshold", "high_priority_suggestion_count", "rows", "pending_match_count",
+    "unmatched_offer_count", "disclaimer",
+])
+
+_COMPETITOR_FINDING = _obj({
+    "sku_id": {"type": "string", "pattern": "^SKU-[A-Za-z0-9-]+$", "maxLength": 48},
+    "positioning": {"type": "string", "enum": _COMPETITOR_POSITIONINGS},
+    "suggestion_codes": {
+        "type": "array", "uniqueItems": True,
+        "items": {"type": "string", "enum": _COMPETITOR_SUGGESTION_CODES},
+    },
+    "citation": {"type": "string", "minLength": 1, "maxLength": 160},
+}, ["sku_id", "positioning", "suggestion_codes", "citation"])
+
 _METRIC = _obj({
     "metric_key": {"type": "string", "minLength": 1, "maxLength": 64},
     "value": {"type": "string", "minLength": 1, "maxLength": 64},
@@ -158,7 +203,7 @@ ARTIFACT_SCHEMAS: dict[str, dict[str, Any]] = {
         "facts": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 400}},
         "hypotheses": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 400}},
         "limitations": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1, "maxLength": 400}},
-        "findings": {"type": "array", "items": {"anyOf": [_FINDING, _SELECTION_FINDING]}},
+        "findings": {"type": "array", "items": {"anyOf": [_FINDING, _SELECTION_FINDING, _COMPETITOR_FINDING]}},
         "metrics": {"type": "array", "items": _METRIC},
         "citations": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string", "minLength": 1, "maxLength": 160}},
         "scope": _obj({
@@ -248,6 +293,26 @@ ARTIFACT_SCHEMAS: dict[str, dict[str, Any]] = {
                 "params": _obj({
                     "selection": _SELECTION_BLOCK,
                 }, ["selection"]),
+                "calc_id": {"type": "string", "minLength": 1, "maxLength": 32},
+                "policy_version": {"type": "string", "minLength": 1, "maxLength": 24},
+                "snapshot_version": {"type": "integer", "minimum": 1},
+                "snapshot_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "expected_payload_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 160}},
+            }, [
+                "action", "domain", "target", "params", "calc_id", "policy_version",
+                "snapshot_version", "snapshot_hash", "expected_payload_hash", "evidence_refs",
+            ]),
+            _obj({
+                "action": {"type": "string", "enum": ["competitor_diff"]},
+                "domain": {"type": "string", "enum": ["competitor_diff"]},
+                "target": _obj({
+                    "warehouse_id": {"type": "string", "minLength": 1, "maxLength": 48},
+                    "sku_ids": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 48}},
+                }, ["warehouse_id"]),
+                "params": _obj({
+                    "competitor": _COMPETITOR_BLOCK,
+                }, ["competitor"]),
                 "calc_id": {"type": "string", "minLength": 1, "maxLength": 32},
                 "policy_version": {"type": "string", "minLength": 1, "maxLength": 24},
                 "snapshot_version": {"type": "integer", "minimum": 1},

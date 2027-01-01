@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""M22 read-only operations routes: overview + product selection evaluation."""
+"""M22/M23 read-only operations routes: overview, product selection, competitor diff."""
 from __future__ import annotations
 
 from typing import Any
@@ -41,6 +41,24 @@ def operations_selection(
         trade_database=resolve_trade_database(ctx.runtime.database),
     )
     return service.selection(
+        warehouse_id,
+        tenant_id=ctx.principal.tenant_id,
+        env_id=ctx.env_id,
+        window_days=window_days,
+    )
+
+
+@router.get("/competitor-diff")
+def operations_competitor_diff(
+    warehouse_id: str = Query(..., min_length=1, max_length=64),
+    window_days: int = Query(default=30, ge=7, le=90),
+    ctx: AuthContext = Depends(require_auth),
+) -> dict[str, Any]:
+    service = OperationsService(
+        supply_database=resolve_supply_database(ctx.runtime.database),
+        trade_database=resolve_trade_database(ctx.runtime.database),
+    )
+    return service.competitor_diff(
         warehouse_id,
         tenant_id=ctx.principal.tenant_id,
         env_id=ctx.env_id,

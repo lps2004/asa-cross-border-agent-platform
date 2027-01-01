@@ -430,6 +430,12 @@ class AnalysisEngine:
                             f"候选 {finding['offer_id']} 档位 {finding['recommendation']}，"
                             f"匹配 {finding.get('matched_sku_id') or '未匹配'}，总分 {score_text}。"
                         )
+                    elif "positioning" in finding:
+                        code_text = "、".join(str(c) for c in (finding.get("suggestion_codes") or [])) or "无"
+                        text = (
+                            f"SKU {finding['sku_id']} 竞品差异价格定位 {finding['positioning']}，"
+                            f"建议 {code_text}。"
+                        )
                     else:
                         text = (
                             f"{finding['sku_id']} 分类 {finding['classification']}，建议补货 {finding['suggested_qty']} 件，"
@@ -543,7 +549,9 @@ class AnalysisEngine:
                 domain_recs.append(rec)
                 return rec, domain_recs, domain_synthesis
             if "A03" in active_dag["active_roles"]:
-                if request.scene == "PRODUCT_SELECTION":
+                if request.scene == "COMPETITOR_DIFF":
+                    proposal_rec = self._run_competitor_diff(state, active_node_ids["A03"])
+                elif request.scene == "PRODUCT_SELECTION":
                     proposal_rec = self._run_product_selection(state, active_node_ids["A03"])
                 elif request.scene == "REPLENISHMENT_PLAN":
                     proposal_rec = self._run_replenishment_plan(state, active_node_ids["A03"])
@@ -642,6 +650,11 @@ class AnalysisEngine:
             # A07 synthesis + A08 review (REVISE <= 1)
             current_role = "synthesis"
             def synthesize(rev: int, note_items: list[dict[str, Any]]) -> dict[str, Any]:
+                if request.scene == "COMPETITOR_DIFF":
+                    return self._run_competitor_diff_synthesis(
+                        state, node_ids["A07"], bundle_rec, proposal_rec,
+                        revision=rev, notes=note_items,
+                    )
                 if request.scene == "PRODUCT_SELECTION":
                     return self._run_product_selection_synthesis(
                         state, node_ids["A07"], bundle_rec, proposal_rec,
@@ -743,6 +756,7 @@ class AnalysisEngine:
         return {
             "limits": dict(ANALYSIS_BUDGET),
             "requested_mode": state["mode"],
+            "scene": state["request"].scene,
             "used": state["budget"].snapshot(),
             "tokens": state["tokens"],
             "max_replans": ANALYSIS_BUDGET["max_replans"],
@@ -845,36 +859,43 @@ class AnalysisEngine:
             or (request.question if request.scene == "GRAPH"
                 else f"补货策略 安全库存 提前期 预算 {request.warehouse_id}")
         )
-        kb_res = tools.invoke(ctx, "agentic_retrieve", {"query": knowledge_query, "max_rounds": 2, "top_k": 3})
-        hits = kb_res.result.get("hits") or []
-        if not hits and request.scene != "GRAPH":
-            gaps.append("KNOWLEDGE_NO_HIT")
-        for hit in hits[:3]:
+        kb_enabled = (
+            request.scene != "COMPETITOR_DIFF"
+            or bool(knowledge_query_override or request.knowledge_query)
+        )
+        if kb_enabled:
+            kb_res = tools.invoke(ctx, "agentic_retrieve", {"query": knowledge_query, "max_rounds": 2, "top_k": 3})
+            hits = kb_res.result.get("hits") or []
+            if not hits and request.scene != "GRAPH":
+                gaps.append("KNOWLEDGE_NO_HIT")
+            for hit in hits[:3]:
+                items.append({
+                    "type": "KNOWLEDGE",
+                    "source_id": str(hit["chunk_id"]),
+                    "source_version": f"v{hit['version']}",
+                    "citation": str(hit["citation"]),
+                    "summary": str(hit["text"])[:200],
+                    "payload": {"doc_id": hit["doc_id"], "version": int(hit["version"]), "score": hit.get("score")},
+                })
+        if request.scene != "COMPETITOR_DIFF":
+            sql_res = tools.invoke(ctx, "nl2sql", {"question": "查询 inventory_available_total"})
+            sql_data = sql_res.result
+            rows = sql_data.get("rows") or []
+            sql_citation = (sql_res.citations or ("sql:lineage:inventory_available_total",))[0]
+            if not rows:
+                gaps.append("METRIC_NO_ROWS")
             items.append({
-                "type": "KNOWLEDGE",
-                "source_id": str(hit["chunk_id"]),
-                "source_version": f"v{hit['version']}",
-                "citation": str(hit["citation"]),
-                "summary": str(hit["text"])[:200],
-                "payload": {"doc_id": hit["doc_id"], "version": int(hit["version"]), "score": hit.get("score")},
+                "type": "SQL",
+                "source_id": "nl2sql:inventory_available_total",
+                "source_version": "v1",
+                "citation": sql_citation,
+                "summary": f"库存可用总数指标查询返回 {len(rows)} 行",
+                "payload": {"rows": rows, "lineage": sql_data.get("lineage") or {}},
             })
-        sql_res = tools.invoke(ctx, "nl2sql", {"question": "查询 inventory_available_total"})
-        sql_data = sql_res.result
-        rows = sql_data.get("rows") or []
-        sql_citation = (sql_res.citations or ("sql:lineage:inventory_available_total",))[0]
-        if not rows:
-            gaps.append("METRIC_NO_ROWS")
-        items.append({
-            "type": "SQL",
-            "source_id": "nl2sql:inventory_available_total",
-            "source_version": "v1",
-            "citation": sql_citation,
-            "summary": f"库存可用总数指标查询返回 {len(rows)} 行",
-            "payload": {"rows": rows, "lineage": sql_data.get("lineage") or {}},
-        })
-        if request.scene == "PRODUCT_SELECTION":
+        if request.scene in {"PRODUCT_SELECTION", "COMPETITOR_DIFF"}:
+            market_tool = "competitor_diff" if request.scene == "COMPETITOR_DIFF" else "selection_candidates"
             market_res = tools.invoke(
-                ctx, "selection_candidates",
+                ctx, market_tool,
                 {"warehouse_id": request.warehouse_id, "window_days": 30},
             )
             market_data = market_res.result
@@ -883,6 +904,16 @@ class AnalysisEngine:
             market_citation = f"market_snapshot:{market_id}:as_of"
             if market_citation not in market_res.citations:
                 market_citation = next(iter(market_res.citations), market_citation)
+            market_payload = {
+                "market_snapshot_id": market_id,
+                "market_as_of": market_snapshot.get("as_of"),
+                "source_type": market_snapshot.get("source_type"),
+                "is_demo": bool(market_snapshot.get("is_demo")),
+                "tool_citations": list(market_res.citations),
+            }
+            if request.scene == "COMPETITOR_DIFF":
+                market_payload["own_profile_snapshot_id"] = market_snapshot.get("own_profile_snapshot_id")
+                market_payload["own_profile_as_of"] = market_snapshot.get("own_profile_as_of")
             items.append({
                 "type": "METRIC",
                 "source_id": f"market:{market_id}"[:120],
@@ -890,15 +921,9 @@ class AnalysisEngine:
                 "citation": str(market_citation)[:160],
                 "summary": (
                     f"演示市场快照 {market_id}，截至 {market_snapshot.get('as_of')}，"
-                    "合成演示非真实抓取"
+                    + ("合成演示竞品/卖点非真实抓取" if request.scene == "COMPETITOR_DIFF" else "合成演示非真实抓取")
                 )[:500],
-                "payload": {
-                    "market_snapshot_id": market_id,
-                    "market_as_of": market_snapshot.get("as_of"),
-                    "source_type": market_snapshot.get("source_type"),
-                    "is_demo": bool(market_snapshot.get("is_demo")),
-                    "tool_citations": list(market_res.citations),
-                },
+                "payload": market_payload,
             })
         if request.scene == "GRAPH":
             graph_res = tools.invoke(ctx, "nl2cypher", {"question": request.question})
@@ -924,7 +949,7 @@ class AnalysisEngine:
                 "snapshot_id": snapshot["snapshot_id"],
                 "snapshot_hash": (
                     str(snap_result.get("snapshot_hash") or snapshot["hash"])
-                    if request.scene == "PRODUCT_SELECTION" else snapshot["hash"]
+                    if request.scene in {"PRODUCT_SELECTION", "COMPETITOR_DIFF"} else snapshot["hash"]
                 ),
                 "status": "READY",
             },
@@ -1200,6 +1225,108 @@ class AnalysisEngine:
                 "suggestion_count": len(suggestions),
                 "blocked_sku_count": len(blocked_sku_ids),
                 "total_cost_cents": total_cost_cents,
+            }, now,
+        )
+        return rec
+
+    def _run_competitor_diff(self, state: dict[str, Any], node_id: str) -> dict[str, Any]:
+        """A03 read-only competitor diff brief: operations overview + demo competitor snapshot."""
+        request = state["request"]
+        analysis_id = state["analysis_id"]
+        now = now_db()
+        self._start_node(analysis_id, node_id, now)
+        self._log_message(
+            state, "coordinator", "replenishment", "task_started",
+            {"role": "replenishment", "scene": "COMPETITOR_DIFF"}, now,
+        )
+        tools = self._tools()
+        ctx = self._tool_ctx(state, "A03")
+        args = {"warehouse_id": request.warehouse_id, "window_days": 30}
+        overview_res = tools.invoke(ctx, "operations_overview", args)
+        diff_res = tools.invoke(ctx, "competitor_diff", args)
+        overview = overview_res.result
+        diff = diff_res.result
+        freshness = diff.get("data_freshness") or {}
+        supply_version = int(overview.get("snapshot_version") or 0)
+        supply_hash = str(overview.get("snapshot_hash") or "")
+        diff_version = int(freshness.get("supply_snapshot_version") or 0)
+        diff_hash = str(freshness.get("supply_snapshot_hash") or "")
+        if supply_version <= 0 or supply_version != diff_version or not supply_hash or supply_hash != diff_hash:
+            raise AppError(
+                ErrorCode.SNAPSHOT_MISMATCH,
+                "operations_overview 与 competitor_diff 供应快照版本/哈希不一致",
+            )
+        market_snapshot = dict(diff.get("snapshot") or {})
+        market_snapshot_id = str(market_snapshot.get("snapshot_id") or "")
+        if not market_snapshot_id:
+            raise AppError(ErrorCode.DATA_INCOMPLETE, "competitor_diff 缺少市场快照标识")
+        policy_version = str(diff.get("policy_version") or "")
+        rows: list[dict[str, Any]] = []
+        for row in diff.get("rows") or []:
+            price_cmp = row.get("price_comparison") or {}
+            rows.append({
+                "sku_id": str(row.get("sku_id") or ""),
+                "positioning": str(row.get("positioning") or "UNKNOWN"),
+                "price_gap_vs_lowest_bps": (
+                    None if price_cmp.get("own_vs_lowest_bps") is None
+                    else int(price_cmp["own_vs_lowest_bps"])
+                ),
+                "suggestion_codes": [str(s.get("code") or "") for s in (row.get("suggestions") or [])],
+                "pending_match_count": int(row.get("pending_offer_count") or 0),
+            })
+        summary = dict(diff.get("summary") or {})
+        disclaimer = (
+            "演示合成市场快照与自有卖点档案（非真实抓取）；低置信度匹配需人工确认；"
+            "只做竞品差异对比与调整建议，不自动改价、上架、下架、补货、审批或执行。"
+        )
+        competitor_block = {
+            "snapshot_id": f"SUPPLY-v{supply_version}",
+            "market_snapshot_id": market_snapshot_id,
+            "market_as_of": str(market_snapshot.get("as_of") or ""),
+            "window_days": int(diff.get("window_days") or 30),
+            "policy_version": policy_version,
+            "match_confidence_threshold": float(diff.get("match_confidence_threshold") or 0.75),
+            "high_priority_suggestion_count": int(summary.get("high_priority_suggestion_count") or 0),
+            "rows": rows,
+            "pending_match_count": int(summary.get("pending_match_offer_count") or 0),
+            "unmatched_offer_count": int(summary.get("unmatched_offer_count") or 0),
+            "disclaimer": disclaimer,
+        }
+        params = {"competitor": competitor_block}
+        payload_hash = sha256_hex(canonical_json({
+            "action": "competitor_diff", "warehouse_id": request.warehouse_id, "params": params,
+        }))
+        evidence_refs = list(dict.fromkeys(
+            [str(c) for c in overview_res.citations] + [str(c) for c in diff_res.citations]
+        ))
+        proposal = {
+            "action": "competitor_diff",
+            "domain": "competitor_diff",
+            "target": {"warehouse_id": request.warehouse_id, "sku_ids": sorted(r["sku_id"] for r in rows)},
+            "params": params,
+            "calc_id": f"CALC-M23-{payload_hash[:12]}",
+            "policy_version": policy_version,
+            "snapshot_version": supply_version,
+            "snapshot_hash": supply_hash,
+            "expected_payload_hash": payload_hash,
+            "evidence_refs": evidence_refs,
+        }
+        rec = self._persist_artifact(state, "PROPOSAL_BRIEF", "replenishment", proposal, now)
+        ev_items = [{
+            "type": "METRIC", "source_id": c, "source_version": policy_version or "v1",
+            "citation": c, "summary": "竞品差异只读引用", "payload": {},
+        } for c in evidence_refs]
+        ev_map = self._persist_evidence_refs(state, "NODE", node_id, ev_items, now)
+        with state.setdefault("state_lock", threading.RLock()):
+            state["citation_to_evidence"].update(ev_map)
+        self._finish_node(node_id, result_digest=rec["digest"])
+        self._log_message(
+            state, "replenishment", "synthesis", "proposal_ready",
+            {
+                "artifact_id": rec["artifact_id"], "calc_id": proposal["calc_id"],
+                "row_count": len(rows), "market_snapshot_id": market_snapshot_id,
+                "pending_match_count": competitor_block["pending_match_count"],
+                "policy_version": policy_version,
             }, now,
         )
         return rec
@@ -1817,6 +1944,151 @@ class AnalysisEngine:
             "base_summary": base_summary, "warehouse_id": request.warehouse_id,
             "scene": request.scene, "market_snapshot_id": market_snapshot_id,
             "candidate_count": len(candidates), "citations": citations[:20],
+        }
+        gateway = self._gateway()
+        try:
+            response = gateway.call_with_degradation(
+                "a07_synthesis", build_model_messages("a07_synthesis", model_context),
+                response_schema=SUMMARY_RESPONSE_SCHEMA, budget=state["budget"],
+            )
+            if response.degraded:
+                state["degraded"] = True
+                state["degraded_reason"] = response.degraded_reason
+            state["tokens"] += int(response.total_tokens)
+            summary = response.structured["summary"].strip() if response.structured else base_summary
+        except AppError as exc:
+            if exc.code == ErrorCode.BUDGET_EXHAUSTED:
+                raise
+            state["degraded"] = True
+            state["degraded_reason"] = exc.code.value
+            summary = base_summary
+        report_payload = {
+            "title": title,
+            "summary": summary,
+            "facts": facts,
+            "hypotheses": hypotheses,
+            "limitations": limitations,
+            "findings": findings,
+            "metrics": [],
+            "citations": citations,
+            "scope": {
+                "tenant_id": request.tenant_id, "env_id": request.env_id,
+                "warehouse_id": request.warehouse_id,
+                "sku_ids": list(request.sku_ids),
+                "snapshot_id": snapshot["snapshot_id"],
+                "policy_version": policy_version,
+                "as_of": request.as_of,
+                "market_snapshot_id": market_snapshot_id,
+            },
+            "evidence_bundle_artifact_id": bundle_rec["artifact_id"],
+            "proposal_brief_artifact_id": proposal_rec["artifact_id"],
+            "revision": revision,
+            "revision_notes": revision_notes,
+        }
+        rec = self._persist_artifact(state, "ANALYSIS_REPORT", "synthesis", report_payload, now)
+        report_id = self._upsert_report(state, report_payload, snapshot["snapshot_id"], now)
+        self._finish_node(node_id, result_digest=rec["digest"])
+        msg_type = "revision_submitted" if revision > 0 else "review_request"
+        self._log_message(
+            state, "synthesis", "review", msg_type,
+            {
+                "artifact_id": rec["artifact_id"], "report_id": report_id,
+                "revision": revision, "findings_count": len(findings),
+                "citations_count": len(citations), "scene": request.scene,
+            }, now,
+        )
+        return rec
+
+    def _run_competitor_diff_synthesis(
+        self, state: dict[str, Any], node_id: str, bundle_rec: dict[str, Any],
+        proposal_rec: dict[str, Any], *, revision: int, notes: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        request = state["request"]
+        analysis_id = state["analysis_id"]
+        snapshot = state["snapshot"]
+        now = now_db()
+        self._start_node(analysis_id, node_id, now)
+        bundle = bundle_rec["payload"]
+        proposal = proposal_rec["payload"]
+        competitor = (proposal.get("params") or {}).get("competitor") or {}
+        rows = list(competitor.get("rows") or [])
+        market_snapshot_id = str(competitor.get("market_snapshot_id") or "")
+        market_as_of = str(competitor.get("market_as_of") or "")
+        window_days = int(competitor.get("window_days") or 30)
+        policy_version = str(proposal.get("policy_version") or "")
+        threshold = float(competitor.get("match_confidence_threshold") or 0.75)
+        pending_match_count = int(competitor.get("pending_match_count") or 0)
+        unmatched_offer_count = int(competitor.get("unmatched_offer_count") or 0)
+        high_priority_suggestion_count = int(competitor.get("high_priority_suggestion_count") or 0)
+        plan_citations = [str(c) for c in (proposal.get("evidence_refs") or [])]
+        fallback_citation = (
+            next((c for c in plan_citations if c.startswith("market_snapshot:")), "")
+            or next(iter(plan_citations), "")
+            or next(
+                (str(it["citation"]) for it in (bundle.get("items") or []) if it.get("citation")),
+                f"snapshot:{snapshot['snapshot_id']}:supply",
+            )
+        )
+        findings: list[dict[str, Any]] = []
+        for row in rows:
+            findings.append({
+                "sku_id": row["sku_id"],
+                "positioning": row["positioning"],
+                "suggestion_codes": list(row.get("suggestion_codes") or []),
+                "citation": fallback_citation,
+            })
+        citations: list[str] = []
+        for citation in (
+            [f["citation"] for f in findings]
+            + [str(it["citation"]) for it in (bundle.get("items") or []) if it.get("citation")]
+            + plan_citations
+        ):
+            if citation and citation not in citations:
+                citations.append(citation)
+        suggestion_total = sum(len(r.get("suggestion_codes") or []) for r in rows)
+        facts: list[str] = [
+            f"演示市场快照 {market_snapshot_id}（截至 {market_as_of}，合成演示非真实抓取）；"
+            f"自动匹配阈值 {threshold:.2f}。",
+            f"统计窗口 {window_days} 天，策略 {policy_version}；对比 SKU {len(rows)} 个，"
+            f"建议 {suggestion_total} 条（高优先级 {high_priority_suggestion_count} 条），"
+            f"低置信度待人工确认 {pending_match_count} 条，未匹配 offer {unmatched_offer_count} 条。",
+        ]
+        for r in rows:
+            codes = "、".join(r.get("suggestion_codes") or []) or "无"
+            gap = r.get("price_gap_vs_lowest_bps")
+            gap_text = "缺失" if gap is None else f"{gap} bps"
+            facts.append((
+                f"SKU {r['sku_id']}：价格定位 {r['positioning']}，相对竞品最低价 {gap_text}，"
+                f"待确认匹配 {int(r.get('pending_match_count') or 0)} 条，建议 {codes}。"
+            )[:400])
+        facts.append(f"证据包共 {len(bundle.get('items') or [])} 条可核验证据（供应快照、演示市场快照）。")
+        base_summary = (
+            f"{request.warehouse_id} 竞品差异与调整建议（演示市场快照 {market_snapshot_id}）："
+            f"对比 SKU {len(rows)} 个、建议 {suggestion_total} 条（高优先级 {high_priority_suggestion_count} 条）、"
+            f"低置信度匹配待人工确认 {pending_match_count} 条、未匹配 offer {unmatched_offer_count} 条；"
+            "仅提供只读建议，不自动改价/上架/补货/审批/执行。"
+        )[:1200]
+        hypotheses = [
+            "若演示市场快照、自有卖点档案与销售窗口数据保持不变，本次差异判断在当前策略版本下成立；"
+            "低置信度匹配经人工确认后可能改变对比结论，且不代表真实竞品内部数据或利润保证。",
+        ]
+        limitations = [
+            "演示合成市场快照与自有卖点档案，非真实抓取，不能用于真实市场研判或对外承诺。",
+            "低置信度匹配需人工确认后可能改变结论；所有建议均需人工确认后由业务决定是否调整。",
+            "毛利为商品成本估算（未含平台费/广告/物流），不等同贡献毛利。",
+            "只做竞品差异对比与调整建议，不自动改价、上架、下架、补货、审批或执行。",
+        ]
+        revision_notes = [str(n.get("message") or n.get("code")) for n in notes]
+        if revision:
+            base_summary = f"{base_summary}（修订 {revision}：已处理审校意见）"[:1200]
+            limitations.append("已根据 A08 审校意见完成修订并重新校验证据引用。")
+        title = f"{request.warehouse_id} 竞品差异与调整建议报告（演示市场快照）"
+        model_context = {
+            "analysis_id": analysis_id, "revision": revision,
+            "base_summary": base_summary, "warehouse_id": request.warehouse_id,
+            "scene": request.scene, "market_snapshot_id": market_snapshot_id,
+            "row_count": len(rows), "pending_match_count": pending_match_count,
+            "citations": citations[:20],
         }
         gateway = self._gateway()
         try:

@@ -145,6 +145,12 @@ def get_analysis(analysis_id: str, ctx: AuthContext = Depends(require_auth)) -> 
                 "started_at": _iso(n.get("started_at")), "ended_at": _iso(n.get("ended_at")),
                 "result_digest": n.get("result_digest"),
             } for n in cur.fetchall()]
+            cur.execute(
+                "SELECT scene FROM task_nodes WHERE analysis_id=%s AND plan_version=%s AND agent_role='coordinator'",
+                (analysis_id, plan_version),
+            )
+            scene_row = cur.fetchone()
+            scene = scene_row.get("scene") if scene_row else None
             report = None
             if task.get("report_id"):
                 cur.execute("SELECT report_id, status, summary FROM analysis_reports WHERE report_id=%s", (task["report_id"],))
@@ -157,6 +163,7 @@ def get_analysis(analysis_id: str, ctx: AuthContext = Depends(require_auth)) -> 
     return {
         "analysis_id": task["analysis_id"], "status": task["status"], "mode": task["mode"],
         "question": task["question"], "plan_version": plan_version,
+        "scene": scene or _task_scene(task),
         "snapshot_id": task.get("snapshot_id"), "report_id": task.get("report_id"),
         "session_id": task.get("session_id"), "run_id": task.get("run_id"),
         "created_at": _iso(task.get("created_at")), "finished_at": _iso(task.get("finished_at")),

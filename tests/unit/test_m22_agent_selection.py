@@ -71,8 +71,8 @@ def test_product_selection_dag_active_roles_and_validation():
 
 def test_two_new_read_tools_are_registered_with_generic_read_roles_and_bounded_schema():
     by_name = {s.tool_name: s for s in CORE_TOOL_SPECS}
-    assert len(CORE_TOOL_SPECS) == 28
-    assert Counter(s.kind for s in CORE_TOOL_SPECS) == {"READ": 18, "ORCHESTRATION": 4, "WRITE": 6}
+    assert len(CORE_TOOL_SPECS) == 29
+    assert Counter(s.kind for s in CORE_TOOL_SPECS) == {"READ": 19, "ORCHESTRATION": 4, "WRITE": 6}
     for name in ("operations_overview", "selection_candidates"):
         spec = by_name[name]
         assert spec.kind == "READ" and spec.status == "ACTIVE"
@@ -94,4 +94,4 @@ def test_two_new_read_tools_are_registered_with_generic_read_roles_and_bounded_s
 
     handlers = build_default_handlers()
     assert "operations_overview" in handlers and "selection_candidates" in handlers
-    assert len(handlers) == 14
+    assert len(handlers) == 15

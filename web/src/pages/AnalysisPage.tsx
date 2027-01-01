@@ -20,6 +20,7 @@ const SCENES = [
   { value: "FULFILLMENT", label: "履约风险" },
   { value: "VOC", label: "客户之声" },
   { value: "CONTRIBUTION", label: "经营贡献" },
+  { value: "COMPETITOR_DIFF", label: "竞品差异" },
   { value: "PRODUCT_SELECTION", label: "选品评估" },
   { value: "JOINT", label: "联合分析" },
   { value: "KNOWLEDGE", label: "知识问答" },
@@ -229,7 +230,7 @@ export default function AnalysisPage() {
                     rules={[{ required: true }]}
                     extra="不同场景能回答的问题不同，下方会给出对应示例。"
                   >
-                    <Select options={SCENES} />
+                    <Select options={SCENES} listHeight={400} />
                   </Form.Item>
                 </Col>
                 <Col span={10}>
@@ -283,6 +284,16 @@ export default function AnalysisPage() {
                   className="mb-12"
                   message="选品评估为只读分析"
                   description="基于仓库内合成演示市场快照（非真实抓取），只按固定权重给出候选档位与数据缺口；只给建议，不改价、不上架、不下架、不补货、不审批、不执行。"
+                />
+              )}
+
+              {activeScene === "COMPETITOR_DIFF" && (
+                <Alert
+                  type="info"
+                  showIcon
+                  className="mb-12"
+                  message="竞品差异为只读分析"
+                  description="基于仓库内合成演示市场快照与自有卖点档案（非真实抓取，不含真实竞品内部信息）；低置信度匹配暂缓计入对比，全部建议需人工确认，不自动改价、上架、下架、补货、审批或执行。"
                 />
               )}
 

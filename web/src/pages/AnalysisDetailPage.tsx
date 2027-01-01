@@ -25,7 +25,7 @@ function messageSummary(msg: CollabMessage): string {
   return emptyDash(raw);
 }
 
-function PlanPanel({ plan }: { plan: PlanTrace }) {
+function PlanPanel({ plan, scene }: { plan: PlanTrace; scene?: string | null }) {
   const nodes = Object.values(plan.nodes ?? {});
   const [selectedMsg, setSelectedMsg] = useState<string | null>(null);
   return (
@@ -43,7 +43,7 @@ function PlanPanel({ plan }: { plan: PlanTrace }) {
           pagination={false}
           dataSource={nodes}
           columns={[
-            { title: "角色", dataIndex: "agent_role", render: (r: string) => <Tag color="geekblue" title={r}>{roleLabel(r)}</Tag> },
+            { title: "角色", dataIndex: "agent_role", render: (r: string) => <Tag color="geekblue" title={r}>{roleLabel(r, scene)}</Tag> },
             { title: "状态", dataIndex: "status", render: (s: string) => { const meta = nodeStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; } },
             { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v ? <span title={v}>{skipReasonLabel(v)}</span> : "—" },
             { title: "错误码", dataIndex: "error_code", render: (v: string) => v ? <Tag color="red">{v}</Tag> : "—" },
@@ -65,7 +65,7 @@ function PlanPanel({ plan }: { plan: PlanTrace }) {
                   <div>
                     <Space size={6} wrap>
                       <Tag color="purple">{m.message_type}</Tag>
-                      <strong title={`${m.from_role} → ${m.to_role}`}>{roleLabel(m.from_role)} → {roleLabel(m.to_role)}</strong>
+                      <strong title={`${m.from_role} → ${m.to_role}`}>{roleLabel(m.from_role, scene)} → {roleLabel(m.to_role, scene)}</strong>
                       <span className="identity-meta mono">#{m.seq}</span>
                     </Space>
                     <div className="break mt-8">{messageSummary(m)}</div>
@@ -91,7 +91,7 @@ function PlanPanel({ plan }: { plan: PlanTrace }) {
               label: (
                 <Space size={6} wrap>
                   <Tag color="cyan">{a.kind}</Tag>
-                  <Tag>{roleLabel(a.producer_role)}</Tag>
+                  <Tag>{roleLabel(a.producer_role, scene)}</Tag>
                   <span className="mono">{a.artifact_id}</span>
                 </Space>
               ),
@@ -208,7 +208,7 @@ export default function AnalysisDetailPage() {
               pagination={false}
               dataSource={data.nodes}
               columns={[
-                { title: "角色", dataIndex: "agent_role", render: (r: string) => <span title={r}>{roleLabel(r)}</span> },
+                { title: "角色", dataIndex: "agent_role", render: (r: string) => <span title={r}>{roleLabel(r, data.scene)}</span> },
                 { title: "状态", dataIndex: "status", render: (s: string) => { const meta = nodeStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; } },
                 { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v ? <span title={v}>{skipReasonLabel(v)}</span> : "—" },
                 { title: "错误码", dataIndex: "error_code", render: (v: string) => v ? <Tag color="red">{v}</Tag> : "—" },
@@ -290,7 +290,7 @@ export default function AnalysisDetailPage() {
                       pagination={false}
                       dataSource={data.nodes}
                       columns={[
-                        { title: "角色", dataIndex: "agent_role", render: (r: string) => <Tag color="geekblue" title={r}>{roleLabel(r)}</Tag> },
+                        { title: "角色", dataIndex: "agent_role", render: (r: string) => <Tag color="geekblue" title={r}>{roleLabel(r, data.scene)}</Tag> },
                         { title: "状态", dataIndex: "status", render: (s: string) => { const meta = nodeStatusDisplay(s); return <Tag color={meta.color}>{meta.label}</Tag>; } },
                         { title: "跳过原因", dataIndex: "skip_reason", render: (v: string) => v ? <span title={v}>{skipReasonLabel(v)}</span> : "—" },
                         { title: "错误码", dataIndex: "error_code", render: (v: string) => v ? <Tag color="red">{v}</Tag> : "—" },
@@ -359,7 +359,7 @@ export default function AnalysisDetailPage() {
                     items={collab.data.plans.map((p) => ({
                       key: String(p.plan_version),
                       label: `计划 v${p.plan_version}${p.reason ? "（重规划）" : ""}`,
-                      children: <PlanPanel plan={p} />,
+                      children: <PlanPanel plan={p} scene={data.scene} />,
                     }))}
                   />
                 )}

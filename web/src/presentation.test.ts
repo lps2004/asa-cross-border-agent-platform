@@ -7,6 +7,13 @@ import {
   approvalStatusDisplay,
   buildBusinessTimeline,
   compareNullableDateAsc,
+  competitorGapLabel,
+  competitorMatchStatusDisplay,
+  competitorPositioningDisplay,
+  competitorPriorityDisplay,
+  competitorPrioritySummary,
+  competitorSuggestionLabel,
+  competitorSuggestionSummary,
   evaluationStatusDisplay,
   executionPreviewStatusDisplay,
   filterReplenishmentLines,
@@ -60,6 +67,9 @@ describe("presentation helpers", () => {
     expect(friendlyStatusLabel("BLOCKED")).toBe("已阻断");
     expect(evaluationStatusDisplay("PASS")).toEqual({ label: "通过", color: "green" });
     expect(roleLabel("replenishment")).toBe("补货分析");
+    expect(roleLabel("replenishment", "REPLENISHMENT")).toBe("补货分析");
+    expect(roleLabel("replenishment", "COMPETITOR_DIFF")).toBe("竞品分析");
+    expect(roleLabel("replenishment", "PRODUCT_SELECTION")).toBe("选品分析");
     expect(skipReasonLabel("scene_not_selected")).toBe("场景未选中");
     expect(roleLabel("custom_role")).toBe("custom_role");
   });
@@ -327,6 +337,50 @@ describe("presentation helpers", () => {
     expect(analysisQuestionFeedback("REPLENISHMENT", "WH-US-01 有哪些新品机会？")?.suggestedScene).toBe("PRODUCT_SELECTION");
   });
 
+  it("maps M23 competitor diff labels, priorities, gaps and scene guide", () => {
+    expect(competitorPositioningDisplay("PREMIUM")).toEqual({ label: "高于竞品中位价", color: "orange" });
+    expect(competitorPositioningDisplay("PARITY")).toEqual({ label: "与竞品中位价接近", color: "blue" });
+    expect(competitorPositioningDisplay("VALUE")).toEqual({ label: "低于竞品中位价", color: "green" });
+    expect(competitorPositioningDisplay("UNKNOWN")).toEqual({ label: "数据不足", color: "default" });
+    expect(competitorPositioningDisplay("OTHER")).toEqual({ label: "OTHER", color: "default" });
+    expect(competitorSuggestionLabel("CONFIRM_MATCH")).toBe("确认匹配");
+    expect(competitorSuggestionLabel("PRICE_REVIEW")).toBe("评估价格响应");
+    expect(competitorSuggestionLabel("PRICE_ADVANTAGE")).toBe("保持价格优势");
+    expect(competitorSuggestionLabel("MARGIN_GUARD")).toBe("守住毛利安全线");
+    expect(competitorSuggestionLabel("PROMO_CHECK")).toBe("核对竞品促销");
+    expect(competitorSuggestionLabel("REVIEW_BENCHMARK")).toBe("参考口碑基线");
+    expect(competitorSuggestionLabel("SELLING_POINT_TEST")).toBe("测试竞品侧重卖点");
+    expect(competitorSuggestionLabel("SELLING_POINT_AMPLIFY")).toBe("放大自有独有卖点");
+    expect(competitorSuggestionLabel("OTHER_CODE")).toBe("OTHER_CODE");
+    expect(competitorPriorityDisplay("HIGH")).toEqual({ label: "高优先级", color: "red" });
+    expect(competitorPriorityDisplay("MEDIUM")).toEqual({ label: "中优先级", color: "orange" });
+    expect(competitorPriorityDisplay("LOW")).toEqual({ label: "低优先级", color: "default" });
+    expect(competitorMatchStatusDisplay("CONFIRMED")).toEqual({ label: "已确认匹配", color: "green" });
+    expect(competitorMatchStatusDisplay("NEEDS_CONFIRMATION")).toEqual({ label: "待人工确认", color: "orange" });
+    expect(competitorMatchStatusDisplay("UNMATCHED")).toEqual({ label: "未匹配", color: "default" });
+    expect(competitorGapLabel("NO_CONFIRMED_OFFER: 仅有低置信度匹配")).toBe("无已确认竞品");
+    expect(competitorGapLabel("MISSING_OWN_SALES_PRICE: 无销量")).toBe("缺少我方参考价");
+    expect(competitorGapLabel("MISSING_SKU_UNIT_COST: 缺少成本")).toBe("缺少单位成本");
+    expect(competitorGapLabel("MISSING_OWN_SELLING_POINTS: 无档案")).toBe("缺少自有卖点档案");
+    expect(competitorGapLabel("RATING_BASELINE_MISSING: 缺评分")).toBe("缺少我方评分基线");
+    expect(competitorGapLabel("NO_CONFIRMED_SELLING_POINTS: 无卖点")).toBe("竞品缺少卖点");
+    expect(competitorSuggestionSummary({ CONFIRM_MATCH: 2, PRICE_REVIEW: 6, MARGIN_GUARD: 0, REVIEW_BENCHMARK: 8 }))
+      .toBe("确认匹配 2 · 评估价格响应 6 · 参考口碑基线 8");
+    expect(competitorSuggestionSummary({})).toBe("暂无建议");
+    expect(competitorPrioritySummary({ HIGH: 2, MEDIUM: 7, LOW: 19 })).toBe("高优先级 2 · 中优先级 7 · 低优先级 19");
+
+    expect(sceneLabel("COMPETITOR_DIFF")).toBe("竞品差异");
+    const guide = analysisSceneGuide("COMPETITOR_DIFF");
+    expect(guide.summary).toContain("演示市场快照");
+    expect(guide.summary).toContain("人工确认");
+    expect(guide.summary).toContain("不自动改价");
+    expect(guide.tip).toContain("非真实抓取");
+    expect(guide.examples).toHaveLength(2);
+    expect(guide.examples.every((item) => item.question.includes("{warehouse}"))).toBe(true);
+    expect(analysisQuestionFeedback("COMPETITOR_DIFF", "WH-US-01 的竞品差异和调整建议是什么？")).toBeNull();
+    expect(analysisQuestionFeedback("REPLENISHMENT", "WH-US-01 的竞品对比结果如何？")?.suggestedScene).toBe("COMPETITOR_DIFF");
+  });
+
   it("builds replenishment supplier risk hints only from real procurement counts", () => {
     const summary = {
       po_total: 4, ordered_count: 1, partial_received_count: 1, received_count: 2,
@@ -391,6 +445,9 @@ describe("presentation helpers", () => {
       title: "处理步骤已更新",
       tone: "neutral",
     });
+    expect(summarizeEventBusiness({
+      seq: 1, kind: "agent.started", payload: { role: "replenishment", scene: "COMPETITOR_DIFF" },
+    })).toMatchObject({ title: "竞品分析开始处理" });
   });
 
   it("distinguishes completed-run stream closure from connection failures", () => {

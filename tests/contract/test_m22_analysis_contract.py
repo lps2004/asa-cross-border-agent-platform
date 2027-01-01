@@ -34,6 +34,7 @@ def test_analysis_api_accepts_product_selection_scene_and_returns_read_only_repo
     assert detail.status_code == 200, detail.text
     detail_body = detail.json()
     assert detail_body["status"] == "COMPLETED"
+    assert detail_body["scene"] == "PRODUCT_SELECTION"
     nodes = {n["agent_role"]: n["status"] for n in detail_body["nodes"]}
     assert nodes["replenishment"] == "COMPLETED"
     assert nodes["synthesis"] == "COMPLETED" and nodes["review"] == "COMPLETED"

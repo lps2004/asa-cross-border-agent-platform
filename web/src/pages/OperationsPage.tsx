@@ -10,13 +10,14 @@ import { api, fmtTime, formatError, identityScope, loadIdentity } from "../api/c
 import type {
   OperationsDataFreshness, OperationsOverview, OperationsProductRow, ProductSelectionPayload, SelectionCandidate,
 } from "../api/types";
+import CompetitorDiffPanel from "../components/CompetitorDiffPanel";
 import {
   formatBps, formatCurrencyCents, formatMoneyCents, productDisplay, selectionCostBasisLabel,
   selectionDimensionLabel, selectionGapLabel, selectionPriceBasisLabel, selectionRecommendationDisplay,
   selectionRecommendationSummary,
 } from "../presentation";
 
-type OperationsTab = "overview" | "selection";
+type OperationsTab = "overview" | "selection" | "competitor";
 
 const WINDOW_OPTIONS = [
   { value: 30, label: "近 30 天" },
@@ -590,8 +591,13 @@ export default function OperationsPage() {
     queryFn: () => api.selectionCandidates(warehouse, windowDays),
     retry: false,
   });
+  const competitor = useQuery({
+    queryKey: ["operations-competitor-diff", ...identityScope(identity), warehouse, windowDays],
+    queryFn: () => api.competitorDiff(warehouse, windowDays),
+    retry: false,
+  });
 
-  const loading = overview.isFetching || selection.isFetching;
+  const loading = overview.isFetching || selection.isFetching || competitor.isFetching;
   const freshness = overview.data?.data_freshness ?? selection.data?.data_freshness;
   const selectedCandidate = selectedOfferId
     ? selection.data?.candidates.find((candidate) => candidate.offer_id === selectedOfferId) ?? null
@@ -608,9 +614,13 @@ export default function OperationsPage() {
   const refreshAll = () => {
     void overview.refetch();
     void selection.refetch();
+    void competitor.refetch();
   };
   const openAgent = () => {
     navigate(`/analysis?scene=PRODUCT_SELECTION&warehouse_id=${encodeURIComponent(warehouse)}`);
+  };
+  const openCompetitorAgent = () => {
+    navigate(`/analysis?scene=COMPETITOR_DIFF&warehouse_id=${encodeURIComponent(warehouse)}`);
   };
 
   const overviewContent = overview.isLoading ? (
@@ -641,13 +651,31 @@ export default function OperationsPage() {
     <SelectionPanel data={selection.data} onInspect={setSelectedOfferId} onAgent={openAgent} />
   ) : null;
 
+  const competitorContent = competitor.isLoading ? (
+    <Card loading />
+  ) : competitor.isError ? (
+    <Alert
+      type="error"
+      showIcon
+      message="竞品差异加载失败"
+      description={formatError(competitor.error)}
+      action={<Button size="small" onClick={() => competitor.refetch()}>重试</Button>}
+    />
+  ) : competitor.data ? (
+    <CompetitorDiffPanel
+      key={`${warehouse}-${windowDays}`}
+      data={competitor.data}
+      onAgent={openCompetitorAgent}
+    />
+  ) : null;
+
   return (
     <div className="operations-page">
       <div className="page-header operations-page-header">
         <div>
           <h1 className="page-title">经营视图</h1>
           <div className="page-subtitle">
-            用统一口径查看销售与估算毛利，并在演示市场快照上评估选品候选；只读视图，不修改商品、不触发审批或执行。
+            用统一口径查看销售与估算毛利，并在演示市场快照上评估选品候选与竞品差异；只读视图，不修改商品、不自动改价或触发审批执行。
           </div>
         </div>
         <Space wrap>
@@ -687,6 +715,7 @@ export default function OperationsPage() {
         items={[
           { key: "overview", label: "经营概览", children: overviewContent },
           { key: "selection", label: "选品评估", children: selectionContent },
+          { key: "competitor", label: "竞品差异", children: competitorContent },
         ]}
       />
 

@@ -16,7 +16,9 @@ from app.rules.operations import (
     build_overview_payload,
     validate_window_days,
 )
+from app.rules.competitor_diff import build_competitor_diff_payload
 from app.rules.product_selection import build_selection_payload
+from services.operations.competitor_profile import OwnProductProfileLoader
 from services.operations.market_snapshot import MarketSnapshotLoader
 from services.supply.procurement import ProcurementFulfillmentService
 from services.supply.service import SupplyService
@@ -29,10 +31,12 @@ class OperationsService:
         supply_database: str | None = None,
         trade_database: str | None = None,
         market_snapshot_path: str | Path | None = None,
+        own_profile_path: str | Path | None = None,
     ):
         self.supply_database = supply_database
         self.trade_database = trade_database
         self.market_snapshot_path = market_snapshot_path
+        self.own_profile_path = own_profile_path
 
     def _supply_connect(self):
         return business_connect("supply", self.supply_database, autocommit=True, dict_cursor=True)
@@ -115,4 +119,31 @@ class OperationsService:
             overview=overview,
             snapshot=market_snapshot,
             scorecards=scorecards,
+        )
+
+    def competitor_diff(
+        self,
+        warehouse_id: str,
+        *,
+        tenant_id: str,
+        env_id: str,
+        window_days: int = DEFAULT_WINDOW_DAYS,
+    ) -> dict[str, Any]:
+        if not warehouse_id or not str(warehouse_id).strip():
+            raise AppError(ErrorCode.INVALID_ARGUMENT, "warehouse_id is required")
+        warehouse_id = str(warehouse_id).strip()
+        window_days = validate_window_days(window_days)
+        market_snapshot = MarketSnapshotLoader(path=self.market_snapshot_path).load(
+            tenant_id=tenant_id, env_id=env_id,
+        )
+        own_profiles = OwnProductProfileLoader(path=self.own_profile_path).load(
+            tenant_id=tenant_id, env_id=env_id,
+        )
+        overview = self.overview(warehouse_id, window_days=window_days)
+        return build_competitor_diff_payload(
+            warehouse_id=warehouse_id,
+            window_days=window_days,
+            overview=overview,
+            snapshot=market_snapshot,
+            own_profiles=own_profiles,
         )

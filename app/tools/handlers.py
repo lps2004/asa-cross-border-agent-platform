@@ -250,6 +250,109 @@ def build_default_handlers(
         }
         return ToolOutput(result=result, citations=citations)
 
+    def competitor_diff(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
+        _require_warehouse(ctx, args["warehouse_id"])
+        window_days = int(args.get("window_days", 30))
+        data = operations_svc.competitor_diff(
+            args["warehouse_id"],
+            tenant_id=ctx.tenant_id,
+            env_id=ctx.env_id,
+            window_days=window_days,
+        )
+        citations = tuple(str(c) for c in (data.get("citations") or []))
+        compact_rows = []
+        for row in data.get("rows") or []:
+            price_cmp = dict(row.get("price_comparison") or {})
+            review_cmp = dict(row.get("review_comparison") or {})
+            selling_cmp = dict(row.get("selling_point_comparison") or {})
+            compact_rows.append({
+                "sku_id": row.get("sku_id"),
+                "product_title": row.get("product_title"),
+                "own_reference_price_cents": row.get("own_reference_price_cents"),
+                "own_reference_price_basis": row.get("own_reference_price_basis"),
+                "own_margin_rate_bps": row.get("own_margin_rate_bps"),
+                "positioning": row.get("positioning"),
+                "confirmed_offer_count": row.get("confirmed_offer_count"),
+                "pending_offer_count": row.get("pending_offer_count"),
+                "confirmed_offer_ids": [o.get("offer_id") for o in row.get("confirmed_offers") or []],
+                "pending_offer_ids": [o.get("offer_id") for o in row.get("pending_match_offers") or []],
+                "price_comparison": {
+                    "status": price_cmp.get("status"),
+                    "lowest_price_cents": price_cmp.get("lowest_price_cents"),
+                    "lowest_price_offer_id": price_cmp.get("lowest_price_offer_id"),
+                    "median_price_cents": price_cmp.get("median_price_cents"),
+                    "highest_price_cents": price_cmp.get("highest_price_cents"),
+                    "own_vs_lowest_bps": price_cmp.get("own_vs_lowest_bps"),
+                    "own_vs_median_bps": price_cmp.get("own_vs_median_bps"),
+                    "positioning": price_cmp.get("positioning"),
+                },
+                "review_comparison": {
+                    "status": review_cmp.get("status"),
+                    "max_rating": review_cmp.get("max_rating"),
+                    "max_review_count": review_cmp.get("max_review_count"),
+                    "total_review_count": review_cmp.get("total_review_count"),
+                    "own_rating_available": review_cmp.get("own_rating_available"),
+                },
+                "selling_point_comparison": {
+                    "status": selling_cmp.get("status"),
+                    "common_points": list(selling_cmp.get("common_points") or []),
+                    "unique_to_own": list(selling_cmp.get("unique_to_own") or []),
+                    "competitor_exclusive_points": [
+                        p.get("point") for p in (selling_cmp.get("competitor_exclusive_points") or [])
+                    ],
+                },
+                "suggestions": [
+                    {
+                        "code": s.get("code"),
+                        "priority": s.get("priority"),
+                        "title": s.get("title"),
+                        "requires_manual_confirmation": bool(s.get("requires_manual_confirmation")),
+                    }
+                    for s in row.get("suggestions") or []
+                ],
+            })
+        queue = [
+            {
+                "offer_id": q.get("offer_id"),
+                "title": q.get("title"),
+                "competitor_name": q.get("competitor_name"),
+                "platform_label": q.get("platform_label"),
+                "matched_sku_id": q.get("matched_sku_id"),
+                "match_confidence": q.get("match_confidence"),
+                "threshold": q.get("threshold"),
+                "price_cents": q.get("price_cents"),
+                "currency": q.get("currency"),
+                "reason_code": q.get("reason_code"),
+                "confirmation_required": bool(q.get("confirmation_required")),
+            }
+            for q in data.get("manual_confirmation_queue") or []
+        ]
+        unmatched = [
+            {
+                "offer_id": u.get("offer_id"),
+                "title": u.get("title"),
+                "competitor_name": u.get("competitor_name"),
+                "matched_sku_id": u.get("matched_sku_id"),
+                "price_cents": u.get("price_cents"),
+                "reason": u.get("reason"),
+            }
+            for u in data.get("unmatched_offers") or []
+        ]
+        result = {
+            "warehouse_id": data.get("warehouse_id"),
+            "window_days": int(data.get("window_days") or 0),
+            "policy_version": data.get("policy_version"),
+            "match_confidence_threshold": data.get("match_confidence_threshold"),
+            "snapshot": dict(data.get("snapshot") or {}),
+            "summary": dict(data.get("summary") or {}),
+            "rows": compact_rows,
+            "manual_confirmation_queue": queue,
+            "unmatched_offers": unmatched,
+            "data_freshness": dict(data.get("data_freshness") or {}),
+            "manual_confirmation_required": True,
+        }
+        return ToolOutput(result=result, citations=citations)
+
     def get_order(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
         data = trade_svc.get_order(args["order_no"], ctx.user_id, as_of=_ctx_as_of(ctx))
         citations = tuple(data.pop("citations", []))
@@ -358,6 +461,7 @@ def build_default_handlers(
         "procurement_overview": procurement_overview,
         "operations_overview": operations_overview,
         "selection_candidates": selection_candidates,
+        "competitor_diff": competitor_diff,
         "get_order": get_order,
         "evaluate_refund_policy": evaluate_refund_policy,
         "calculate_refund": calculate_refund,

@@ -743,6 +743,32 @@ a:focus-visible {
 .operations-dimension-score { font-size: 13px; font-weight: 600; color: #123b7a; }
 .operations-citation-tag { white-space: normal; word-break: break-all; }
 .operations-candidate-drawer .ant-drawer-title { overflow-wrap: anywhere; }
+.competitor-suggestion-tags { min-width: 0; }
+.competitor-suggestion-tags .identity-meta { margin-top: 4px; }
+.competitor-gap-box {
+  margin-top: 10px; padding: 10px 12px; border: 1px solid rgba(138, 75, 0, 0.18);
+  border-radius: var(--radius-sm); background: var(--warning-bg);
+}
+.competitor-gap-box .section-label { margin-bottom: 6px; }
+.competitor-offer-list, .competitor-suggestion-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.competitor-offer-card, .competitor-suggestion-item {
+  padding: 12px; border: 1px solid var(--separator-soft); border-radius: var(--radius-sm); background: var(--bg-subtle);
+}
+.competitor-offer-head, .competitor-suggestion-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;
+}
+.competitor-offer-title, .competitor-suggestion-title { font-size: 13px; font-weight: 600; line-height: 1.5; color: var(--label); min-width: 0; }
+.competitor-offer-meta, .competitor-offer-points { margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--label-2); overflow-wrap: anywhere; }
+.competitor-suggestion-detail { margin: 8px 0; font-size: 13px; line-height: 1.6; color: var(--label); overflow-wrap: anywhere; }
+.competitor-evidence { margin-top: 8px; font-size: 12px; color: var(--label-2); }
+.competitor-evidence > summary { min-height: 32px; padding: 6px 0; cursor: pointer; }
+.competitor-evidence > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.competitor-point-groups { display: flex; flex-direction: column; gap: 10px; }
+.competitor-positioning-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.competitor-diff-table .ant-btn-link { min-height: 28px; padding-top: 4px; padding-bottom: 4px; }
+.operations-scroll-hint { display: none; margin: 0 0 6px; font-size: 12px; line-height: 1.5; color: var(--label-2); }
+.operations-competitor-drawer .ant-drawer-title { overflow-wrap: anywhere; }
+.operations-competitor-drawer .ant-tag { white-space: normal; height: auto; }
 @media (max-width: 1199px) {
   .operations-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -750,14 +776,19 @@ a:focus-visible {
   .operations-freshness { grid-template-columns: 1fr; }
   .operations-freshness-item + .operations-freshness-item { border-left: 0; border-top: 1px solid var(--separator-soft); }
   .operations-candidate-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
+  .operations-competitor-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
   .operations-page .ant-btn { min-height: 44px; }
+  .competitor-evidence > summary { min-height: 44px; padding: 10px 0; }
+  .operations-scroll-hint { display: block; }
+  .operations-competitor-drawer .ant-drawer-close { min-width: 44px; min-height: 44px; }
   .operations-page .ant-select-selector { min-height: 44px !important; align-items: center; }
 }
 @media (max-width: 480px) {
   .operations-summary-grid { grid-template-columns: 1fr; }
 }
 @media (prefers-contrast: more) {
-  .operations-freshness, .operations-gap-summary, .operations-dimension-item { border-color: var(--label); }
+  .operations-freshness, .operations-gap-summary, .operations-dimension-item,
+  .competitor-gap-box, .competitor-offer-card, .competitor-suggestion-item { border-color: var(--label); }
 }
 @media (prefers-reduced-motion: reduce) {
   .operations-page * { transition: none !important; }

@@ -1159,3 +1159,169 @@ export interface ProductSelectionPayload {
   assumptions: string[];
   citations: string[];
 }
+
+export type CompetitorPositioning = "PREMIUM" | "PARITY" | "VALUE" | "UNKNOWN";
+
+export interface CompetitorSuggestion {
+  code: string;
+  priority: string;
+  title: string;
+  detail: string;
+  evidence_citations: string[];
+  requires_manual_confirmation: boolean;
+  related_offer_ids?: string[];
+}
+
+export interface CompetitorOffer {
+  offer_id: string;
+  title: string;
+  competitor_name: string;
+  platform_label: string;
+  price_cents: number;
+  currency: string;
+  rating: number | string | null;
+  review_count: number;
+  promo_flag: boolean;
+  selling_points: string[];
+  match_confidence: number;
+  source_ref: string;
+  collected_at: string;
+  data_origin: string;
+  citations: string[];
+  matched_sku_id?: string | null;
+  match_status?: string;
+  confirmation_required?: boolean;
+  reason?: string;
+}
+
+export interface CompetitorPriceComparison {
+  status: string;
+  confirmed_offer_count: number;
+  promo_offer_count: number;
+  lowest_price_cents: number | null;
+  lowest_price_offer_id: string | null;
+  median_price_cents: number | null;
+  highest_price_cents: number | null;
+  own_vs_lowest_bps: number | null;
+  own_vs_median_bps: number | null;
+  positioning: CompetitorPositioning | string;
+}
+
+export interface CompetitorReviewComparison {
+  status: string;
+  confirmed_offer_count: number;
+  average_rating_x100: number | null;
+  max_rating: number | string | null;
+  max_rating_offer_id: string | null;
+  max_review_count: number | null;
+  max_review_offer_id: string | null;
+  total_review_count: number | null;
+  own_rating_available: boolean;
+}
+
+export interface CompetitorSellingPointStat {
+  point: string;
+  offer_count: number;
+  share_bps: number;
+}
+
+export interface CompetitorSellingPointComparison {
+  status: string;
+  own_selling_points: string[];
+  offers_with_points_count: number;
+  competitor_points: CompetitorSellingPointStat[];
+  common_points: string[];
+  unique_to_own: string[];
+  competitor_exclusive_points: CompetitorSellingPointStat[];
+  match_method: string;
+}
+
+export interface CompetitorDiffRow {
+  sku_id: string;
+  product_title: string;
+  category: string;
+  own_reference_price_cents: number | null;
+  own_reference_price_basis: string;
+  own_unit_cost_cents: number | null;
+  own_margin_rate_bps: number | null;
+  confirmed_offer_count: number;
+  pending_offer_count: number;
+  confirmed_offers: CompetitorOffer[];
+  pending_match_offers: CompetitorOffer[];
+  positioning: CompetitorPositioning | string;
+  price_comparison: CompetitorPriceComparison;
+  review_comparison: CompetitorReviewComparison;
+  selling_point_comparison: CompetitorSellingPointComparison;
+  suggestions: CompetitorSuggestion[];
+  data_gaps: string[];
+  citations: string[];
+}
+
+export interface CompetitorManualQueueItem {
+  offer_id: string;
+  title: string;
+  competitor_name: string;
+  platform_label: string;
+  matched_sku_id: string;
+  match_confidence: number;
+  threshold: number;
+  price_cents: number;
+  currency: string;
+  reason: string;
+  reason_code: string;
+  confirmation_required: boolean;
+  citations: string[];
+}
+
+export interface CompetitorDiffSnapshot {
+  snapshot_id: string;
+  as_of: string;
+  collected_at: string;
+  source_type: string;
+  is_demo: boolean;
+  currency: string;
+  source_note: string;
+  own_profile_snapshot_id: string;
+  own_profile_as_of: string;
+  own_profile_source_type: string;
+  own_profile_source_note: string;
+}
+
+export interface CompetitorDiffSummary {
+  sku_count: number;
+  confirmed_offer_count: number;
+  pending_match_offer_count: number;
+  unmatched_offer_count: number;
+  manual_confirmation_required_count: number;
+  positioning_counts: Record<string, number>;
+  suggestion_counts: Record<string, number>;
+  priority_counts: Record<string, number>;
+  high_priority_suggestion_count: number;
+  suggestion_count: number;
+  data_gap_sku_count: number;
+}
+
+export interface CompetitorDiffPayload {
+  warehouse_id: string;
+  window_days: number;
+  policy_version: string;
+  match_confidence_threshold: number;
+  snapshot: CompetitorDiffSnapshot;
+  summary: CompetitorDiffSummary;
+  rows: CompetitorDiffRow[];
+  manual_confirmation_queue: CompetitorManualQueueItem[];
+  unmatched_offers: CompetitorOffer[];
+  data_freshness: {
+    supply_snapshot_version?: number | null;
+    supply_snapshot_hash?: string | null;
+    market_snapshot_id?: string | null;
+    market_as_of?: string | null;
+    market_collected_at?: string | null;
+    own_profile_snapshot_id?: string | null;
+    own_profile_as_of?: string | null;
+    window_days?: number | null;
+  };
+  assumptions: string[];
+  manual_confirmation_required: boolean;
+  citations: string[];
+}

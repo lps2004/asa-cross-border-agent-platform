@@ -6,7 +6,7 @@ from app.domain.errors import AppError, ErrorCode
 
 SCENES = (
     "REPLENISHMENT", "REPLENISHMENT_PLAN", "FULFILLMENT", "VOC", "CONTRIBUTION", "JOINT",
-    "KNOWLEDGE", "GRAPH", "PRODUCT_SELECTION",
+    "KNOWLEDGE", "GRAPH", "PRODUCT_SELECTION", "COMPETITOR_DIFF",
 )
 DOMAIN_SCENES = ("FULFILLMENT", "VOC", "CONTRIBUTION")
 
@@ -16,6 +16,10 @@ _KEYWORDS: dict[str, tuple[str, ...]] = {
     "CONTRIBUTION": ("贡献", "毛利", "利润", "广告费", "费用", "contribution", "margin"),
     "PRODUCT_SELECTION": (
         "选品评估", "选品", "产品布局", "新品机会", "卖什么", "product selection", "selection candidates",
+    ),
+    "COMPETITOR_DIFF": (
+        "竞品差异", "竞品对比", "竞品分析", "竞品调整", "调整建议", "竞争分析", "竞品",
+        "competitor diff", "competitor analysis", "competitive analysis",
     ),
     "REPLENISHMENT_PLAN": ("补货规划", "补货方案", "怎么补货", "如何补货", "规划补货", "replenishment plan"),
     "REPLENISHMENT": ("补货", "断货", "库存", "安全库存", "replenish"),
@@ -38,7 +42,7 @@ def route_scene(question: str, requested_scene: str | None = None) -> str:
     matched: list[str] = []
     # Graph relationship questions route to GRAPH before generic REPLENISHMENT keywords (inventory/库存).
     for scene in (
-        "JOINT", "GRAPH", "FULFILLMENT", "VOC", "CONTRIBUTION", "PRODUCT_SELECTION",
+        "JOINT", "GRAPH", "FULFILLMENT", "VOC", "CONTRIBUTION", "COMPETITOR_DIFF", "PRODUCT_SELECTION",
         "REPLENISHMENT_PLAN", "REPLENISHMENT", "KNOWLEDGE",
     ):
         if any(k.lower() in text for k in _KEYWORDS[scene]):

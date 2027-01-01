@@ -235,6 +235,81 @@ def evaluate_hard_checks(
         bad_report_key = _find_forbidden_key(report, _SELECTION_FORBIDDEN_KEYS)
         if bad_report_key:
             add("WRITE_IN_PROPOSAL", f"选品报告不得包含写字段: {bad_report_key}")
+    elif action == "competitor_diff":
+        if proposal.get("domain") != "competitor_diff":
+            add("PROPOSAL_INVALID", "ProposalBrief 领域与动作不一致")
+        if not str(proposal.get("calc_id") or "").startswith("CALC-"):
+            add("PROPOSAL_INVALID", "ProposalBrief 动作或 calc_id 不合法")
+        params = proposal.get("params") or {}
+        competitor = params.get("competitor") if isinstance(params.get("competitor"), dict) else {}
+        if not competitor:
+            add("PROPOSAL_INVALID", "ProposalBrief 缺少竞品差异参数 competitor")
+        expected_title = f"{scope.get('warehouse_id') or ''} 竞品差异与调整建议报告（演示市场快照）"
+        if report.get("title") != expected_title:
+            add("REPORT_TITLE_MISMATCH", "竞品差异报告标题不符合固定口径")
+
+        def _norm_competitor_row(item: dict[str, Any]) -> tuple[Any, ...]:
+            return (
+                str(item.get("sku_id") or ""),
+                str(item.get("positioning") or ""),
+                tuple(sorted(str(c) for c in (item.get("suggestion_codes") or []))),
+            )
+
+        expected_findings = sorted(
+            [_norm_competitor_row(r) for r in (competitor.get("rows") or [])],
+            key=lambda x: x[0],
+        )
+        actual_findings = sorted(
+            [_norm_competitor_row(f) for f in (report.get("findings") or [])],
+            key=lambda x: x[0],
+        )
+        if expected_findings != actual_findings:
+            add("FINDINGS_MISMATCH", "报告竞品差异结论行与 ProposalBrief 不一致")
+        for finding in report.get("findings") or []:
+            if finding.get("citation") not in known:
+                add("FINDING_CITATION_UNKNOWN", f"竞品差异结论行引用未在证据板中: {finding.get('sku_id')}")
+        high_priority_count = competitor.get("high_priority_suggestion_count")
+        suggestion_codes_total = sum(
+            len(r.get("suggestion_codes") or [])
+            for r in (competitor.get("rows") or [])
+            if isinstance(r, dict)
+        )
+        if (
+            not isinstance(high_priority_count, int)
+            or isinstance(high_priority_count, bool)
+            or high_priority_count < 0
+            or high_priority_count > suggestion_codes_total
+        ):
+            add("PROPOSAL_INVALID", "ProposalBrief 竞品高优先级建议数量不合法")
+
+        evidence_market_ids = {
+            str((item.get("payload") or {}).get("market_snapshot_id"))
+            for item in bundle.get("items") or []
+            if isinstance(item.get("payload"), dict) and (item.get("payload") or {}).get("market_snapshot_id")
+        }
+        proposal_market_id = str(competitor.get("market_snapshot_id") or "")
+        report_market_id = str(scope.get("market_snapshot_id") or "")
+        if (
+            len(evidence_market_ids) != 1
+            or not proposal_market_id
+            or not report_market_id
+            or not (next(iter(evidence_market_ids)) == proposal_market_id == report_market_id)
+        ):
+            add("MARKET_SNAPSHOT_MISMATCH", "证据包/提案/报告的市场快照 ID 不一致或缺失")
+
+        limitations_text = "\n".join(str(x) for x in report.get("limitations") or [])
+        required_phrases = ("非真实抓取", "估算", "人工确认", "改价", "上架", "补货", "审批", "执行")
+        if any(phrase not in limitations_text for phrase in required_phrases):
+            add(
+                "COMPETITOR_LIMITATION_INCOMPLETE",
+                "竞品差异报告限制说明必须覆盖演示快照非真实抓取、估算口径、人工确认与不自动改价/上架/补货/审批/执行",
+            )
+        bad_competitor_key = _find_forbidden_key(proposal, _SELECTION_FORBIDDEN_KEYS)
+        if bad_competitor_key:
+            add("WRITE_IN_PROPOSAL", f"竞品差异提案不得包含写字段: {bad_competitor_key}")
+        bad_competitor_report_key = _find_forbidden_key(report, _SELECTION_FORBIDDEN_KEYS)
+        if bad_competitor_report_key:
+            add("WRITE_IN_PROPOSAL", f"竞品差异报告不得包含写字段: {bad_competitor_report_key}")
     else:
         add("PROPOSAL_INVALID", "ProposalBrief 动作或 calc_id 不合法")
     if any(k in proposal for k in ("staged", "change_id", "applied")):

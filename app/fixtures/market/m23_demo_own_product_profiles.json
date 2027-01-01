@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "snapshot_id": "OWN-DEMO-2026-12-28-01",
+  "tenant_id": "TNT-000001",
+  "env_id": "ENV-000001",
+  "as_of": "2026-12-28T12:00:00+08:00",
+  "source_type": "DEMO_OWN_PRODUCT_PROFILE",
+  "is_demo": true,
+  "source_note": "合成演示自有商品卖点档案，仅用于 M23 竞品差异规则演示与测试；非真实商品资料，不接入真实平台或外部链接。",
+  "profiles": {
+    "SKU-1001": {"selling_points": ["可折叠省空间", "30L 容量", "防尘盖"]},
+    "SKU-1002": {"selling_points": ["8 件套", "真空压缩", "省空间"]},
+    "SKU-1003": {"selling_points": ["500ml 容量", "长效保温", "防漏杯盖"]},
+    "SKU-1004": {"selling_points": ["5 件套", "耐高温硅胶"]},
+    "SKU-1005": {"selling_points": ["200×200cm", "防水防潮", "便携收纳"]},
+    "SKU-1006": {"selling_points": ["便携折叠", "卡其色", "承重稳固"]},
+    "SKU-1007": {"selling_points": ["2.5L 大容量", "静音水泵", "食品级材质"]},
+    "SKU-1008": {"selling_points": ["耐磨瓦楞", "可替换芯"]},
+    "SKU-1009": {"selling_points": ["可折叠收纳", "多角度调节", "稳固底座"]},
+    "SKU-1010": {"selling_points": ["1.5m 长度", "快充兼容"]},
+    "SKU-1011": {"selling_points": ["入耳式", "蓝牙连接", "长续航"]},
+    "SKU-1012": {"selling_points": ["6 件套", "防漏设计", "旅行便携"]},
+    "SKU-1013": {"selling_points": ["LED 补光", "轻巧便携", "USB 充电"]},
+    "SKU-1014": {"selling_points": ["大容量", "双层分区", "便携提手"]},
+    "SKU-1015": {"selling_points": ["速干透气", "防晒遮阳"]},
+    "SKU-1016": {"selling_points": ["防水面料", "旅行便携", "多隔层"]}
+  }
+}

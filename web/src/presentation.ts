@@ -294,7 +294,9 @@ export function nodeStatusDisplay(status?: string | null): StatusMeta {
   }
 }
 
-export function roleLabel(role?: string | null): string {
+export function roleLabel(role?: string | null, scene?: string | null): string {
+  if (role === "replenishment" && scene === "COMPETITOR_DIFF") return "竞品分析";
+  if (role === "replenishment" && scene === "PRODUCT_SELECTION") return "选品分析";
   const labels: Record<string, string> = {
     coordinator: "协调者", evidence: "证据检索", replenishment: "补货分析",
     fulfillment: "履约分析", voc: "客户之声", contribution: "贡献毛利",
@@ -391,6 +393,7 @@ export function sceneLabel(scene?: string | null): string {
     FULFILLMENT: "履约风险",
     VOC: "客户之声",
     CONTRIBUTION: "经营贡献",
+    COMPETITOR_DIFF: "竞品差异",
     PRODUCT_SELECTION: "选品评估",
     JOINT: "联合分析",
     KNOWLEDGE: "知识问答",
@@ -466,6 +469,15 @@ const SCENE_GUIDES: Record<string, SceneGuide> = {
       { question: "{warehouse} 有哪些新品机会？请说明演示市场快照口径、候选推荐和依据限制。" },
     ],
   },
+  COMPETITOR_DIFF: {
+    summary: "基于仓库内合成演示市场快照与自有卖点档案，对比已确认同款竞品的价格、评论与卖点差异，并给出需要人工确认的调整建议；低置信度匹配暂缓计入对比，不自动改价、上架、下架、补货、审批或执行。",
+    placeholder: "例如：WH-US-01 的竞品差异和调整建议是什么？请按 SKU 说明价格定位、卖点差异和待人工确认事项。",
+    tip: "建议写清：仓库 + 竞品差异 / 竞品对比 / 调整建议；数据来自演示快照（非真实抓取），低置信度匹配不会进入结论，全部建议只读且需要人工确认。",
+    examples: [
+      { question: "{warehouse} 的竞品差异和调整建议是什么？请按 SKU 说明价格定位、卖点差异和待人工确认事项。" },
+      { question: "{warehouse} 的竞品对比结果如何？请说明哪些竞品数据置信度不足，以及建议人工确认的调整动作。" },
+    ],
+  },
   JOINT: {
     summary: "把补货、履约、客户之声和经营贡献四个领域联合起来，给出综合摘要与优先建议。",
     placeholder: "例如：请联合分析 WH-US-01 的补货、履约、客户之声和经营贡献，并给出优先建议。",
@@ -521,6 +533,7 @@ const SCENE_KEYWORDS: Record<string, string[]> = {
   FULFILLMENT: ["履约", "发货", "出库", "承诺", "时效", "延迟", "超时", "风险订单"],
   VOC: ["投诉", "客诉", "差评", "满意度", "签收", "voc", "complaint"],
   CONTRIBUTION: ["贡献", "毛利", "利润", "广告费", "退款", "费用", "成本"],
+  COMPETITOR_DIFF: ["竞品差异", "竞品对比", "竞品分析", "竞品调整", "调整建议", "竞争分析", "竞品", "competitor diff", "competitor"],
   PRODUCT_SELECTION: ["选品评估", "选品", "产品布局", "新品机会", "卖什么", "product selection", "selection candidates"],
   JOINT: ["联合", "综合", "跨领域", "跨系统", "优先", "经营问题", "补货", "履约", "投诉", "贡献"],
   KNOWLEDGE: ["政策", "规则", "sop", "流程", "标准", "策略", "安全库存", "退货", "预算", "怎么规定", "有哪些要求"],
@@ -564,7 +577,7 @@ export function analysisQuestionFeedback(scene?: string | null, question?: strin
   }
 
   if (currentScene !== "KNOWLEDGE" && matchesScene("GRAPH", lower) && /\b(?:SKU|SUP|SO|PO|WH)-[A-Za-z0-9-]+\b/i.test(text) && !matchesScene(currentScene, lower)) {
-    const otherSceneHint = ["VOC", "FULFILLMENT", "CONTRIBUTION", "PRODUCT_SELECTION", "KNOWLEDGE", "REPLENISHMENT_PLAN", "REPLENISHMENT", "JOINT"]
+    const otherSceneHint = ["VOC", "FULFILLMENT", "CONTRIBUTION", "COMPETITOR_DIFF", "PRODUCT_SELECTION", "KNOWLEDGE", "REPLENISHMENT_PLAN", "REPLENISHMENT", "JOINT"]
       .some((candidate) => candidate !== currentScene && matchesScene(candidate, lower));
     if (!otherSceneHint) {
       return {
@@ -577,7 +590,7 @@ export function analysisQuestionFeedback(scene?: string | null, question?: strin
   }
 
   if (!matchesScene(currentScene, lower)) {
-    for (const candidate of ["VOC", "FULFILLMENT", "CONTRIBUTION", "PRODUCT_SELECTION", "KNOWLEDGE", "REPLENISHMENT_PLAN", "REPLENISHMENT", "JOINT", "GRAPH"]) {
+    for (const candidate of ["VOC", "FULFILLMENT", "CONTRIBUTION", "COMPETITOR_DIFF", "PRODUCT_SELECTION", "KNOWLEDGE", "REPLENISHMENT_PLAN", "REPLENISHMENT", "JOINT", "GRAPH"]) {
       if (candidate !== currentScene && matchesScene(candidate, lower)) {
         return {
           code: "OTHER_SCENE",
@@ -1003,6 +1016,90 @@ export function selectionRecommendationSummary(counts?: Record<string, number> |
   return parts.length > 0 ? parts.join(" · ") : "暂无候选";
 }
 
+export const COMPETITOR_POSITIONING_LABELS: Record<string, string> = {
+  PREMIUM: "高于竞品中位价",
+  PARITY: "与竞品中位价接近",
+  VALUE: "低于竞品中位价",
+  UNKNOWN: "数据不足",
+};
+
+export function competitorPositioningDisplay(positioning?: string | null): StatusMeta {
+  switch (positioning) {
+    case "PREMIUM": return { label: COMPETITOR_POSITIONING_LABELS.PREMIUM, color: "orange" };
+    case "PARITY": return { label: COMPETITOR_POSITIONING_LABELS.PARITY, color: "blue" };
+    case "VALUE": return { label: COMPETITOR_POSITIONING_LABELS.VALUE, color: "green" };
+    case "UNKNOWN": return { label: COMPETITOR_POSITIONING_LABELS.UNKNOWN, color: "default" };
+    default: return { label: positioning || "—", color: "default" };
+  }
+}
+
+export const COMPETITOR_SUGGESTION_LABELS: Record<string, string> = {
+  CONFIRM_MATCH: "确认匹配",
+  PRICE_REVIEW: "评估价格响应",
+  PRICE_ADVANTAGE: "保持价格优势",
+  MARGIN_GUARD: "守住毛利安全线",
+  PROMO_CHECK: "核对竞品促销",
+  REVIEW_BENCHMARK: "参考口碑基线",
+  SELLING_POINT_TEST: "测试竞品侧重卖点",
+  SELLING_POINT_AMPLIFY: "放大自有独有卖点",
+};
+
+export function competitorSuggestionLabel(code?: string | null): string {
+  if (!code) return "—";
+  return COMPETITOR_SUGGESTION_LABELS[code] ?? code;
+}
+
+export function competitorPriorityDisplay(priority?: string | null): StatusMeta {
+  switch (priority) {
+    case "HIGH": return { label: "高优先级", color: "red" };
+    case "MEDIUM": return { label: "中优先级", color: "orange" };
+    case "LOW": return { label: "低优先级", color: "default" };
+    default: return { label: priority || "—", color: "default" };
+  }
+}
+
+export function competitorMatchStatusDisplay(status?: string | null): StatusMeta {
+  switch (status) {
+    case "CONFIRMED": return { label: "已确认匹配", color: "green" };
+    case "NEEDS_CONFIRMATION": return { label: "待人工确认", color: "orange" };
+    case "UNMATCHED": return { label: "未匹配", color: "default" };
+    default: return { label: status || "—", color: "default" };
+  }
+}
+
+export function competitorGapLabel(gap?: string | null): string {
+  const code = String(gap ?? "").split(":")[0].trim();
+  switch (code) {
+    case "NO_CONFIRMED_OFFER": return "无已确认竞品";
+    case "MISSING_OWN_SALES_PRICE": return "缺少我方参考价";
+    case "MISSING_SKU_UNIT_COST": return "缺少单位成本";
+    case "MISSING_OWN_SELLING_POINTS": return "缺少自有卖点档案";
+    case "RATING_BASELINE_MISSING": return "缺少我方评分基线";
+    case "NO_CONFIRMED_SELLING_POINTS": return "竞品缺少卖点";
+    default: return code || "—";
+  }
+}
+
+export function competitorSuggestionSummary(counts?: Record<string, number> | null): string {
+  if (!counts) return "暂无建议";
+  const order = Object.keys(COMPETITOR_SUGGESTION_LABELS);
+  const parts = order
+    .filter((code) => Number(counts[code] ?? 0) > 0)
+    .map((code) => `${COMPETITOR_SUGGESTION_LABELS[code]} ${Number(counts[code])}`);
+  const extra = Object.keys(counts).filter((code) => !order.includes(code) && Number(counts[code] ?? 0) > 0);
+  for (const code of extra) parts.push(`${code} ${Number(counts[code])}`);
+  return parts.length > 0 ? parts.join(" · ") : "暂无建议";
+}
+
+export function competitorPrioritySummary(counts?: Record<string, number> | null): string {
+  if (!counts) return "—";
+  return [
+    `高优先级 ${Number(counts.HIGH ?? 0)}`,
+    `中优先级 ${Number(counts.MEDIUM ?? 0)}`,
+    `低优先级 ${Number(counts.LOW ?? 0)}`,
+  ].join(" · ");
+}
+
 export function procurementArrivalDisplay(status?: string | null): StatusMeta {
   switch (status) {
     case "RECEIVED": return { label: "已到齐", color: "green" };
@@ -1152,11 +1249,12 @@ export function timelineStreamStatusDisplay(input: {
 export function summarizeEventBusiness(event: RunEvent): Pick<TimelineEventView, "title" | "detail" | "tone" | "statusLabel"> {
   const p = runEventPayload(event);
   const role = runEventText(p.role);
-  const roleName = role ? roleLabel(role) : "处理角色";
+  const eventScene = runEventText(p.scene);
+  const roleName = role ? roleLabel(role, eventScene) : "处理角色";
 
   switch (event.kind) {
     case "run.started": {
-      const scene = runEventText(p.scene);
+      const scene = eventScene;
       const warehouse = runEventText(p.warehouse_id);
       const detail = [
         scene ? `场景：${sceneLabel(scene)}` : "",
